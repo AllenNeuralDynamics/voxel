@@ -9,6 +9,7 @@ Positions and speeds are in the controller's user units, which are assumed to be
 
 import re
 import threading
+from functools import partial
 from pathlib import Path
 from typing import Literal, Self
 
@@ -98,10 +99,14 @@ class AcsController(ScanController):
         self._sp = self._import_library()
         self._hc = -1
         self._pass: tuple[ScanPassConfig, DerivedScan] | None = None
-        self._connect()
-        self._enable_axes()
-        self._load_scan_pass()
-        self._load_home()
+        try:
+            self._connect()
+            self._enable_axes()
+            self._load_scan_pass()
+            self._load_home()
+        except Exception:
+            self._release()
+            raise
 
     # -- library and connection -------------------------------------------------------------------------------
 
@@ -142,16 +147,35 @@ class AcsController(ScanController):
         """Stop motion, close every gate, switch the axes off and close the connection."""
         if self._hc == -1:
             return
-        try:
-            self.abort()
-            with self._lock:
-                for axis in self._axes:
-                    self._sp.Disable(self._hc, axis, self._sp.SYNCHRONOUS, True)
-        finally:
-            with self._lock:
-                self._sp.CloseComm(self._hc, True)
+        self._release()
+        self.log.info("Closed connection to ACS controller")
+
+    def _release(self) -> None:
+        """Stop the buffers, halt and disable both axes and close the connection; every step is tried regardless."""
+        if self._hc == -1:
+            return
+        sp, hc = self._sp, self._hc
+        buffers = (self._config.scan_buffer, self._config.home_buffer)
+        steps = [
+            *(
+                (f"stop buffer {buffer}", partial(sp.StopBuffer, hc, buffer, sp.SYNCHRONOUS, True))
+                for buffer in buffers
+            ),
+            *((f"halt axis {axis}", partial(sp.Halt, hc, axis, sp.SYNCHRONOUS, True)) for axis in self._axes),
+            *((f"disable axis {axis}", partial(sp.Disable, hc, axis, sp.SYNCHRONOUS, True)) for axis in self._axes),
+        ]
+        with self._lock:
+            for name, step in steps:
+                try:
+                    step()
+                except Exception:
+                    self.log.exception("Failed to %s", name)
+            try:
+                sp.CloseComm(hc, True)
+            except Exception:
+                self.log.exception("Failed to close the ACS connection")
+            finally:
                 self._hc = -1
-            self.log.info("Closed connection to ACS controller")
 
     def _enable_axes(self) -> None:
         with self._lock:
