@@ -122,10 +122,10 @@
     <div class="flex min-w-0 flex-col gap-2 frame-raised p-2.5">
       {#if editNote}<p class="text-sm text-fg-muted">{editNote}</p>{/if}
       <div class="grid grid-cols-2 gap-x-2.5 gap-y-2">
-        <Field label="Name" id="profile-name">{@render nameField()}</Field>
-        <Field label="Z step (µm)" id="profile-z-step">{@render zStepField()}</Field>
+        <Field.Stack label="Name" id="profile-name">{@render nameField()}</Field.Stack>
+        <Field.Stack label="Z step (µm)" id="profile-z-step">{@render zStepField()}</Field.Stack>
       </div>
-      <Field label="Description" id="profile-desc">{@render descriptionField()}</Field>
+      <Field.Stack label="Description" id="profile-desc">{@render descriptionField()}</Field.Stack>
     </div>
     <Section heading="Channels in this profile" variant="raised">
       <div class="flex flex-wrap gap-1">

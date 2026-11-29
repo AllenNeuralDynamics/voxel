@@ -14,7 +14,7 @@ if TYPE_CHECKING:
     from collections.abc import Generator
 
 _APPLICATION_ID = 0x56584C41  # ASCII "VXLA": the records of the new station, not the legacy "VXLR"
-_LATEST_SCHEMA_VERSION = 1
+_LATEST_SCHEMA_VERSION = 2
 _MIGRATIONS_PACKAGE = "vxl.records.migrations"
 
 

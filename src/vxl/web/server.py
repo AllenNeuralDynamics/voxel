@@ -76,83 +76,104 @@ _MAX_ROWS = 1000
 _MAX_SEQ = 2**62
 """Above every place in the log that the database can hold."""
 
-_ACQUISITIONS = """
-    SELECT id, revision, instrument, status, created_at_us FROM acquisitions
-    WHERE archived_at_us IS NULL
-      AND (?1 IS NULL OR status = ?1)
-      AND (?2 IS NULL OR instrument = ?2)
-      AND (?3 IS NULL OR created_at_us >= ?3)
-      AND (?4 IS NULL OR created_at_us < ?4)
-    ORDER BY created_at_us DESC LIMIT ?5
-"""
+_LIST = (
+    "SELECT id, revision, instrument, status, created_at_us, summary_json FROM acquisitions "
+    "WHERE archived_at_us IS NULL AND created_at_us >= ? AND created_at_us < ? AND (created_at_us, id) < (?, ?)"
+)
+_NEWEST_FIRST = " ORDER BY created_at_us DESC, id DESC LIMIT ?"
+_ACQUISITIONS = {
+    (): _LIST + _NEWEST_FIRST,
+    ("status",): _LIST + " AND status = ?" + _NEWEST_FIRST,
+    ("instrument",): _LIST + " AND instrument = ?" + _NEWEST_FIRST,
+    ("status", "instrument"): _LIST + " AND status = ? AND instrument = ?" + _NEWEST_FIRST,
+}
+"""The list of acquisitions, by the filters asked for. Each is a fixed query, so each uses the index of its filters."""
 
 
 class History:
-    """Reads the ``records.sqlite3`` of a station, read-only, and answers as JSON under ``<prefix>/history``. Each
-    query opens its own connection in a thread, and at most ``at_once`` run together, so a slow query delays only
-    other queries. A log line has the form of the feed's ``log`` topic."""
+    """Reads the ``records.sqlite3`` of a station, read-only, and answers as JSON under ``prefix``: its acquisitions
+    and its log. Each query opens its own connection in a thread, and at most ``at_once`` run together, so a slow
+    query delays only other queries. A list answers ``items`` and where the next page starts, ``null`` at the end.
+    A log line has the form of the feed's ``log`` topic."""
 
     def __init__(self, path: Path, *, at_once: int = 4) -> None:
         self._path = path.resolve()
         self._slots = asyncio.Semaphore(at_once)
 
     def routes(self, prefix: str = "") -> list[Route]:
-        """The history routes, under ``prefix``."""
+        """The routes of the acquisitions and the log, under ``prefix``."""
         return [
-            Route(f"{prefix}/history/acquisitions", self._acquisitions),
-            Route(f"{prefix}/history/acquisitions/{{acquisition_id}}", self._acquisition),
-            Route(f"{prefix}/history/acquisitions/{{acquisition_id}}/log", self._acquisition_log),
-            Route(f"{prefix}/history/logs", self._logs),
+            Route(f"{prefix}/acquisitions", self._acquisitions),
+            Route(f"{prefix}/acquisitions/{{acquisition_id}}", self._acquisition),
+            Route(f"{prefix}/acquisitions/{{acquisition_id}}/log", self._acquisition_log),
+            Route(f"{prefix}/logs", self._logs),
         ]
 
     async def _acquisitions(self, request: Request) -> Response:
-        """The acquisitions that are not archived, newest first, with ``status``, ``instrument``, ``from`` and ``to``
-        (ISO 8601 times of creation) and ``limit`` as filters."""
+        """The acquisitions that are not archived, newest first, 1 page of ``limit``. ``status``, ``instrument``,
+        ``created_from`` and ``created_to`` (ISO 8601) filter them; ``cursor`` is the ``next_cursor`` of the page
+        before. Each item has what the record's summary holds."""
         asked = request.query_params
         try:
-            values = (
-                asked.get("status"),
-                asked.get("instrument"),
-                self._micros(asked["from"]) if "from" in asked else None,
-                self._micros(asked["to"]) if "to" in asked else None,
-                self._limit(request, 100),
+            limit = self._limit(request, 50)
+            created, _, last = asked.get("cursor", f"{_MAX_SEQ}:").partition(":")
+            window = (
+                self._micros(asked["created_from"]) if "created_from" in asked else 0,
+                self._micros(asked["created_to"]) if "created_to" in asked else _MAX_SEQ,
+                int(created),
+                last,
             )
         except ValueError as error:
             return ProblemDetails.response(422, str(error), request.url.path)
-        return await self._answer(
-            request,
-            lambda connection: [
-                {
-                    "id": row["id"],
-                    "revision": row["revision"],
-                    "instrument": row["instrument"],
-                    "status": row["status"],
-                    "created_at": self._time(row["created_at_us"]),
-                }
-                for row in connection.execute(_ACQUISITIONS, values)
-            ],
-        )
+        filters = tuple(name for name in ("status", "instrument") if name in asked)
+        query, values = _ACQUISITIONS[filters], (*window, *(asked[name] for name in filters))
+
+        def read(connection: sqlite3.Connection) -> dict[str, Any]:
+            rows = connection.execute(query, (*values, limit + 1)).fetchall()
+            more, rows = len(rows) > limit, rows[:limit]
+            return {
+                "items": [
+                    {
+                        **self._loaded(row["summary_json"]),
+                        "id": row["id"],
+                        "revision": row["revision"],
+                        "instrument": row["instrument"],
+                        "status": row["status"],
+                        "created_at": self._time(row["created_at_us"]),
+                    }
+                    for row in rows
+                ],
+                "next_cursor": f"{rows[-1]['created_at_us']}:{rows[-1]['id']}" if more else None,
+            }
+
+        return await self._answer(request, read)
 
     async def _acquisition(self, request: Request) -> Response:
-        """The stored record of 1 acquisition, with its ``status``."""
+        """The record of 1 acquisition as stored, with its statuses. Its revision is its tag: a request with that tag
+        in ``If-None-Match`` answers ``304``."""
 
-        def read(connection: sqlite3.Connection) -> dict[str, Any] | None:
+        def read(connection: sqlite3.Connection) -> Response | None:
             row = connection.execute(
-                "SELECT acquisition_json, status FROM acquisitions WHERE id = ? AND archived_at_us IS NULL",
+                "SELECT acquisition_json, revision FROM acquisitions WHERE id = ? AND archived_at_us IS NULL",
                 (request.path_params["acquisition_id"],),
             ).fetchone()
-            return None if row is None else {**self._loaded(row["acquisition_json"]), "status": row["status"]}
+            if row is None:
+                return None
+            tag = f'"{row["revision"]}"'
+            if request.headers.get("if-none-match") == tag:
+                return Response(status_code=304, headers={"ETag": tag})
+            return JSONResponse(self._loaded(row["acquisition_json"]), headers={"ETag": tag})
 
         return await self._answer(request, read)
 
     async def _acquisition_log(self, request: Request) -> Response:
-        """The log lines of 1 acquisition, after ``after_seq``, in order."""
+        """The log lines of 1 acquisition, after ``after_seq``, in order, 1 page of ``limit``."""
         try:
             after, limit = self._after(request), self._limit(request, _MAX_ROWS)
         except ValueError as error:
             return ProblemDetails.response(422, str(error), request.url.path)
 
-        def read(connection: sqlite3.Connection) -> list[dict[str, Any]] | None:
+        def read(connection: sqlite3.Connection) -> dict[str, Any] | None:
             window = connection.execute(
                 "SELECT log_start_seq, log_end_seq FROM acquisitions WHERE id = ? AND archived_at_us IS NULL",
                 (request.path_params["acquisition_id"],),
@@ -160,7 +181,7 @@ class History:
             if window is None:
                 return None
             if window["log_start_seq"] is None:
-                return []
+                return {"items": [], "next_after_seq": None}
             through = window["log_end_seq"] if window["log_end_seq"] is not None else _MAX_SEQ
             return self._lines(connection, max(after, window["log_start_seq"]), through, limit)
 
@@ -175,7 +196,8 @@ class History:
         return await self._answer(request, lambda connection: self._lines(connection, after, _MAX_SEQ, limit))
 
     async def _answer(self, request: Request, read: Callable[[sqlite3.Connection], Any]) -> Response:
-        """The result of ``read`` as JSON; ``404`` when it finds nothing, ``503`` when the database cannot be read."""
+        """The result of ``read``, as JSON unless it is an answer already; ``404`` when it finds nothing, ``503`` when
+        the database cannot be read."""
         async with self._slots:
             try:
                 found = await asyncio.to_thread(self._query, read)
@@ -183,7 +205,7 @@ class History:
                 return ProblemDetails.response(503, f"the records cannot be read: {error}", request.url.path)
         if found is None:
             return ProblemDetails.response(404, "no such acquisition", request.url.path)
-        return JSONResponse(found)
+        return found if isinstance(found, Response) else JSONResponse(found)
 
     def _query(self, read: Callable[[sqlite3.Connection], Any]) -> Any:
         connection = sqlite3.connect(f"{self._path.as_uri()}?mode=ro", uri=True)
@@ -194,13 +216,15 @@ class History:
             connection.close()
 
     @classmethod
-    def _lines(cls, connection: sqlite3.Connection, after: int, through: int, limit: int) -> list[dict[str, Any]]:
+    def _lines(cls, connection: sqlite3.Connection, after: int, through: int, limit: int) -> dict[str, Any]:
+        """A page of log lines, and the ``after_seq`` of the next page; ``None`` once no line is left."""
         rows = connection.execute(
             "SELECT seq, emitted_at_us, recorded_at_us, level, logger, message, node_id, attributes_json, "
             "exception_json FROM logs WHERE seq > ? AND seq <= ? ORDER BY seq LIMIT ?",
-            (after, through, limit),
-        )
-        return [
+            (after, through, limit + 1),
+        ).fetchall()
+        more, rows = len(rows) > limit, rows[:limit]
+        items = [
             {
                 "seq": row["seq"],
                 "emitted_at": cls._time(row["emitted_at_us"]),
@@ -214,6 +238,7 @@ class History:
             }
             for row in rows
         ]
+        return {"items": items, "next_after_seq": items[-1]["seq"] if more else None}
 
     @staticmethod
     def _loaded(text: str) -> Any:

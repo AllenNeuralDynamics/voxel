@@ -130,10 +130,10 @@
       </div>
     {:else}
       <div class="grid min-w-0 grid-cols-[minmax(0,1fr)_7rem] gap-2 px-2.5 pt-2.5">
-        <Field label="Name" id={`${id}-name`}>{@render nameField()}</Field>
-        <Field label="Emission" id={`${id}-emission`}>{@render emissionField()}</Field>
+        <Field.Stack label="Name" id={`${id}-name`}>{@render nameField()}</Field.Stack>
+        <Field.Stack label="Emission" id={`${id}-emission`}>{@render emissionField()}</Field.Stack>
         <div class="col-span-2 min-w-0">
-          <Field label="Description" id={`${id}-desc`}>{@render descriptionField()}</Field>
+          <Field.Stack label="Description" id={`${id}-desc`}>{@render descriptionField()}</Field.Stack>
         </div>
       </div>
     {/if}

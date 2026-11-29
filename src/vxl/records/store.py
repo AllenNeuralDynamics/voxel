@@ -66,10 +66,10 @@ def _write(root: Path | S3Path, name: str, payload: str) -> None:
 
 
 _SAVE = (
-    "INSERT INTO acquisitions (id, revision, instrument, status, created_at_us, acquisition_json) "
-    "VALUES (?, ?, ?, ?, ?, ?) "
+    "INSERT INTO acquisitions (id, revision, instrument, status, created_at_us, acquisition_json, summary_json) "
+    "VALUES (?, ?, ?, ?, ?, ?, ?) "
     "ON CONFLICT (id) DO UPDATE SET revision = excluded.revision, status = excluded.status, "
-    "acquisition_json = excluded.acquisition_json "
+    "acquisition_json = excluded.acquisition_json, summary_json = excluded.summary_json "
     "WHERE excluded.revision > acquisitions.revision AND acquisitions.archived_at_us IS NULL"
 )
 
@@ -154,7 +154,8 @@ class AcquisitionStore:
                     acquisition.instrument,
                     acquisition.status.value,
                     created_at_us,
-                    acquisition.model_dump_json(by_alias=True),
+                    json.dumps(acquisition.for_readers()),
+                    json.dumps(acquisition.summary()),
                 ),
             )
             return cursor.rowcount == 1
@@ -166,7 +167,7 @@ class AcquisitionStore:
                 "SELECT acquisition_json FROM acquisitions WHERE id = ? AND archived_at_us IS NULL",
                 (str(acquisition_id),),
             ).fetchone()
-            return None if row is None else Acquisition.model_validate_json(row["acquisition_json"])
+            return None if row is None else Acquisition.from_readers(json.loads(row["acquisition_json"]))
         finally:
             connection.close()
 
@@ -177,7 +178,7 @@ class AcquisitionStore:
                 "SELECT acquisition_json FROM acquisitions WHERE archived_at_us IS NULL "
                 "ORDER BY created_at_us DESC LIMIT 1"
             ).fetchone()
-            return None if row is None else Acquisition.model_validate_json(row["acquisition_json"])
+            return None if row is None else Acquisition.from_readers(json.loads(row["acquisition_json"]))
         finally:
             connection.close()
 
@@ -187,6 +188,6 @@ class AcquisitionStore:
             rows = connection.execute(
                 "SELECT acquisition_json FROM acquisitions WHERE archived_at_us IS NULL ORDER BY created_at_us DESC"
             ).fetchall()
-            return [Acquisition.model_validate_json(row["acquisition_json"]) for row in rows]
+            return [Acquisition.from_readers(json.loads(row["acquisition_json"])) for row in rows]
         finally:
             connection.close()

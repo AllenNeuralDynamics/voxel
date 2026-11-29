@@ -551,7 +551,7 @@
         <div class="frame-tinted">
           <table class="table-lined">
             <thead>
-              <tr><th>Device</th><th>Commands when the profile starts</th></tr>
+              <tr><th>Device</th><th>Start commands</th></tr>
             </thead>
             <tbody>
               {#each Object.entries(profile.setup) as [device, commands] (device)}

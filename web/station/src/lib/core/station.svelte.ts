@@ -2,6 +2,7 @@ import { untrack } from 'svelte';
 
 import { Client, type ClientOptions, type Unsub } from './client.svelte';
 import { Instrument } from './instrument.svelte';
+import type { AcquisitionQuery, AcquisitionRecord, AcquisitionSummary, Page } from './records';
 import { InstrumentSession } from './session.svelte';
 import { SpimInstrument, SpimSession, type StorageSpec } from './spim.svelte';
 import { Topics } from './topics.svelte';
@@ -251,15 +252,33 @@ export class Station {
     if (entry.seq > last + 1) {
       const after = Math.max(last, entry.seq - LOG_KEPT);
       try {
-        missed = await this.#client.get<LogEntry[]>(
-          `/stations/${this.#stationId}/history/logs?after_seq=${after}&limit=${LOG_KEPT}`
+        const page = await this.#client.get<{ items: LogEntry[] }>(
+          `/stations/${this.#stationId}/logs?after_seq=${after}&limit=${LOG_KEPT}`
         );
+        missed = page.items;
       } catch {
         // Without the history, the log starts at this line.
       }
     }
     const bySeq = new Map([...this.log, ...missed, entry].map((line) => [line.seq, line]));
     this.log = [...bySeq.values()].sort((a, b) => a.seq - b.seq).slice(-LOG_KEPT);
+  }
+
+  /** Stored acquisitions, newest first, 1 page. */
+  listAcquisitions(query: AcquisitionQuery = {}): Promise<Page<AcquisitionSummary>> {
+    const asked = new URLSearchParams(
+      Object.entries(query).flatMap(([name, value]) => (value === undefined ? [] : [[name, String(value)]]))
+    );
+    return this.#client.get<Page<AcquisitionSummary>>(`/stations/${this.#stationId}/acquisitions?${asked}`);
+  }
+
+  loadAcquisition(id: string): Promise<AcquisitionRecord> {
+    return this.#client.get<AcquisitionRecord>(`/stations/${this.#stationId}/acquisitions/${id}`);
+  }
+
+  /** The log lines of 1 acquisition after `afterSeq`, in order, 1 page. `next_after_seq` is null at the end. */
+  loadAcquisitionLog(id: string, afterSeq = 0): Promise<{ items: LogEntry[]; next_after_seq: number | null }> {
+    return this.#client.get(`/stations/${this.#stationId}/acquisitions/${id}/log?after_seq=${afterSeq}`);
   }
 
   launch(name: string): Promise<SessionInfo> {

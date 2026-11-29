@@ -8,6 +8,8 @@
       'transition-colors',
       'disabled:cursor-not-allowed disabled:opacity-50',
       'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus',
+      'in-data-[problem=error]:border-danger-fg aria-invalid:border-danger-fg',
+      'in-data-[problem=warning]:border-warning-fg',
       'data-[state=checked]:border-accent data-[state=checked]:bg-accent',
       'data-[state=indeterminate]:border-accent data-[state=indeterminate]:bg-accent'
     ],

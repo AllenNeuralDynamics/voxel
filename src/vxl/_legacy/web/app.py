@@ -122,7 +122,7 @@ def create_app(
     return app
 
 
-def serve(*, host: str, port: int = 8000, debug: bool = False) -> None:
+def serve(*, host: str, port: int = 8001, debug: bool = False) -> None:
     """Run the Voxel web application as the sole hardware owner."""
     load_voxel_env()
     console_level = logging.DEBUG if debug else logging.INFO

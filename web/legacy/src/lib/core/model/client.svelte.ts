@@ -9,7 +9,7 @@ export type ConnectionState = 'idle' | 'connecting' | 'connected' | 'reconnectin
 export type Unsub = () => void;
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
-const DEFAULT_API_URL = 'http://localhost:8000';
+const DEFAULT_API_URL = 'http://localhost:8001';
 
 function resolveBackend(apiUrl?: string): string {
   const api = apiUrl || import.meta.env.VITE_API_URL || DEFAULT_API_URL;

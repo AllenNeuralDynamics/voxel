@@ -7,7 +7,9 @@
       chip: [
         'flex items-center rounded-sm border border-control-line',
         'transition-colors',
-        'focus-within:border-focus'
+        'focus-within:border-focus',
+        'in-aria-invalid:border-danger-fg in-data-[problem=error]:border-danger-fg',
+        'in-data-[problem=warning]:border-warning-fg'
       ],
       input: 'bg-transparent placeholder-fg-muted outline-none',
       remove: 'shrink-0 rounded-r text-fg-faint transition-colors hover:text-danger-fg'
@@ -50,13 +52,17 @@
 
 <script lang="ts">
   import { onDestroy, tick, untrack } from 'svelte';
+  import type { HTMLAttributes } from 'svelte/elements';
 
   import { reportFailure } from '../failures';
   import { Plus, X } from '../icons';
   import { cn } from '../utils/cn';
   import { buttonVariants } from './Button.svelte';
 
-  interface Props extends TagInputVariants {
+  type Attributes = Omit<HTMLAttributes<HTMLDivElement>, 'class' | 'children' | `on${string}`>;
+
+  /** A list of short texts, each in its own box. `aria-invalid` marks the list as wrong. */
+  interface Props extends TagInputVariants, Attributes {
     value: string[];
     /**
      * Gets the list when you press Enter, leave a tag or remove one. Empty tags are left out. A failed save shows a
@@ -76,7 +82,8 @@
     disabled = false,
     variant = 'filled',
     size = 'sm',
-    class: className = ''
+    class: className = '',
+    ...attributes
   }: Props = $props();
 
   /** How long a sent list shows while the page still shows the old one. */
@@ -195,7 +202,7 @@
   }
 </script>
 
-<div class={cn(styles.wrapper(), className)}>
+<div {...attributes} class={cn(styles.wrapper(), className)}>
   {#each items as item, i (i)}
     <div class={cn(styles.chip(), disabled && 'pointer-events-none')}>
       <input

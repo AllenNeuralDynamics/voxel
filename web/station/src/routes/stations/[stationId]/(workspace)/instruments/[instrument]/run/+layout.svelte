@@ -122,10 +122,10 @@
 
 {#snippet addItems()}
   <DropdownMenu.Item disabled={!canAdd || !session?.newTaskTile} onclick={() => reportFailure(add('area'))}>
-    An area of 1 tile
+    Area of 1 tile
   </DropdownMenu.Item>
   <DropdownMenu.Item disabled={!canAdd} onclick={() => reportFailure(add('position'))}>
-    The stage position
+    Stage position
   </DropdownMenu.Item>
 {/snippet}
 
@@ -133,7 +133,6 @@
   <Dialog.Content size="sm" showCloseButton={false}>
     <Dialog.Header>
       <Dialog.Title>Delete task <span class="font-mono">{taskId}</span></Dialog.Title>
-      <Dialog.Description>Undo brings it back.</Dialog.Description>
     </Dialog.Header>
     <Dialog.Footer>
       <Button variant="secondary" onclick={() => (confirming = false)}>Cancel</Button>

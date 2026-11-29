@@ -1,4 +1,5 @@
 packages:
+  - design
   - kit
   - legacy
   - station

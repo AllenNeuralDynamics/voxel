@@ -107,6 +107,11 @@ export class InstrumentSession<I extends Instrument = Instrument> {
     return this.#topics.get<Alert[]>('alerts') ?? [];
   }
 
+  /** The alerts at `loc` or inside it, such as `['plan', 2]` for 1 task. */
+  alertsUnder(loc: KeyPath): Alert[] {
+    return this.alerts.filter((alert) => loc.every((key, at) => alert.loc[at] === key));
+  }
+
   /** The form of each task's metadata. */
   get metadataSchema(): MetadataSchema | undefined {
     return this.#topics.get<MetadataSchema>('metadata_schema');

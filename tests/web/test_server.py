@@ -12,7 +12,7 @@ from contextlib import aclosing
 from dataclasses import dataclass
 from http import HTTPStatus
 from pathlib import Path, PurePosixPath
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 from uuid import uuid4
 
 import pytest
@@ -246,36 +246,78 @@ async def test_a_data_folder_that_does_not_exist_yet_answers_404(tmp_path: Path)
     assert (status, headers["content-type"]) == (404, "application/problem+json")
 
 
-async def test_the_history_gives_the_stored_acquisitions_and_log_lines(front: _Front) -> None:
-    acquisition = Acquisition(
+def _acquisition(created_at: datetime.datetime, instrument: str = "bench") -> Acquisition:
+    return Acquisition(
         id=uuid4(),
         operator="ana",
         host="rig",
-        created_at=datetime.datetime.now(tz=datetime.UTC),
+        created_at=created_at,
         storage=StorageSpec(path=PurePosixPath("runs/1")),
-        instrument_config={"id": "bench"},
+        instrument_config={"id": instrument},
         instrument_state={},
         visits=[Visit(task="a", profile="main", channels={"main": {"camera": Image(transform=_TRANSFORM)}})],
     )
+
+
+async def test_the_history_gives_the_stored_acquisitions_and_log_lines(front: _Front) -> None:
+    acquisition = _acquisition(datetime.datetime.now(tz=datetime.UTC))
     await front.records.acquisitions.save(acquisition, write_file=False)
     line = await front.records.logs.append(
         emitted_at=datetime.datetime.now(tz=datetime.UTC), level=30, logger="tests.server", message="the laser is warm"
     )
-    history = f"{front.url}/api/stations/s/history"
+    station = f"{front.url}/api/stations/s"
 
-    listed = await call(f"{history}/acquisitions")
-    none = await call(f"{history}/acquisitions?status=completed")
-    one = await call(f"{history}/acquisitions/{acquisition.id}")
-    missing = await call(f"{history}/acquisitions/{uuid4()}")
-    lines = await call(f"{history}/logs?after_seq={line.seq - 1}")
-    refused = await call(f"{history}/logs?limit=0")
+    listed = await call(f"{station}/acquisitions")
+    none = await call(f"{station}/acquisitions?status=completed")
+    one = await call(f"{station}/acquisitions/{acquisition.id}")
+    same = await call(f"{station}/acquisitions/{acquisition.id}", headers={"If-None-Match": one[1]["etag"]})
+    missing = await call(f"{station}/acquisitions/{uuid4()}")
+    lines = await call(f"{station}/logs?after_seq={line.seq - 1}")
+    refused = await call(f"{station}/logs?limit=0")
 
-    assert [answer[0] for answer in (listed, none, one, missing, lines, refused)] == [200, 200, 200, 404, 200, 422]
-    assert [(item["id"], item["instrument"]) for item in json.loads(listed[2])] == [(str(acquisition.id), "bench")]
-    assert json.loads(none[2]) == []
-    assert json.loads(one[2])["operator"] == "ana"
-    assert json.loads(one[2])["status"] == json.loads(listed[2])[0]["status"]
-    assert json.loads(lines[2]) == [line.model_dump(mode="json")]
+    answers = (listed, none, one, same, missing, lines, refused)
+    assert [answer[0] for answer in answers] == [200, 200, 200, 304, 404, 200, 422]
+    assert json.loads(listed[2]) == {
+        "items": [
+            {
+                "id": str(acquisition.id),
+                "revision": 1,
+                "instrument": "bench",
+                "status": "preparing",
+                "created_at": json.loads(listed[2])["items"][0]["created_at"],
+                "operator": "ana",
+                "tasks": ["a"],
+                "visits": 1,
+                "completed": 0,
+            }
+        ],
+        "next_cursor": None,
+    }
+    assert json.loads(none[2]) == {"items": [], "next_cursor": None}
+    assert json.loads(one[2]) == acquisition.for_readers()
+    assert json.loads(lines[2]) == {"items": [line.model_dump(mode="json")], "next_after_seq": None}
+
+
+async def test_the_acquisitions_come_in_pages_newest_first_and_by_instrument(front: _Front) -> None:
+    start = datetime.datetime(2026, 1, 1, tzinfo=datetime.UTC)
+    made = [_acquisition(start + datetime.timedelta(minutes=minute)) for minute in range(5)]
+    other = _acquisition(start, instrument="other")
+    for acquisition in (*made, other):
+        await front.records.acquisitions.save(acquisition, write_file=False)
+    listing = f"{front.url}/api/stations/s/acquisitions?instrument=bench&limit=2"
+
+    seen: list[str] = []
+    cursor: str | None = ""
+    while cursor is not None:
+        page = json.loads((await call(f"{listing}&cursor={cursor}" if cursor else listing))[2])
+        seen += [item["id"] for item in page["items"]]
+        cursor = page["next_cursor"]
+    since = quote((start + datetime.timedelta(minutes=3)).isoformat())
+    late = json.loads((await call(f"{listing}&created_from={since}"))[2])
+
+    assert seen == [str(acquisition.id) for acquisition in reversed(made)]
+    assert [item["id"] for item in late["items"]] == [str(made[4].id), str(made[3].id)]
+    assert late["next_cursor"] is None
 
 
 async def test_image_files_are_served_in_parts_and_cannot_be_changed(front: _Front) -> None:

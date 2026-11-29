@@ -474,7 +474,7 @@
           void createInstrument();
         }}
       >
-        <Field label="Template" id="new-instrument-template">
+        <Field.Stack label="Template" id="new-instrument-template">
           <Select
             id="new-instrument-template"
             value={template}
@@ -484,8 +484,8 @@
             size="lg"
             disabled={creating}
           />
-        </Field>
-        <Field label="Name" id="new-instrument-name">
+        </Field.Stack>
+        <Field.Stack label="Name" id="new-instrument-name">
           <TextBox
             live
             size="lg"
@@ -495,7 +495,7 @@
             placeholder={template ?? ''}
             disabled={creating}
           />
-        </Field>
+        </Field.Stack>
         {#if actionError}
           <p class="note-danger p-3 text-danger-fg">{actionError}</p>
         {/if}

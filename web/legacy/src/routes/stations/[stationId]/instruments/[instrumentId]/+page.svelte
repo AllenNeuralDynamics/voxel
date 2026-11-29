@@ -486,7 +486,7 @@
                 </label>
               {/if}
             </div>
-            <Field label="Path" id="run-path">
+            <Field.Stack label="Path" id="run-path">
               <TextBox
                 id="run-path"
                 live
@@ -494,7 +494,7 @@
                 placeholder="instrument/timestamp"
                 onChange={(text) => (path = text)}
               />
-            </Field>
+            </Field.Stack>
           </fieldset>
         </CollapsibleSection>
 
@@ -503,22 +503,22 @@
             <span class="truncate text-sm text-fg-muted">{output.compression}, pyramid L{output.max_level}</span>
           {/snippet}
           <fieldset class="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-3" disabled={Boolean(capture)}>
-            <Field label="Compression">
+            <Field.Stack label="Compression">
               <Select
                 value={output.compression}
                 options={COMPRESSIONS}
                 onChange={(compression) => reportFailure(instrument.updateOutput({ compression }))}
               />
-            </Field>
-            <Field label="Downscale">
+            </Field.Stack>
+            <Field.Stack label="Downscale">
               <Select
                 value={output.downscale_type}
                 options={DOWNSCALE_TYPES}
                 formatLabel={displayName}
                 onChange={(value) => reportFailure(instrument.updateOutput({ downscale_type: value }))}
               />
-            </Field>
-            <Field label="Pyramid level">
+            </Field.Stack>
+            <Field.Stack label="Pyramid level">
               <Select
                 value={output.max_level}
                 options={PYRAMID_LEVELS}
@@ -529,8 +529,8 @@
                   <span class="text-fg-muted tabular-nums">{chunkEdge(level)}³</span>
                 {/snippet}
               </Select>
-            </Field>
-            <Field label="Shard frame chunks">
+            </Field.Stack>
+            <Field.Stack label="Shard frame chunks">
               <SpinBox
                 value={output.shard_frame_chunks}
                 onChange={(value) => instrument.updateOutput({ shard_frame_chunks: value })}
@@ -539,8 +539,8 @@
                 step={1}
                 size="sm"
               />
-            </Field>
-            <Field label="Batch frames">
+            </Field.Stack>
+            <Field.Stack label="Batch frames">
               <SpinBox
                 value={output.batch_frames}
                 onChange={(value) => instrument.updateOutput({ batch_frames: value })}
@@ -549,8 +549,8 @@
                 step={1}
                 size="sm"
               />
-            </Field>
-            <Field label="Target shard">
+            </Field.Stack>
+            <Field.Stack label="Target shard">
               <SpinBox
                 value={output.target_shard_gb}
                 onChange={(value) => instrument.updateOutput({ target_shard_gb: value })}
@@ -562,7 +562,7 @@
                 suffix="GB"
                 size="sm"
               />
-            </Field>
+            </Field.Stack>
           </fieldset>
         </CollapsibleSection>
       </Section>

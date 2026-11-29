@@ -226,6 +226,41 @@ class Acquisition(FrozenModel):
         ]
         return self.changed(result=result, ended_at=at, failures=[*self.failures, *failures], visits=visits)
 
+    def summary(self) -> dict[str, JsonValue]:
+        """What a list of acquisitions shows of it: the operator, its tasks in the order they run, and how many visits
+        it has and how many completed."""
+        return {
+            "operator": self.operator,
+            "tasks": list(dict.fromkeys(visit.task for visit in self.visits)),
+            "visits": len(self.visits),
+            "completed": sum(visit.result == "completed" for visit in self.visits),
+        }
+
+    @classmethod
+    def from_readers(cls, data: dict[str, Any]) -> Self:
+        """The record in the form of :meth:`for_readers`, read back: each worked-out status is left out."""
+        facts = {key: value for key, value in data.items() if key != "status"}
+        facts["visits"] = [
+            {
+                **{key: value for key, value in visit.items() if key not in ("status", "progress")},
+                "channels": {
+                    name: {
+                        camera: {
+                            **{key: value for key, value in image.items() if key != "status"},
+                            "locations": [
+                                {key: value for key, value in where.items() if key != "status"}
+                                for where in image.get("locations", [])
+                            ],
+                        }
+                        for camera, image in cameras.items()
+                    }
+                    for name, cameras in visit["channels"].items()
+                },
+            }
+            for visit in data["visits"]
+        ]
+        return cls.model_validate(facts)
+
     def for_readers(self) -> dict[str, Any]:
         """The form of ``acquisition.json``: the stored facts, with each status worked out and added."""
         data = self.model_dump(mode="json", by_alias=True)

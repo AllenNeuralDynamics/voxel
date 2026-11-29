@@ -50,7 +50,7 @@ def build_parser() -> argparse.ArgumentParser:
     legacy = _group(products, "legacy", "the legacy applications, until they are removed")
     web = legacy.add_parser("web", help="launch the legacy web application")
     web.add_argument("--host", default=_DEFAULT_HOST, help="bind address (default: all interfaces)")
-    web.add_argument("--port", type=int, default=8000, help="web server port")
+    web.add_argument("--port", type=int, default=8001, help="web server port")
     web.add_argument("--debug", action="store_true", help="enable debug logging")
     qt = legacy.add_parser("qt", help="launch the legacy Qt application")
     qt.add_argument("config", nargs="?", type=Path, help="instrument configuration path")

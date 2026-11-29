@@ -3,6 +3,7 @@
   import { page } from '$app/state';
   import { getInstrumentSelection } from '$lib/context.svelte';
   import { LinearAxis } from '$lib/core/device.svelte';
+  import { LEVEL_ICONS } from '$lib/core/levels';
   import { Prefs } from '$lib/core/prefs';
   import {
     type AxisEnd,
@@ -15,14 +16,14 @@
     type SpimTask,
     type SpimTaskFields
   } from '$lib/core/spim.svelte';
-  import type { MetadataField, SpecimenAxis } from '$lib/core/types';
-  import FieldRow from '$lib/features/run/FieldRow.svelte';
+  import type { Alert, MetadataField, SpecimenAxis } from '$lib/core/types';
   import StageNumericField, { SPATIAL_UNITS } from '$lib/features/run/StageNumericField.svelte';
   import {
     Button,
     buttonVariants,
     CollapsibleSection,
     DropdownMenu,
+    Field,
     NumberBox,
     NumberInput,
     RadioBar,
@@ -120,6 +121,20 @@
         ((q[a] ?? 0) - (p[a] ?? 0)) * ((r[b] ?? 0) - (p[b] ?? 0)) ===
         ((q[b] ?? 0) - (p[b] ?? 0)) * ((r[a] ?? 0) - (p[a] ?? 0))
     );
+  }
+
+  // The task's alerts, the worst first. A metadata field shows its own; the others show at the top of the page.
+  const alerts = $derived.by(() => {
+    const order = { fatal: 0, error: 1, warning: 2 };
+    return (session?.alertsUnder(['plan', index]) ?? []).toSorted(
+      (one, other) => order[one.level] - order[other.level]
+    );
+  });
+  const otherAlerts = $derived(alerts.filter((alert) => alert.loc[2] !== 'metadata'));
+
+  /** The worst alert at a metadata field, such as `problemAt('chamber', 'medium')`. */
+  function problemAt(...path: string[]): Alert | undefined {
+    return alerts.find((alert) => alert.loc[2] === 'metadata' && path.every((key, at) => alert.loc[at + 3] === key));
   }
 
   // The metadata form: the key field first, then plain fields, then groups, then annotations such as notes.
@@ -287,27 +302,38 @@
 
 {#if task}
   <div class="flex page-body flex-col gap-4 pt-4">
+    {#if otherAlerts.length > 0 && !disabled}
+      <ul class="flex flex-col gap-0.5 text-sm">
+        {#each otherAlerts as alert, at (at)}
+          {@const Icon = LEVEL_ICONS[alert.level]}
+          <li class={['flex items-center gap-2', alert.level === 'warning' ? 'text-warning-fg' : 'text-danger-fg']}>
+            <Icon class="size-3.5 shrink-0" aria-hidden="true" />
+            <span class="min-w-0 flex-1">{alert.msg}</span>
+          </li>
+        {/each}
+      </ul>
+    {/if}
     <Section heading="Task" variant="raised">
-      <div class="flex flex-col gap-2">
-        <FieldRow label="Name">
+      <Field.Rows>
+        <Field.Row label="Name">
           <TextBox value={task.id} class="font-mono" aria-label="Task name" {disabled} onChange={rename} />
-        </FieldRow>
+        </Field.Row>
         {#each metaFields as { key, field } (key)}
           {#if field.properties}
             {@const values = (metadata[key] ?? {}) as Record<string, unknown>}
-            <div class="pt-1 text-sm text-fg-muted">{displayName(key)}</div>
+            <div class="col-span-full pt-1 text-sm text-fg-muted">{displayName(key)}</div>
             {#each Object.entries(field.properties) as [inner, innerField] (inner)}
-              <FieldRow label={innerField.title ?? displayName(inner)}>
+              <Field.Row label={innerField.title ?? displayName(inner)} problem={problemAt(key, inner)}>
                 {@render metaControl(inner, innerField, values[inner], key)}
-              </FieldRow>
+              </Field.Row>
             {/each}
           {:else}
-            <FieldRow label={field.title ?? displayName(key)}>
+            <Field.Row label={field.title ?? displayName(key)} problem={problemAt(key)}>
               {@render metaControl(key, field, metadata[key])}
-            </FieldRow>
+            </Field.Row>
           {/if}
         {/each}
-      </div>
+      </Field.Rows>
     </Section>
     <Section heading="Outline" variant="raised">
       {#snippet trailing()}
@@ -321,14 +347,14 @@
           onChange={setKind}
         />
       {/snippet}
-      <div class="flex flex-col gap-2">
+      <Field.Rows>
         {#if kind === 'bounding_box'}
           {#each [0, 1] as const as edge (edge)}
             {@const name = edge ? 'Maximum' : 'Minimum'}
-            <FieldRow label={name} fieldsClass="flex-nowrap *:basis-0">
+            <Field.Row label={name} controlsClass="flex-nowrap *:basis-0">
               {@render place(extent[a][edge], a.toUpperCase(), `${name} ${a}`, (v) => setEdge(edge, a, v), a)}
               {@render place(extent[b][edge], b.toUpperCase(), `${name} ${b}`, (v) => setEdge(edge, b, v), b)}
-            </FieldRow>
+            </Field.Row>
           {/each}
         {:else}
           <Sortable.Root
@@ -337,7 +363,7 @@
             onReorder={(items) => setPoints(items.map((item) => item.point))}
             layout="vertical"
             flipDuration={120}
-            class="flex flex-col gap-2"
+            class="col-span-full flex flex-col gap-2"
           >
             {#snippet item(item: { key: string; point: Point }, i: number)}
               <Sortable.Item
@@ -404,6 +430,7 @@
           </Sortable.Root>
           <Button
             variant="dashed"
+            class="col-span-full"
             disabled={disabled || stageAt[a] === undefined || stageAt[b] === undefined}
             onclick={() => setPoints([...points, { [a]: stageAt[a], [b]: stageAt[b] }])}
           >
@@ -411,7 +438,7 @@
           </Button>
         {/if}
         {#if kind !== 'explicit_points'}
-          <FieldRow label="Overlap" fieldsClass="*:basis-20">
+          <Field.Row label="Overlap" controlsClass="*:basis-20">
             {#each [a, b] as axis (axis)}
               <NumberBox
                 value={overlapOf(axis)}
@@ -427,18 +454,18 @@
                 onChange={(v) => task && update({ overlap: { ...task.overlap, [axis]: `${v} %` } })}
               />
             {/each}
-          </FieldRow>
+          </Field.Row>
         {/if}
-        <FieldRow label={`${scanAxis.toUpperCase()} range`} fieldsClass="flex-nowrap *:basis-0">
+        <Field.Row label={`${scanAxis.toUpperCase()} range`} controlsClass="flex-nowrap *:basis-0">
           {@render place(task.region.bounds[0], 'Start', `${scanAxis} start`, (v) => setBound(0, v), scanAxis)}
           {@render place(task.region.bounds[1], 'End', `${scanAxis} end`, (v) => setBound(1, v), scanAxis)}
-        </FieldRow>
-      </div>
+        </Field.Row>
+      </Field.Rows>
     </Section>
 
     <Section heading="Acquisition" variant="raised">
-      <div class="flex flex-col gap-2">
-        <FieldRow label="Mode">
+      <Field.Rows>
+        <Field.Row label="Mode">
           <Select
             value={task.iteration}
             options={Object.keys(ITERATIONS) as Iteration[]}
@@ -446,9 +473,9 @@
             {disabled}
             onChange={(iteration) => update({ iteration })}
           />
-        </FieldRow>
+        </Field.Row>
         {#if kind !== 'explicit_points'}
-          <FieldRow label="First">
+          <Field.Row label="First">
             <RadioBar
               value={fast}
               options={[a, b]}
@@ -457,8 +484,8 @@
               {disabled}
               onChange={(axis) => setGrid({ fast: axis })}
             />
-          </FieldRow>
-          <FieldRow label="Way">
+          </Field.Row>
+          <Field.Row label="Way">
             <RadioBar
               value={way}
               options={Object.keys(SCANS) as AxisPath[]}
@@ -467,8 +494,8 @@
               {disabled}
               onChange={(option) => setGrid({ way: option })}
             />
-          </FieldRow>
-          <FieldRow label="Start">
+          </Field.Row>
+          <Field.Row label="Start">
             <Select
               value={corner}
               options={corners.map((option) => option.key)}
@@ -476,9 +503,9 @@
               {disabled}
               onChange={(key) => setGrid({ corner: key })}
             />
-          </FieldRow>
+          </Field.Row>
         {/if}
-        <FieldRow label={`${scanAxis.toUpperCase()} scan`}>
+        <Field.Row label={`${scanAxis.toUpperCase()} scan`}>
           <Select
             value={task.path.scan[scanAxis] ?? 'forward'}
             options={Object.keys(SCANS) as AxisPath[]}
@@ -486,8 +513,8 @@
             {disabled}
             onChange={(way) => update({ path: { ...task.path, scan: { [scanAxis]: way } } })}
           />
-        </FieldRow>
-        <FieldRow label="Profiles" fieldsClass="items-center gap-1.5 *:grow-0 *:basis-auto">
+        </Field.Row>
+        <Field.Row label="Profiles" controlsClass="items-center gap-1.5 *:grow-0 *:basis-auto">
           {#each task.profiles as profile (profile)}
             <span
               class="flex h-ui-xs items-center rounded-sm bg-element-bg pl-1.5 font-mono text-sm shadow-[inset_0_0_0_1px_var(--line-faint)]"
@@ -525,8 +552,8 @@
               </DropdownMenu.Content>
             </DropdownMenu.Root>
           {/if}
-        </FieldRow>
-      </div>
+        </Field.Row>
+      </Field.Rows>
     </Section>
 
     <CollapsibleSection heading="Volumes" flush>

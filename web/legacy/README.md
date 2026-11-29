@@ -67,7 +67,7 @@ In another terminal, run the Vite development server:
 vp -C web/legacy dev
 ```
 
-Open the URL reported by Vite. During development, `/api` requests are proxied to `http://localhost:8000`; discovery
+Open the URL reported by Vite. During development, `/api` requests are proxied to `http://localhost:8001`; discovery
 responses provide the state, preview, and log WebSocket URLs. Set `VITE_API_URL` when the backend is running at a
 different origin.
 

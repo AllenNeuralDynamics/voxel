@@ -254,7 +254,9 @@
     {@const fatal = found.filter((problem) => problem.level === 'fatal').length}
     {@const warnings = found.length - errors}
     {@const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`}
-    {#if selection.running}<span class="shrink-0 text-sm whitespace-nowrap text-fg-muted">Stop the run first</span>{/if}
+    {#if selection.running}<span class="shrink-0 text-sm whitespace-nowrap text-fg-muted"
+        >Stop the acquisition first</span
+      >{/if}
     <!-- The wrapper holds the tooltip, since a disabled button shows none in some browsers. -->
     <span class="inline-flex shrink-0" title={fatal > 0 ? `Cannot open: ${plural(fatal, 'fatal problem')}` : undefined}>
       <Button

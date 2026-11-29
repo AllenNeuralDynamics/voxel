@@ -1,8 +1,7 @@
 <script lang="ts">
-  import type { Snippet } from 'svelte';
-
   import { page } from '$app/state';
   import { getInstrumentSelection, getVoxelStation } from '$lib/context.svelte';
+  import { LEVEL_ICONS } from '$lib/core/levels';
   import { Prefs } from '$lib/core/prefs';
   import {
     type Compression,
@@ -14,18 +13,7 @@
   } from '$lib/core/spim.svelte';
   import type { MetadataField, MetadataSchema, SpecimenAxis } from '$lib/core/types';
   import { SPATIAL_UNITS } from '$lib/features/run/StageNumericField.svelte';
-  import {
-    Button,
-    Checkbox,
-    Collapsible,
-    Dialog,
-    Field,
-    NumberBox,
-    RadioList,
-    Section,
-    Select,
-    TextBox
-  } from '@voxel/kit';
+  import { Button, Checkbox, Dialog, Field, NumberBox, RadioList, Section, Select, TextBox } from '@voxel/kit';
   import { reportFailure } from '@voxel/kit/failures';
   import { displayName } from '@voxel/kit/format';
   import { ChevronDown } from '@voxel/kit/icons';
@@ -56,13 +44,12 @@
   let store = $state(LOCAL);
   let root = $state('');
   let stage = $state(false);
-  let destinationOpen = $state(false);
-  let formatOpen = $state(false);
+  let open = $state<'destination' | 'format' | 'metadata' | null>(null);
   let starting = $state(false);
-  // The metadata form: the station's forms by name, loaded when the dialog opens, and the one picked in it.
+  // The station's metadata forms by name, and the operator and form as the Metadata dialog holds them until Save.
   let forms = $state<Record<string, { path: string; schema: MetadataSchema }>>({});
-  let formOpen = $state(false);
   let formPick = $state('');
+  let operatorDraft = $state('');
   const formPath = $derived(spim?.metadataForm ?? '');
   const nameOf = (path: string): string =>
     Object.entries(forms).find(([, form]) => form.path === path)?.[0] ?? path.split('.').at(-1) ?? '-';
@@ -112,13 +99,15 @@
     void station.metadataForms().then((found) => (forms = found), reportFailure);
   });
 
-  function openForm(): void {
+  function openMetadata(): void {
     formPick = formPath;
-    formOpen = true;
+    operatorDraft = Prefs.operator.get();
+    open = 'metadata';
   }
 
-  async function changeForm(): Promise<void> {
-    formOpen = false;
+  async function saveMetadata(): Promise<void> {
+    open = null;
+    Prefs.operator.set(operatorDraft.trim());
     if (formPick && formPick !== formPath) await reportFailure(session?.setMetadataForm(formPick));
   }
 
@@ -131,8 +120,12 @@
   const run = $derived(station.lastRun);
 
   const volumes = $derived(session?.plannedVolumes.length ?? 0);
-  const hasProblems = $derived((session?.startProblems(Prefs.operator.get()).length ?? 0) > 0);
-  const ready = $derived(session !== undefined && !hasProblems && session.planFingerprint != null);
+  const problems = $derived(session?.startProblems(Prefs.operator.get()) ?? []);
+  const ready = $derived(session !== undefined && problems.length === 0 && session.planFingerprint != null);
+  // A task's problems show on its card, and the operator's at its box; the card lists the rest.
+  const otherProblems = $derived(problems.filter((problem) => !problem.task && problem.loc[0] !== 'operator'));
+  const noOperator = $derived(Prefs.operator.get().trim() === '');
+  const RESULTS = { completed: 'Completed', cancelled: 'Stopped', interrupted: 'Interrupted', failed: 'Failed' };
 
   /** The stage position of the visit that runs now: its stop on the tiled axes and its task's span on the scan axis. */
   const position = $derived.by(() => {
@@ -166,19 +159,25 @@
   }
 </script>
 
-{#snippet fold(label: string, value: string, open: boolean, toggle: (open: boolean) => void, body: Snippet)}
-  <Collapsible.Root {open} onOpenChange={toggle}>
-    <Collapsible.Trigger
-      class="grid w-full cursor-pointer grid-cols-[6rem_minmax(0,1fr)_auto] items-center gap-x-3 rounded-sm px-1.5 py-0.5 text-left hover:bg-element-hover focus-visible:outline-2 focus-visible:outline-focus"
-    >
-      <span class="text-fg-muted">{label}</span>
-      <span class="truncate font-mono">{value}</span>
-      <ChevronDown class={['size-3.5 text-fg-muted transition-transform', !open && '-rotate-90']} aria-hidden="true" />
-    </Collapsible.Trigger>
-    <Collapsible.Content>
-      <div class="px-1.5 pt-2 pb-2">{@render body()}</div>
-    </Collapsible.Content>
-  </Collapsible.Root>
+{#snippet row(label: string, value: string, onclick: () => void, disabled = false, problem = '')}
+  <button
+    type="button"
+    class="grid w-full cursor-pointer grid-cols-[6rem_minmax(0,1fr)_auto] items-center gap-x-3 rounded-sm px-1.5 py-0.5 text-left hover:bg-element-hover focus-visible:outline-2 focus-visible:outline-focus disabled:cursor-default disabled:hover:bg-transparent"
+    title={problem || undefined}
+    {disabled}
+    {onclick}
+  >
+    <span class="flex items-center justify-between gap-1.5 text-fg-muted">
+      {label}
+      {#if problem}
+        {@const Icon = LEVEL_ICONS.error}
+        <Icon class="size-3 text-danger-fg" aria-hidden="true" />
+        <span class="sr-only">{problem}</span>
+      {/if}
+    </span>
+    <span class="truncate font-mono">{value}</span>
+    <ChevronDown class="size-3.5 -rotate-90 text-fg-muted" aria-hidden="true" />
+  </button>
 {/snippet}
 
 {#snippet squares(states: string[])}
@@ -190,10 +189,10 @@
 {/snippet}
 
 {#snippet destination()}
-  <div class="flex flex-col gap-3">
-    <Field label="Store" id="run-store">
+  <Field.Rows>
+    <Field.Row label="Store">
       <Select
-        id="run-store"
+        aria-label="Store"
         value={store}
         options={[LOCAL, ...Object.keys(stores)]}
         formatLabel={(option) => (option === LOCAL ? 'Local' : option)}
@@ -202,100 +201,91 @@
           root = '';
         }}
       />
-    </Field>
+    </Field.Row>
     {#if store !== LOCAL}
-      <Field label="Root" id="run-root">
+      <Field.Row label="Root">
         <Select
-          id="run-root"
+          aria-label="Root"
           value={storage.remote?.root ?? ''}
           options={Object.values(roots)}
           formatLabel={(value) => Object.keys(roots).find((label) => roots[label] === value) ?? value}
           onChange={(value) => (root = value)}
         />
-      </Field>
-      <label class="flex items-center gap-2">
-        <Checkbox value={stage} onChange={(value) => (stage = value)} aria-label="Stage upload" />Stage upload
-      </label>
+      </Field.Row>
+      <Field.Row label="Stage upload" controlsClass="min-h-ui-sm items-center *:grow-0 *:basis-auto">
+        <Checkbox value={stage} onChange={(value) => (stage = value)} aria-label="Stage upload" />
+      </Field.Row>
     {/if}
-    <Field label="Path" id="run-path">
+    <Field.Row label="Path">
       <TextBox
-        id="run-path"
+        aria-label="Path"
         value={path}
         placeholder={`${name}/${stamp}`}
         onChange={(value) => (path = value.trim())}
       />
-    </Field>
-    <Field label="Operator" id="run-operator">
-      <TextBox id="run-operator" value={Prefs.operator.get()} onChange={(value) => Prefs.operator.set(value.trim())} />
-    </Field>
-  </div>
+    </Field.Row>
+  </Field.Rows>
 {/snippet}
 
 {#snippet format()}
   {#if writer}
-    <div class="grid grid-cols-2 gap-3">
-      <Field label="Compression" id="run-compression">
+    <Field.Rows>
+      <Field.Row label="Compression">
         <Select
-          id="run-compression"
+          aria-label="Compression"
           value={writer.compression}
           options={COMPRESSIONS}
-          disabled={!session}
           onChange={(compression) => setWriter({ compression })}
         />
-      </Field>
-      <Field label="Downscale" id="run-downscale">
+      </Field.Row>
+      <Field.Row label="Downscale">
         <Select
-          id="run-downscale"
+          aria-label="Downscale"
           value={writer.downscale_type}
           options={DOWNSCALES}
-          disabled={!session}
           onChange={(downscale_type) => setWriter({ downscale_type })}
         />
-      </Field>
-      <Field label="Pyramid level" id="run-level">
+      </Field.Row>
+      <Field.Row label="Pyramid level">
         <Select
-          id="run-level"
+          aria-label="Pyramid level"
           value={writer.max_level}
           options={LEVELS}
           formatLabel={(level) => `L${level}`}
-          disabled={!session}
           onChange={(max_level) => setWriter({ max_level })}
         />
-      </Field>
-      <Field label="Shard Z chunks" id="run-shard">
+      </Field.Row>
+      <Field.Row label="Shard Z chunks">
         <NumberBox
-          id="run-shard"
+          aria-label="Shard Z chunks"
           value={writer.shard_frame_chunks}
           min={1}
           step={1}
           decimals={0}
-          disabled={!session}
           onChange={(shard_frame_chunks) => setWriter({ shard_frame_chunks })}
         />
-      </Field>
-      <Field label="Batch frames" id="run-batch">
+      </Field.Row>
+      <Field.Row label="Batch frames">
         <NumberBox
-          id="run-batch"
+          aria-label="Batch frames"
           value={writer.batch_frames}
           min={1}
           step={1}
           decimals={0}
-          disabled={!session}
           onChange={(batch_frames) => setWriter({ batch_frames })}
         />
-      </Field>
-      <Field label="Target shard" id="run-target">
+      </Field.Row>
+      <Field.Row label="Target shard">
         <NumberBox
-          id="run-target"
+          aria-label="Target shard"
           value={writer.target_shard_gb}
           min={0}
           step={0.1}
           suffix="GB"
-          disabled={!session}
           onChange={(target_shard_gb) => setWriter({ target_shard_gb })}
         />
-      </Field>
-    </div>
+      </Field.Row>
+    </Field.Rows>
   {/if}
 {/snippet}
 
@@ -304,22 +294,17 @@
     {#snippet trailing()}
       {#if acquisition}
         <span class="text-sm text-accent-fg">Running</span>
-      {:else}
-        {#if ready}
-          <span class="text-sm text-success-fg">Ready</span>
-        {:else if hasProblems}
-          <!-- The problems are in RunNotes, above the card or up the list of tasks. -->
-          <button
-            type="button"
-            class="cursor-pointer rounded-sm text-sm text-danger-fg hover:underline focus-visible:outline-2 focus-visible:outline-focus"
-            onclick={() =>
-              document.getElementById('run-problems')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })}
+      {:else if run?.result}
+        {@const finished = run.visits.filter((visit) => visit.result === 'completed').length}
+        <a
+          href={selection.href(name, `history/${run.id}`)}
+          class="-mr-1 flex min-w-0 items-center gap-1 rounded-sm px-1 text-sm text-fg-muted hover:bg-element-hover hover:text-fg"
+        >
+          <span class="truncate tabular-nums"
+            >Last acquisition: {RESULTS[run.result]}, {finished}/{run.visits.length} volumes</span
           >
-            Not ready
-          </button>
-        {:else}
-          <span class="text-sm text-danger-fg">Not ready</span>
-        {/if}
+          <ChevronDown class="size-3.5 shrink-0 -rotate-90" aria-hidden="true" />
+        </a>
       {/if}
     {/snippet}
 
@@ -370,7 +355,7 @@
             disabled={acquisition.stopping}
             onclick={() => reportFailure(session?.stopAcquisition())}
           >
-            {acquisition.stopping ? 'Stopping…' : 'Stop run'}
+            {acquisition.stopping ? 'Stopping…' : 'Stop acquisition'}
           </Button>
         </div>
       {:else}
@@ -378,71 +363,100 @@
           <div class={LEFT}>
             <div class="-mx-1.5 flex flex-col gap-0.5 text-sm">
               <div class={FACTS}>
-                <span class="text-fg-muted">Total</span>
-                <span class="grid grid-cols-3 gap-x-3 tabular-nums">
-                  <span>{volumes} {volumes === 1 ? 'volume' : 'volumes'}</span>
-                  <span>-</span>
-                  <span>-</span>
-                </span>
+                <span class="text-fg-muted">Volumes</span>
+                <span class="tabular-nums">{volumes}</span>
               </div>
-              {@render fold(
-                'Writes to',
-                SpimSession.storageLabel(storage),
-                destinationOpen,
-                (open) => (destinationOpen = open),
-                destination
-              )}
-              {@render fold(
-                'Format',
-                writer ? `${writer.compression}, pyramid L${writer.max_level}` : '-',
-                formatOpen,
-                (open) => (formatOpen = open),
-                format
-              )}
-              <button
-                type="button"
-                class="grid w-full cursor-pointer grid-cols-[6rem_minmax(0,1fr)_auto] items-center gap-x-3 rounded-sm px-1.5 py-0.5 text-left hover:bg-element-hover focus-visible:outline-2 focus-visible:outline-focus disabled:cursor-default disabled:opacity-50"
-                disabled={!session}
-                onclick={openForm}
-              >
-                <span class="text-fg-muted">Metadata</span>
-                <span class="truncate">{formName}</span>
-                <ChevronDown class="size-3.5 -rotate-90 text-fg-muted" aria-hidden="true" />
-              </button>
+              {@render row('Writes to', SpimSession.storageLabel(storage), () => (open = 'destination'))}
+              {@render row('Format', writer?.compression ?? '-', () => (open = 'format'), !session || !writer)}
+              {@render row('Metadata', formName, openMetadata, !session, noOperator ? 'Enter an operator' : '')}
             </div>
+            {#if otherProblems.length > 0}
+              <ul class="flex flex-col gap-0.5 border-t border-line-faint pt-2 text-sm">
+                {#each otherProblems as problem, index (index)}
+                  {@const Icon = LEVEL_ICONS[problem.level]}
+                  <li class="flex items-center gap-2 text-danger-fg">
+                    <Icon class="size-3.5 shrink-0" aria-hidden="true" />
+                    <span class="min-w-0 flex-1">{problem.text}</span>
+                  </li>
+                {/each}
+              </ul>
+            {/if}
           </div>
-          <Button class="w-full self-end" disabled={!ready || !session || starting} onclick={start}>Start run</Button>
+          <Button class="w-full self-end" disabled={!ready || !session || starting} onclick={start}>
+            {#if !session || problems.length === 0}
+              Start acquisition
+            {:else}
+              Fix {problems.length} {problems.length === 1 ? 'problem' : 'problems'} to start
+            {/if}
+          </Button>
         </div>
       {/if}
     </div>
   </Section>
 </div>
 
-<Dialog.Root bind:open={formOpen}>
-  <Dialog.Content size="sm" showCloseButton={false}>
+{#each [['destination', 'Writes to', destination] as const, ['format', 'Format', format] as const] as [key, title, body] (key)}
+  <Dialog.Root bind:open={() => open === key, (shown) => (open = shown ? key : null)}>
+    <Dialog.Content size="sm" showCloseButton={false}>
+      <Dialog.Header>
+        <Dialog.Title>{title}</Dialog.Title>
+      </Dialog.Header>
+      {@render body()}
+      <Dialog.Footer>
+        <Button onclick={() => (open = null)}>Done</Button>
+      </Dialog.Footer>
+    </Dialog.Content>
+  </Dialog.Root>
+{/each}
+
+<Dialog.Root bind:open={() => open === 'metadata', (shown) => (open = shown ? 'metadata' : null)}>
+  <Dialog.Content
+    size="sm"
+    showCloseButton={false}
+    onOpenAutoFocus={(event) => {
+      event.preventDefault();
+      document.getElementById('run-operator')?.focus();
+    }}
+  >
+    {@const options = Object.values(forms).map((form) => form.path)}
+    {@const changed = (formPick !== '' && formPick !== formPath) || operatorDraft.trim() !== Prefs.operator.get()}
     <Dialog.Header>
-      <Dialog.Title>Change metadata form</Dialog.Title>
+      <Dialog.Title>Metadata</Dialog.Title>
     </Dialog.Header>
-    <Field label="Form" id="metadata-form">
-      {@const options = Object.values(forms).map((form) => form.path)}
-      {#if options.length >= 2 && options.length <= 4}
-        <RadioList
-          id="metadata-form"
-          value={formPick}
-          {options}
-          display={nameOf}
-          onChange={(path) => (formPick = path)}
+    <Field.Rows>
+      <Field.Row
+        label="Operator"
+        problem={operatorDraft.trim() === '' ? { level: 'error', msg: 'Enter a name' } : null}
+      >
+        <TextBox
+          id="run-operator"
+          live
+          value={operatorDraft}
+          placeholder="Your name"
+          aria-label="Operator"
+          onChange={(value) => (operatorDraft = value)}
         />
-      {:else}
-        <Select
-          id="metadata-form"
-          value={formPick}
-          {options}
-          formatLabel={nameOf}
-          onChange={(path) => (formPick = path)}
-        />
-      {/if}
-    </Field>
+      </Field.Row>
+      <Field.Row label="Form">
+        {#if options.length >= 2 && options.length <= 4}
+          <RadioList
+            aria-label="Form"
+            value={formPick}
+            {options}
+            display={nameOf}
+            onChange={(path) => (formPick = path)}
+          />
+        {:else}
+          <Select
+            aria-label="Form"
+            value={formPick}
+            {options}
+            formatLabel={nameOf}
+            onChange={(path) => (formPick = path)}
+          />
+        {/if}
+      </Field.Row>
+    </Field.Rows>
     {#if formPick && formPick !== formPath}
       {#each [['Dropped', formChange.dropped] as const, ['Added', formChange.added] as const] as [heading, rows] (heading)}
         <div class="flex flex-col gap-1">
@@ -464,8 +478,8 @@
       {/each}
     {/if}
     <Dialog.Footer>
-      <Button size="lg" variant="ghost" onclick={() => (formOpen = false)}>Cancel</Button>
-      <Button size="lg" disabled={!formPick || formPick === formPath} onclick={changeForm}>Change form</Button>
+      <Button variant="secondary" onclick={() => (open = null)}>Cancel</Button>
+      <Button disabled={!changed} onclick={saveMetadata}>Save</Button>
     </Dialog.Footer>
   </Dialog.Content>
 </Dialog.Root>

@@ -1,9 +1,9 @@
 <script lang="ts">
   import { page } from '$app/state';
   import { getInstrumentSelection } from '$lib/context.svelte';
+  import { LEVEL_ICONS } from '$lib/core/levels';
   import { type OutlineKind, SpimInstrument, SpimSession, type SpimTask } from '$lib/core/spim.svelte';
   import RunCard from '$lib/features/run/RunCard.svelte';
-  import RunNotes from '$lib/features/run/RunNotes.svelte';
   import { Section } from '@voxel/kit';
   import { reportFailure } from '@voxel/kit/failures';
   import * as Sortable from '@voxel/kit/sortable';
@@ -28,6 +28,12 @@
     if ('msg' in planned) return { problem: planned.msg };
     if (planned.stops.length === 0) return { problem: 'Has no tiles' };
     return { volumes: planned.stops.length * task.profiles.length };
+  }
+
+  /** The alerts of the task at `index` in the plan, the worst first. */
+  function alertsOf(index: number) {
+    const order = { fatal: 0, error: 1, warning: 2 };
+    return (session?.alertsUnder(['plan', index]) ?? []).toSorted((a, b) => order[a.level] - order[b.level]);
   }
 
   function reorder(reordered: SpimTask[]): void {
@@ -61,7 +67,7 @@
   >
     <div class="flex min-h-0 flex-col overflow-y-auto @[72rem]/run:contents">
       <div
-        class="px-inset relative pt-4 pb-5 @[72rem]/run:row-span-3 @[72rem]/run:min-h-0 @[72rem]/run:overflow-y-auto @[72rem]/run:border-r @[72rem]/run:border-line-faint"
+        class="px-inset relative pt-2.5 pb-5 @[72rem]/run:row-span-3 @[72rem]/run:min-h-0 @[72rem]/run:overflow-y-auto @[72rem]/run:border-r @[72rem]/run:border-line-faint"
       >
         <Section heading="Tasks">
           {#if tasks.length > 0}
@@ -76,6 +82,7 @@
             >
               {#snippet item(task: SpimTask)}
                 {@const planned = plan(task)}
+                {@const alerts = alertsOf(tasks.findIndex((found) => found.id === task.id))}
                 <Sortable.Item item={task} class="flex min-w-0 items-stretch frame-raised-link">
                   <Sortable.Handle
                     item={task}
@@ -91,6 +98,24 @@
                       {@render count(planned)}
                     </span>
                     <span class="truncate font-mono text-sm text-fg-muted">{task.profiles.join(', ')}</span>
+                    {#if alerts[0] && !acquisition}
+                      {@const Icon = LEVEL_ICONS[alerts[0].level]}
+                      {@const text = alerts[0].msg.startsWith(`${task.id}: `)
+                        ? alerts[0].msg.slice(task.id.length + 2)
+                        : alerts[0].msg}
+                      <span
+                        class={[
+                          'mt-0.5 flex min-w-0 items-center gap-1.5 text-sm',
+                          alerts[0].level === 'warning' ? 'text-warning-fg' : 'text-danger-fg'
+                        ]}
+                      >
+                        <Icon class="size-3.5 shrink-0" aria-hidden="true" />
+                        <span class="min-w-0 flex-1 truncate" title={text}>{text}</span>
+                        {#if alerts.length > 1}
+                          <span class="shrink-0 text-fg-muted">{alerts.length - 1} more</span>
+                        {/if}
+                      </span>
+                    {/if}
                   </a>
                 </Sortable.Item>
               {/snippet}
@@ -100,13 +125,10 @@
           {/if}
         </Section>
       </div>
-      <RunNotes
-        class="px-inset mt-auto pb-4 @[72rem]/run:col-start-2 @[72rem]/run:row-start-1 @[72rem]/run:mt-0 @[72rem]/run:min-h-0 @[72rem]/run:overflow-y-auto @[72rem]/run:pt-4 @[72rem]/run:pb-0"
-      />
     </div>
 
     <div
-      class="px-inset min-h-0 overflow-y-auto border-t border-line-faint pt-4 pb-3 @[72rem]/run:col-start-2 @[72rem]/run:row-start-2 @[72rem]/run:border-t-0"
+      class="px-inset min-h-0 overflow-y-auto border-t border-line-faint pt-2.5 pb-3 @[72rem]/run:col-start-2 @[72rem]/run:row-span-3 @[72rem]/run:row-start-1 @[72rem]/run:border-t-0"
     >
       <RunCard />
     </div>

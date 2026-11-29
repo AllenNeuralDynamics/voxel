@@ -176,7 +176,7 @@
 
     <div class="flex flex-col gap-4 py-2">
       <p class="text-lg text-fg-muted">Saves the current settings and tasks as a new preset.</p>
-      <Field label="Preset Name" id="preset-name">
+      <Field.Stack label="Preset Name" id="preset-name">
         <TextBox
           live
           size="lg"
@@ -185,7 +185,7 @@
           id="preset-name"
           placeholder="Preset name"
         />
-      </Field>
+      </Field.Stack>
     </div>
 
     <hr class="-mx-4 border-line-faint" />

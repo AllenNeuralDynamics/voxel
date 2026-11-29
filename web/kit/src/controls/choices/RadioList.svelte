@@ -13,6 +13,8 @@
       dot: [
         'flex shrink-0 items-center justify-center rounded-full border border-control-line bg-element-bg transition-colors',
         'group-focus-visible:outline-2 group-focus-visible:outline-offset-2 group-focus-visible:outline-focus',
+        'in-aria-invalid:border-danger-fg in-data-[problem=error]:border-danger-fg',
+        'in-data-[problem=warning]:border-warning-fg',
         'group-data-[state=checked]:border-accent group-data-[state=checked]:bg-accent'
       ],
       center: 'rounded-full bg-on-accent'

@@ -27,7 +27,7 @@
   onMount(() =>
     plane.register({
       id: 'last-run',
-      label: 'Last run',
+      label: 'Last acquisition',
       menuOrder: 1.5,
       get visible() {
         return shown;

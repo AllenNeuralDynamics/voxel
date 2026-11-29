@@ -41,7 +41,7 @@ uv run vxl legacy init --name my-microscope
 uv run vxl legacy web
 ```
 
-Open [http://localhost:8000](http://localhost:8000), create an instrument from the `simulated-local` template, and
+Open [http://localhost:8001](http://localhost:8001), create an instrument from the `simulated-local` template, and
 open it. The simulated configuration exercises the application without requiring microscope hardware.
 
 Station initialization is a one-time operation that writes `~/.voxel/station.yaml`. Remote device nodes do not need

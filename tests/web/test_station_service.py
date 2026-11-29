@@ -139,7 +139,7 @@ async def test_a_window_reaches_the_station_through_its_server(service: StationS
             kept = await anext(messages)
             while f"{prefix}.session" not in kept.topics:
                 kept = kept.merge(await anext(messages))
-        lines = await call(url, "GET", "/history/logs")
+        lines = await call(url, "GET", "/logs")
 
     assert opened[0] == 200
     assert "vxl-feed-cursor" in opened[1]

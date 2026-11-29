@@ -6,6 +6,7 @@ import type {
   AreaROI,
   InstrumentConfig,
   InstrumentState,
+  KeyPath,
   Profile,
   ProfileFields,
   SpecimenAxis,
@@ -163,6 +164,7 @@ export interface RemoteTarget {
 /** 1 reason a run cannot start; `task` when it is about 1 task. */
 export interface StartProblem {
   task?: string;
+  loc: KeyPath;
   text: string;
   level: Alert['level'];
 }
@@ -244,21 +246,22 @@ export class SpimSession extends InstrumentSession<SpimInstrument> {
 
   /**
    * What stops a run from starting: the alerts at error or worse, plus no tasks and an empty `operator`. A task's
-   * alert names that task, with its id taken off the front of the message.
+   * alert names that task, with its id taken off the front of the message. `loc` is where the problem is fixed:
+   * `['operator']` for the operator.
    */
   startProblems(operator: string): StartProblem[] {
     const tasks = this.instrument.state.get('plan') ?? [];
     return [
-      ...(tasks.length === 0 ? [{ text: 'No tasks planned', level: 'error' as const }] : []),
+      ...(tasks.length === 0 ? [{ loc: ['plan'], text: 'No tasks planned', level: 'error' as const }] : []),
       ...this.alerts
         .filter((alert) => alert.level !== 'warning')
         .map((alert) => {
           const task =
             alert.loc[0] === 'plan' && typeof alert.loc[1] === 'number' ? tasks[alert.loc[1]]?.id : undefined;
           const text = task && alert.msg.startsWith(`${task}: `) ? alert.msg.slice(task.length + 2) : alert.msg;
-          return { task, text, level: alert.level };
+          return { task, loc: alert.loc, text, level: alert.level };
         }),
-      ...(operator.trim() ? [] : [{ text: 'Operator is empty', level: 'error' as const }])
+      ...(operator.trim() ? [] : [{ loc: ['operator'], text: 'Operator is empty', level: 'error' as const }])
     ];
   }
 

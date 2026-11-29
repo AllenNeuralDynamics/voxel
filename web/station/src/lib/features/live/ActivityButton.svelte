@@ -37,12 +37,11 @@
   <Dialog.Root bind:open={asking}>
     <Dialog.Content size="sm" showCloseButton={false}>
       <Dialog.Header>
-        <Dialog.Title>Stop the acquisition?</Dialog.Title>
-        <Dialog.Description>Volumes that are finished stay on disk. The run is marked as stopped.</Dialog.Description>
+        <Dialog.Title>Stop acquisition</Dialog.Title>
       </Dialog.Header>
       <Dialog.Footer>
-        <Button size="lg" variant="ghost" onclick={() => (asking = false)}>Cancel</Button>
-        <Button size="lg" variant="danger" onclick={stopAcquisition}>Stop acquisition</Button>
+        <Button variant="secondary" onclick={() => (asking = false)}>Cancel</Button>
+        <Button variant="danger" onclick={stopAcquisition}>Stop acquisition</Button>
       </Dialog.Footer>
     </Dialog.Content>
   </Dialog.Root>

@@ -174,7 +174,6 @@
   <Dialog.Content size="sm" showCloseButton={false}>
     <Dialog.Header>
       <Dialog.Title>Reset workspace</Dialog.Title>
-      <Dialog.Description>Profiles, tasks and all data on the station stay.</Dialog.Description>
     </Dialog.Header>
     <div class="flex flex-col gap-2.5">
       {#each Prefs.GROUPS as { group, label, deletes } (group.id)}

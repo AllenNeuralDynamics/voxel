@@ -4,6 +4,7 @@
   import { page } from '$app/state';
   import { getInstrumentSelection, getVoxelStation } from '$lib/context.svelte';
   import type { FolderFileName } from '$lib/core/station.svelte';
+  import TabLinks from '$lib/shell/TabLinks.svelte';
   import { reportFailure } from '@voxel/kit/failures';
 
   import type { LayoutProps } from './$types';
@@ -25,6 +26,7 @@
   const name = $derived(page.params.instrument ?? '');
   const open = $derived(TABS.find((tab) => page.route.id?.endsWith(`/config${tab.at}`)) ?? TABS[0]);
   const inspection = $derived(station.inspections[name]);
+  const tabs = $derived(TABS.map((tab) => ({ ...tab, href: selection.href(name, `config${tab.at}`) })));
 
   // A file can change on disk at any time, so the folder is read again each time Config opens.
   onMount(() => reportFailure(station.inspect(name)));
@@ -45,35 +47,18 @@
 </script>
 
 <div class="flex h-full flex-col">
-  <nav
-    class="flex h-app-bar shrink-0 items-stretch border-b border-line-muted px-[calc(var(--inset)-0.8rem)]"
-    aria-label="Config"
-  >
-    {#each TABS as tab (tab.at)}
-      {@const selected = tab === open}
-      <a
-        href={selection.href(name, `config${tab.at}`)}
-        aria-current={selected ? 'page' : undefined}
-        class={[
-          'relative inline-flex items-center px-[0.8rem] whitespace-nowrap outline-none hover:text-fg focus-visible:bg-element-hover',
-          selected ? 'text-fg' : 'text-fg-muted'
-        ]}
-      >
-        <span
-          class={[
-            'relative flex items-center self-stretch',
-            selected && 'after:absolute after:inset-x-0 after:-bottom-px after:h-0.5 after:rounded-t-xs after:bg-fg'
-          ]}>{tab.label}</span
-        >
-        {#if !tab.of && changes > 0}
-          <span class={[COUNT, 'bg-element-bg text-fg-muted']}>{changes}</span>
-        {/if}
-        {#if tab.of && count(tab.of) > 0}
-          <span class={[COUNT, 'bg-danger-tint text-danger-fg']}>{count(tab.of)}</span>
-        {/if}
-      </a>
-    {/each}
-    <span class="ml-auto min-w-0 self-center truncate pr-[0.8rem] pl-3 font-mono text-sm text-fg-muted">{file}</span>
-  </nav>
+  <TabLinks {tabs} open={tabs[TABS.indexOf(open)]} label="Config" class="h-app-bar px-[calc(var(--inset)-0.8rem)]">
+    {#snippet after(tab)}
+      {#if !tab.of && changes > 0}
+        <span class={[COUNT, 'bg-element-bg text-fg-muted']}>{changes}</span>
+      {/if}
+      {#if tab.of && count(tab.of) > 0}
+        <span class={[COUNT, 'bg-danger-tint text-danger-fg']}>{count(tab.of)}</span>
+      {/if}
+    {/snippet}
+    {#snippet end()}
+      <span class="ml-auto min-w-0 self-center truncate pr-[0.8rem] pl-3 font-mono text-sm text-fg-muted">{file}</span>
+    {/snippet}
+  </TabLinks>
   <div class="flex min-h-0 flex-1 flex-col">{@render children()}</div>
 </div>

@@ -10,10 +10,7 @@
 
   const { children } = $props();
 
-  const LINKS = [
-    { label: 'Stations', route: '/(dashboard)/stations' },
-    { label: 'UI Lab', route: '/(dashboard)/ui-lab' }
-  ] as const;
+  const LINKS = [{ label: 'Stations', route: '/(dashboard)/stations' }] as const;
 
   onMount(() => {
     window.name = DASHBOARD_WINDOW_NAME;

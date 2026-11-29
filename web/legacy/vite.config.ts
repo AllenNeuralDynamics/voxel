@@ -12,7 +12,7 @@ const VIA_LIB = { regex: '^(\\.\\./)+(core|features|shell)(/|$)', message: 'Impo
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
-  const apiTarget = env.VITE_API_URL || 'http://localhost:8000';
+  const apiTarget = env.VITE_API_URL || 'http://localhost:8001';
 
   const proxy: Record<string, object> = {
     '/api': { target: apiTarget, changeOrigin: true }
@@ -21,7 +21,7 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [tailwindcss(), kitIcons(), sveltekit()],
     optimizeDeps: { exclude: ['@bokuweb/zstd-wasm'] },
-    server: { proxy },
+    server: { port: 5274, proxy },
     worker: { format: 'es' },
     lint: {
       ignorePatterns: ['static/**', '**/.old/**'],

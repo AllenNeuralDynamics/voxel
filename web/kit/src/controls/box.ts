@@ -1,11 +1,21 @@
 import { tv } from 'tailwind-variants';
 
 /**
+ * The outline of a control that holds a wrong value: in the danger color when the control or a part of it has
+ * `aria-invalid="true"` or sits in a field with an error, in the warning color in a field with a warning. The
+ * controls with a box of their own use the same marks.
+ */
+export const problemRing = [
+  'aria-invalid:ring-danger-fg has-aria-invalid:ring-danger-fg',
+  'in-data-[problem=error]:ring-danger-fg in-data-[problem=warning]:ring-warning-fg'
+];
+
+/**
  * TextBox, Select and RadioBar share this box, so they line up and look the same at each size. Looks: `filled` has a
  * fill and an outline, `soft` only the fill, `plain` neither.
  */
 export const box = tv({
-  base: 'rounded-sm ring-1 ring-inset',
+  base: ['rounded-sm ring-1 ring-inset', problemRing],
   variants: {
     variant: {
       filled: 'bg-element-bg ring-control-line',

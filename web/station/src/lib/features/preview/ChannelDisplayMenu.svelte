@@ -139,7 +139,7 @@
         bind:ref={searchInput}
         value={search}
         onChange={(text) => (search = text)}
-        placeholder="Search colormaps..."
+        placeholder="Search colormaps…"
         aria-label="Search colormaps"
         class="min-w-0"
       />

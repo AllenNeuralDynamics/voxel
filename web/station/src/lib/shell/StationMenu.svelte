@@ -106,7 +106,7 @@
           onclick={() => selection.askToClose()}
         >
           <span class="min-w-0 flex-1 truncate">Close {displayName(openName)}</span>
-          {#if selection.running}<span class="shrink-0 text-sm">Stop the run first</span>{/if}
+          {#if selection.running}<span class="shrink-0 text-sm">Stop the acquisition first</span>{/if}
         </DropdownMenu.Item>
       {/if}
     {/if}

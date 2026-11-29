@@ -184,7 +184,7 @@
               <Button
                 variant="ghost"
                 size="xs"
-                title={group.hidden ? 'Hidden in the lists to choose from' : 'Shown in the lists to choose from'}
+                title={group.hidden ? 'Hidden' : 'Shown'}
                 aria-label="Show {group.label}"
                 aria-pressed={!group.hidden}
                 onclick={() => colormaps.setHidden(group.id, !group.hidden)}
@@ -237,7 +237,7 @@
                           live
                           value={search}
                           onChange={(text) => (search = text)}
-                          placeholder="Search colormaps..."
+                          placeholder="Search colormaps…"
                           aria-label="Search colormaps"
                         />
                       </div>

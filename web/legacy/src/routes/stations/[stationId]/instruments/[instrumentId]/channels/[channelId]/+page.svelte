@@ -85,15 +85,15 @@
     <div class="flex min-w-0 flex-col gap-2 frame-raised p-2.5">
       {#if editNote}<p class="text-sm text-fg-muted">{editNote}</p>{/if}
       <div class="grid grid-cols-2 gap-x-2.5 gap-y-2">
-        <Field label="Name" id="channel-name">{@render nameField()}</Field>
-        <Field label="Emission (nm)" id="channel-emission">{@render emissionField()}</Field>
+        <Field.Stack label="Name" id="channel-name">{@render nameField()}</Field.Stack>
+        <Field.Stack label="Emission (nm)" id="channel-emission">{@render emissionField()}</Field.Stack>
         {@render readonlyField('Laser', displayName(channel.illumination))}
         {@render readonlyField('Camera', displayName(channel.detection))}
         {#each Object.entries(channel.filters) as [wheelId, filter] (wheelId)}
           {@render readonlyField(displayName(wheelId), filter)}
         {/each}
       </div>
-      <Field label="Description" id="channel-desc">{@render descriptionField()}</Field>
+      <Field.Stack label="Description" id="channel-desc">{@render descriptionField()}</Field.Stack>
     </div>
     <Section heading="Used by profiles" variant="raised">
       {#if usedBy.length}

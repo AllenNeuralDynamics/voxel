@@ -110,7 +110,7 @@ with tabular numbers. Put it in `frame-tinted` to set it apart.
 - Add one only when 2 or more places need it and no frame fits.
 - It sets corners, edge and background only.
 - Its name says what it does to the box, not where it is used.
-- Add it to the tables above and to the Surfaces page of the UI Lab, in `web/legacy/src/routes/(dashboard)/ui-lab/surfaces/`.
+- Add it to the tables above and to the Surfaces page of the design guide, in `web/design/src/routes/surfaces/`.
 
 ## Control fills
 
