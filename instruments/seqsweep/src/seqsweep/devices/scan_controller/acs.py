@@ -9,6 +9,7 @@ Positions and speeds are in the controller's user units, which are assumed to be
 
 import re
 import threading
+from functools import partial
 from pathlib import Path
 from typing import Literal
 
@@ -97,23 +98,35 @@ class AcsController(ScanController):
     # -- stop: abort() and close() share _stop() --------------------------------------------------------------
 
     def _stop(self) -> None:
-        """Stop both buffers, switch the laser and pulses off and halt both axes. The caller holds the lock."""
+        """Stop both buffers, switch the laser and pulses off and halt both axes. The caller holds the lock.
+
+        Every step is tried even if an earlier one fails; the failures are raised together at the end.
+        """
         sp, hc, config = self._sp, self._hc, self._config
-        sp.StopBuffer(hc, config.scan_buffer, sp.SYNCHRONOUS, True)
-        sp.StopBuffer(hc, config.home_buffer, sp.SYNCHRONOUS, True)
-        try:
-            sp.RunBuffer(hc, config.lci_off_buffer, None, sp.SYNCHRONOUS, True)
-        finally:  # the stage halts even if the laser-off call failed
-            for axis in self._axes:
-                sp.Halt(hc, axis, sp.SYNCHRONOUS, True)
+        steps = [
+            partial(sp.StopBuffer, hc, config.scan_buffer, sp.SYNCHRONOUS, True),
+            partial(sp.StopBuffer, hc, config.home_buffer, sp.SYNCHRONOUS, True),
+            partial(sp.RunBuffer, hc, config.lci_off_buffer, None, sp.SYNCHRONOUS, True),  # laser and pulses off
+            *(partial(sp.Halt, hc, axis, sp.SYNCHRONOUS, True) for axis in self._axes),
+        ]
+        errors = []
+        for step in steps:
+            try:
+                step()
+            except Exception as e:
+                errors.append(e)
+        if errors:
+            raise ExceptionGroup("ACS stop failed", errors)
 
     @describe(label="Abort", desc="Stop the pass and close every gate; safe when idle")
     def abort(self) -> None:
         sp = self._sp
         with self._lock:
-            self._stop()
-            for axis in self._axes:  # an aborted pass leaves the scan axis at the scan speed
-                sp.SetVelocity(self._hc, axis, self._move_velocity_mm_s, sp.SYNCHRONOUS, True)
+            try:
+                self._stop()
+            finally:  # an aborted pass leaves the scan axis at the scan speed
+                for axis in self._axes:
+                    sp.SetVelocity(self._hc, axis, self._move_velocity_mm_s, sp.SYNCHRONOUS, True)
 
     def close(self) -> None:
         """Stop everything, switch the axes off and close the connection."""
