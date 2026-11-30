@@ -65,7 +65,6 @@ class ScanJob(FrozenModel):
         min_length=1,
         description="Sample chambers, scanned in this order; each Y start comes from the defaults",
     )
-    # TODO Validate the number of strips does not exceed the next chamber's start position
     num_strips: int = Field(default=1, ge=1, description="Frames per chamber, stepped along Y")
     scan_start_mm: float = Field(description="Scan-axis position where the imaged range starts (gates open)")
     scan_end_mm: float = Field(description="Scan-axis position where the imaged range ends (gates close)")

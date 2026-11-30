@@ -143,8 +143,8 @@ class SeqSweep:
         )
 
     def _check_job(self, job: ScanJob) -> None:
-        """Raise ``ValueError`` if the job uses an unsupported pattern, names an unknown chamber, leaves the safe
-        scan range or exceeds the margin or line rate limits."""
+        """Raise ``ValueError`` if the job uses an unsupported pattern, names an unknown chamber, runs its strips
+        into the next chamber, leaves the safe scan range or exceeds the margin or line rate limits."""
         defaults = self.config.default
         if job.traversal is not ScanTraversal.SWEEP:
             raise ValueError(f"traversal '{job.traversal}' is not implemented yet; use 'sweep'")
@@ -153,6 +153,17 @@ class SeqSweep:
             raise ValueError(
                 f"chambers {unknown} are not in default.chambers_step_mm {sorted(defaults.chambers_step_mm)}"
             )
+        strip_width_mm = defaults.optics.tdi_image_width_um / 1000
+        for chamber in job.chambers:  # the strips of a chamber must end before the next chamber starts
+            start_mm = defaults.chambers_step_mm[chamber]
+            next_start_mm = min((s for s in defaults.chambers_step_mm.values() if s > start_mm), default=None)
+            end_mm = start_mm + job.step_margin_mm + job.num_strips * strip_width_mm
+            if next_start_mm is not None and end_mm > next_start_mm:
+                fit = int((next_start_mm - start_mm - job.step_margin_mm) / strip_width_mm)
+                raise ValueError(
+                    f"chamber {chamber}: {job.num_strips} strips end at {end_mm:.3f} mm, past the next chamber's start "
+                    f"{next_start_mm:g} mm; at most {max(fit, 0)} strips fit"
+                )
         if defaults.scan_safe_range_mm is not None:
             low_mm, high_mm = defaults.scan_safe_range_mm
             if job.scan_start_mm < low_mm or job.scan_end_mm > high_mm:
