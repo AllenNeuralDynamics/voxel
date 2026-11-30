@@ -143,6 +143,17 @@ class AcsController(ScanController):
     def _axis_index(self, axis: Literal["x", "y"]) -> int:
         return self._config.axis_x if axis == "x" else self._config.axis_y
 
+    def _compile(self, buffer: int) -> None:
+        """Compile a buffer; raise with the controller's message if it did not compile (CompileBuffer does not)."""
+        sp = self._sp
+        with self._lock:
+            sp.CompileBuffer(self._hc, buffer, sp.SYNCHRONOUS, True)
+            error = sp.GetProgramError(self._hc, buffer, sp.SYNCHRONOUS, True)
+            if error:
+                raise RuntimeError(
+                    f"Buffer {buffer} did not compile: error {error}, {sp.GetErrorString(self._hc, error)}"
+                )
+
     def _declare_lci(self) -> None:
         """Make sure the D-Buffer declares the LCI struct ``lc``, which the scan pass uses (structs must be global)."""
         sp = self._sp
@@ -158,7 +169,7 @@ class AcsController(ScanController):
             sp.AppendBuffer(
                 self._hc, d_buffer, LCI_DECLARATION + "\n", None, sp.SYNCHRONOUS, True
             )  # existing globals kept
-            sp.CompileBuffer(self._hc, d_buffer, sp.SYNCHRONOUS, True)
+            self._compile(d_buffer)
         self.log.info("Declared '%s' in the controller D-Buffer", LCI_DECLARATION)
 
     def _load_scan_pass(self) -> None:
@@ -174,7 +185,7 @@ class AcsController(ScanController):
                 sp.SYNCHRONOUS,
                 True,
             )
-            sp.CompileBuffer(self._hc, self._config.scan_buffer, sp.SYNCHRONOUS, True)
+            self._compile(self._config.scan_buffer)
 
     def _load_home(self) -> None:
         """Load and compile the home program, then write its parameters once: they never change."""
@@ -183,7 +194,7 @@ class AcsController(ScanController):
             sp.LoadBuffer(
                 self._hc, self._config.home_buffer, HOME_FILE.read_text(encoding="utf-8"), None, sp.SYNCHRONOUS, True
             )
-            sp.CompileBuffer(self._hc, self._config.home_buffer, sp.SYNCHRONOUS, True)
+            self._compile(self._config.home_buffer)
         home_x_mm, home_y_mm = self._config.home_mm
         axis_x, axis_y = self._axes
         self._write_parameters(
