@@ -27,6 +27,7 @@ class SimulatedScanController(ScanController):
         self._time_scale = time_scale
         self._home_mm = home_mm
         self._x_mm, self._y_mm = home_mm
+        self._pass: tuple[ScanPassConfig, DerivedScan] | None = None
 
     @property
     def is_running(self) -> bool:
@@ -52,10 +53,22 @@ class SimulatedScanController(ScanController):
         return StageStatus(x=axis, y=axis)
 
     def configure(self, config: ScanPassConfig, derived: DerivedScan) -> None:
-        pass
+        self._pass = (config, derived)
 
-    def run(self, direction: ScanDirection) -> None:  # noqa: ARG002
+    def run(self, direction: ScanDirection) -> None:
+        if self._pass is None:
+            raise RuntimeError("configure() must be called before run()")
         time.sleep(1)
+        config, derived = self._pass
+        # Like the real buffer: the pass ends at the far end of the lead-out; the step axis stays where it is
+        if direction is ScanDirection.REVERSE:
+            end_mm = config.scan_start_mm - derived.scan_margin_mm
+        else:
+            end_mm = config.scan_end_mm + derived.scan_margin_mm
+        if derived.scan_axis == "x":
+            self._x_mm = end_mm
+        else:
+            self._y_mm = end_mm
 
     def abort(self) -> None:
         # TODO: clear the timer
