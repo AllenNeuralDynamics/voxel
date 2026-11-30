@@ -85,10 +85,6 @@
   let menuSelection = $state.raw<MenuSelection | null>(null);
   const features = new SvelteMap<string, StageFeature>();
   const sortedFeatures = $derived([...features.values()].sort((a, b) => (a.menuOrder ?? 0) - (b.menuOrder ?? 0)));
-  const layered = $derived(sortedFeatures.filter((feature) => !('choices' in feature && feature.submenu)));
-  const own = $derived(
-    sortedFeatures.filter((feature): feature is StageChoice => 'choices' in feature && !!feature.submenu)
-  );
   const menuSources = new SvelteMap<string, StageMenuSource>();
   const targets = $derived.by((): MenuTargets => {
     const selection = menuSelection;
@@ -456,12 +452,12 @@
     {#if menuSelection}
       {@render menu?.(menuSelection, targets, actions)}
     {/if}
-    {#if layered.length}
+    {#if sortedFeatures.length}
       <ContextMenu.Separator />
       <ContextMenu.Sub>
         <ContextMenu.SubTrigger>Layers</ContextMenu.SubTrigger>
         <ContextMenu.SubContent class="min-w-44">
-          {#each layered as feature (feature.id)}
+          {#each sortedFeatures as feature (feature.id)}
             {#if 'choices' in feature}
               <ContextMenu.Separator />
               <ContextMenu.Group>
@@ -481,11 +477,5 @@
         </ContextMenu.SubContent>
       </ContextMenu.Sub>
     {/if}
-    {#each own as feature (feature.id)}
-      <ContextMenu.Sub>
-        <ContextMenu.SubTrigger>{feature.label}</ContextMenu.SubTrigger>
-        <ContextMenu.SubContent class="min-w-44">{@render choices(feature)}</ContextMenu.SubContent>
-      </ContextMenu.Sub>
-    {/each}
   </ContextMenu.Content>
 </ContextMenu.Root>

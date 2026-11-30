@@ -43,8 +43,9 @@ class SimulatedCamera(AreaCamera):
     Edges that come before the camera starts are lost; a frame that gets no edge within ``trigger_timeout_s``
     raises ``TimeoutError``. Without ``wiring``, frames come at ``frame_rate_hz`` whatever the trigger.
 
-    A specimen frame source needs ``optics`` and ``parts`` (the rig's, through YAML anchors) and ``follows`` (the
-    stage axes ``x``, ``y``, ``z`` and an optional ``focus`` axis, sharp at ``focus_at``); see :class:`Scene`.
+    A specimen frame source needs ``optics`` and ``parts`` (the rig's, through YAML anchors). The stage axes are the
+    simulated axes on ``wiring`` that name a ``specimen_axis``. ``follows`` gives an optional ``focus`` axis, sharp
+    at ``focus_at``; see :class:`Scene`.
     """
 
     _min_width: ClassVar[int] = 64
@@ -123,13 +124,13 @@ class SimulatedCamera(AreaCamera):
         self._waits_for_triggers = False
         self._scene: Scene | None = None
         if isinstance(self._frame_source, SpecimenFrameSource):
-            if optics is None or parts is None or follows is None:
-                raise ValueError(f"{device_id} draws a specimen, so it needs optics, parts and follows")
+            if optics is None or parts is None:
+                raise ValueError(f"{device_id} draws a specimen, so it needs optics and parts")
             self._scene = Scene(
                 device_id,
                 optics=optics,
                 parts=parts,
-                follows=follows,
+                follows=follows or {},
                 focus_at=focus_at,
                 groups=self._frame_source.groups,
                 wiring=wiring,

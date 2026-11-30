@@ -36,6 +36,7 @@ _EXAMPLES: dict[str, Mapping[str, Any] | Callable[[BasicInstrument], Mapping[str
     "save_as_default_state": {"paths": [["positions"]]},
     "restore_default_state": {"paths": [["positions"]]},
     "move_stage": {"x": 10.0, "wait": True},
+    "update_viewport": {"cameras": ["camera"], "box": [0.0, 0.0, 50.0, 50.0]},
     "lights_off": {},
     "lasers_off": {},
     "save_to_profile": {"device_id": "camera", "properties": ["exposure_time_ms", "binning"]},

@@ -146,7 +146,17 @@
   });
 
   const alerts = $derived(station.session?.alerts ?? []);
-  const worstAlertLevel = $derived(alerts.some((alert) => alert.level !== 'warning') ? 'error' : 'warning');
+  const failures = $derived(station.failures.entries);
+  const issueCount = $derived(alerts.length + failures.length);
+  const worstIssueLevel = $derived(
+    failures.length > 0 || alerts.some((alert) => alert.level !== 'warning') ? 'error' : 'warning'
+  );
+  // Stacked, the list is on top, so a new failure is not below the log.
+  let split = $state<{ layout(): 'horizontal' | 'vertical' }>();
+  const splitOrder = $derived(
+    split?.layout() === 'vertical' ? (['issues', 'log'] as const) : (['log', 'issues'] as const)
+  );
+  const issueHeading = 'sticky top-0 z-10 flex h-ui-sm items-center bg-pane px-2 text-sm font-medium text-fg-muted';
   // Held 1 s so a quick operation does not flash in the bar.
   const runningOperation = new Linger(() => station.session?.operation ?? null, 1000);
   // Skips debug lines, which would flicker past.
@@ -154,6 +164,8 @@
   const logLineColor = (level: number): string =>
     level >= 40 ? 'text-danger-fg' : level >= 30 ? 'text-warning-fg' : level >= 20 ? 'text-fg' : 'text-fg-faint';
   const logTime = (iso: string): string => new Date(iso).toLocaleTimeString([], { hour12: false });
+  const shortTime = (at: number): string =>
+    new Date(at).toLocaleTimeString([], { hour12: false, hour: '2-digit', minute: '2-digit' });
 </script>
 
 {#snippet historyBar()}
@@ -295,49 +307,105 @@
                   <X class="size-4" aria-hidden="true" />
                 </button>
               </div>
-              {#if alerts.length > 0}
+              {#if issueCount > 0}
                 <AutoSplit
+                  bind:this={split}
                   persist="dock"
+                  order={splitOrder}
                   panes={{
                     log: { horizontal: { min: 40 }, vertical: { min: 6 } },
                     issues: { horizontal: { min: 16, default: 20, max: 32 }, vertical: { min: 3, default: 6 } }
                   }}
                 >
                   {#snippet issues()}
-                    <section class="flex h-full min-h-0 flex-col" aria-label="Issues">
-                      <ul class="min-h-0 flex-1 overflow-y-auto p-2">
-                        {#each alerts as alert (`${alert.code}:${alert.loc.join('.')}`)}
-                          {@const place = selection.placeOf(alert.loc)}
-                          <li
-                            class="grid grid-cols-[0.5rem_minmax(0,1fr)] items-start gap-2 rounded-sm px-2 py-1 text-sm hover:bg-tint"
-                          >
-                            <span
-                              class={cn(
-                                'mt-[0.45rem] size-2 rounded-full',
-                                alert.level === 'warning' ? 'bg-warning-fg' : 'bg-danger-fg'
-                              )}
-                              aria-label={alert.level === 'fatal'
-                                ? 'Fatal'
-                                : alert.level === 'error'
-                                  ? 'Error'
-                                  : 'Warning'}
-                              role="img"
-                            ></span>
-                            <span class="min-w-0">
-                              {alert.msg}
-                              {#if place}
-                                ·
-                                <a
-                                  class="text-fg-muted hover:text-fg hover:underline"
-                                  href={place.href}
-                                  title={alert.loc.join('.')}>{place.label}</a
+                    <div class="h-full min-h-0 overflow-y-auto px-2 pb-2 text-sm">
+                      {#if alerts.length > 0}
+                        <section aria-labelledby="alerts-heading">
+                          <h3 id="alerts-heading" class={issueHeading}>Alerts</h3>
+                          <ul>
+                            {#each alerts as alert (`${alert.code}:${alert.loc.join('.')}`)}
+                              {@const place = selection.placeOf(alert.loc)}
+                              <li
+                                class="grid grid-cols-[0.5rem_minmax(0,1fr)] items-start gap-2 rounded-sm px-2 py-1 hover:bg-tint"
+                              >
+                                <span
+                                  class={cn(
+                                    'mt-[0.45rem] size-2 rounded-full',
+                                    alert.level === 'warning' ? 'bg-warning-fg' : 'bg-danger-fg'
+                                  )}
+                                  aria-label={alert.level === 'fatal'
+                                    ? 'Fatal'
+                                    : alert.level === 'error'
+                                      ? 'Error'
+                                      : 'Warning'}
+                                  role="img"
+                                ></span>
+                                <span class="min-w-0">
+                                  {alert.msg}
+                                  {#if place}
+                                    ·
+                                    <a
+                                      class="text-fg-muted hover:text-fg hover:underline"
+                                      href={place.href}
+                                      title={alert.loc.join('.')}>{place.label}</a
+                                    >
+                                  {/if}
+                                </span>
+                              </li>
+                            {/each}
+                          </ul>
+                        </section>
+                      {/if}
+                      {#if failures.length > 0}
+                        <section aria-labelledby="failures-heading">
+                          <div class={issueHeading}>
+                            <h3 id="failures-heading" class="flex-1">Failures</h3>
+                            <button
+                              type="button"
+                              class="rounded-sm px-1 font-normal hover:bg-tint hover:text-fg"
+                              onclick={() => station.failures.clear()}>Dismiss all</button
+                            >
+                          </div>
+                          <ul>
+                            {#each failures as failure (failure.key)}
+                              <li
+                                class="grid grid-cols-[0.5rem_minmax(0,1fr)_1.75rem_2.5rem_auto] items-start gap-2 rounded-sm py-1 pr-1 pl-2 hover:bg-tint"
+                              >
+                                <span
+                                  class="mt-[0.45rem] size-2 rounded-full bg-danger-fg"
+                                  aria-label="Error"
+                                  role="img"
+                                ></span>
+                                <span class="min-w-0 wrap-break-word">
+                                  {failure.title}
+                                  {#if failure.detail}<span class="block text-fg-muted">{failure.detail}</span>{/if}
+                                </span>
+                                <span
+                                  class="text-right text-fg-muted tabular-nums"
+                                  title="Failed {failure.count} times"
                                 >
-                              {/if}
-                            </span>
-                          </li>
-                        {/each}
-                      </ul>
-                    </section>
+                                  {#if failure.count > 1}{failure.count}×{/if}
+                                </span>
+                                <time
+                                  class="text-right font-mono text-fg-faint"
+                                  datetime={new Date(failure.last).toISOString()}
+                                  title={new Date(failure.last).toLocaleString()}>{shortTime(failure.last)}</time
+                                >
+                                <button
+                                  type="button"
+                                  class="grid size-ui-xs place-items-center rounded-sm text-fg-muted hover:bg-tint hover:text-fg"
+                                  title="Dismiss"
+                                  aria-label="Dismiss"
+                                  onclick={() => station.failures.remove(failure.key)}
+                                >
+                                  <X class="size-3.5" aria-hidden="true" />
+                                </button>
+                              </li>
+                            {/each}
+                          </ul>
+                        </section>
+                      {/if}
+                    </div>
                   {/snippet}
                   {#snippet log()}{@render logLines()}{/snippet}
                 </AutoSplit>
@@ -371,17 +439,17 @@
                   <span class="truncate text-fg-faint">{newestLogLine.message}</span>
                 {/if}
               </span>
-              {#if station.session}
+              {#if station.session || issueCount > 0}
                 <span
                   class={cn(
                     'shrink-0',
-                    alerts.length === 0
+                    issueCount === 0
                       ? 'text-fg-faint'
-                      : ['font-medium', worstAlertLevel === 'error' ? 'text-danger-fg' : 'text-warning-fg']
+                      : ['font-medium', worstIssueLevel === 'error' ? 'text-danger-fg' : 'text-warning-fg']
                   )}
                 >
-                  {alerts.length}
-                  {alerts.length === 1 ? 'issue' : 'issues'}
+                  {issueCount}
+                  {issueCount === 1 ? 'issue' : 'issues'}
                 </span>
               {/if}
             </button>

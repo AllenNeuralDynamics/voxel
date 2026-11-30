@@ -64,6 +64,7 @@ export class Client {
   #socket: WebSocket | null = null;
   #socketPath = '';
   #openHandlers = new SvelteSet<() => void>();
+  #successHandlers = new SvelteSet<(method: HttpMethod, path: string) => void>();
   #shouldReconnect = false;
   #initialReconnectDelay: number;
   #reconnectDelay: number;
@@ -121,6 +122,12 @@ export class Client {
     return () => this.#openHandlers.delete(callback);
   }
 
+  /** Called after each request that the station answered without an error. */
+  onSuccess(callback: (method: HttpMethod, path: string) => void): Unsub {
+    this.#successHandlers.add(callback);
+    return () => this.#successHandlers.delete(callback);
+  }
+
   get<T>(path: string): Promise<T> {
     return this.#fetch<T>('GET', path);
   }
@@ -147,6 +154,7 @@ export class Client {
     try {
       const { status, value } = await this.#send<T>(method, path, body);
       record(status, null);
+      for (const callback of this.#successHandlers) callback(method, path);
       return value;
     } catch (error) {
       if (error instanceof ApiError) record(error.status, error.message);

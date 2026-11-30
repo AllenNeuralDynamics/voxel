@@ -47,7 +47,6 @@
       id: 'tile-colors',
       label: 'Tile colors',
       menuOrder: 10,
-      submenu: true,
       choices: [
         { value: 'auto', label: 'Auto' },
         { value: 'status', label: 'Task status' },
@@ -89,7 +88,14 @@
             const point = plan.volumePoint(index);
             const volume = plan.volumes[index];
             return point && volume
-              ? [{ id: `volume:${index}`, label: `Volume ${index + 1} · ${volume.task}, ${volume.profile}`, point }]
+              ? [
+                  {
+                    id: `volume:${index}`,
+                    label: `${index + 1} · ${volume.task}, ${volume.profile}`,
+                    point,
+                    group: 'volume'
+                  }
+                ]
               : [];
           });
       },

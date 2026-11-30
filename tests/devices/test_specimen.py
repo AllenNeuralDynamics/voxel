@@ -39,8 +39,8 @@ def rig() -> Mapping[str, Any]:
             "init": {"slots": {"0": "GFP", "1": "RFP"}},
         },
         **{
-            axis: {"target": _AXIS, "init": {"speed": 100_000, "wiring": "wires"}}
-            for axis in ("x_axis", "y_axis", "z_axis")
+            f"{axis}_axis": {"target": _AXIS, "init": {"speed": 100_000, "wiring": "wires", "specimen_axis": axis}}
+            for axis in ("x", "y", "z")
         },
         "camera": {
             "target": "vxl.devices.camera.simulated.SimulatedCamera",
@@ -48,7 +48,6 @@ def rig() -> Mapping[str, Any]:
                 "wiring": "wires",
                 "optics": _OPTICS,
                 "parts": _PARTS,
-                "follows": {"x": "x_axis", "y": "y_axis", "z": "z_axis"},
                 "start_delay_s": 0,
                 "stop_delay_s": 0,
                 "frame_source": {

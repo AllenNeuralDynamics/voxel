@@ -1,4 +1,6 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte';
+
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { getInstrumentSelection, getVoxelStation } from '$lib/context.svelte';
@@ -15,7 +17,6 @@
   import { SPATIAL_UNITS } from '$lib/features/run/StageNumericField.svelte';
   import { ContextMenu } from '@voxel/kit';
   import { reportFailure } from '@voxel/kit/failures';
-  import { Crosshair, Focus, Fullscreen, Plus, Square } from '@voxel/kit/icons';
 
   import AxesMark from './AxesMark.svelte';
   import AxisStrip from './AxisStrip.svelte';
@@ -175,18 +176,23 @@
   }
 </script>
 
-{#snippet go(target: NavigationTarget, actions: PlaneActions)}
-  <ContextMenu.Item
-    disabled={running}
-    onpointerenter={() => actions.preview(target.point)}
-    onpointerleave={() => actions.preview(null)}
-    onSelect={() => move({ [axes.h]: target.point.x, [axes.v]: target.point.y })}
-  >
-    {target.label}
-  </ContextMenu.Item>
+{#snippet places(verb: string, list: NavigationTarget[], item: Snippet<[NavigationTarget, string]>)}
+  {#each list.filter((target) => !target.group) as target (target.id)}
+    {@render item(target, `${verb} ${target.label}`)}
+  {/each}
+  {#each [...new Set(list.flatMap((target) => target.group ?? []))] as group (group)}
+    <ContextMenu.Sub>
+      <ContextMenu.SubTrigger disabled={running}>{verb} {group}</ContextMenu.SubTrigger>
+      <ContextMenu.SubContent class="max-h-72 min-w-56 overflow-y-auto">
+        {#each list.filter((target) => target.group === group) as target (target.id)}
+          {@render item(target, target.label)}
+        {/each}
+      </ContextMenu.SubContent>
+    </ContextMenu.Sub>
+  {/each}
 {/snippet}
 
-{#snippet addAt(target: NavigationTarget)}
+{#snippet addAt(target: NavigationTarget, label: string)}
   {@const size = plan?.outlinesShown ? target.size : undefined}
   <ContextMenu.Item
     disabled={running}
@@ -205,59 +211,56 @@
           : add('explicit_points', [tiledPoint(target.point)])
       )}
   >
-    {target.label}
+    {label}
   </ContextMenu.Item>
 {/snippet}
 
 {#snippet menu(selection: MenuSelection, targets: MenuTargets, actions: PlaneActions)}
   {@const region = selection.region}
-  {@const clicked = { id: 'clicked', label: 'Clicked position', point: selection.point }}
+  {@const clicked = { id: 'clicked', label: 'clicked position', point: selection.point }}
+  {@const current = stageAt ? [{ id: 'stage', label: 'current position', point: stageAt }] : []}
+  {#snippet go(target: NavigationTarget, label: string)}
+    <ContextMenu.Item
+      disabled={running}
+      onpointerenter={() => actions.preview(target.point)}
+      onpointerleave={() => actions.preview(null)}
+      onSelect={() => move({ [axes.h]: target.point.x, [axes.v]: target.point.y })}
+    >
+      {label}
+    </ContextMenu.Item>
+  {/snippet}
   <div class="px-2 py-1.5 font-mono text-sm text-fg-muted tabular-nums">
     {axes.h.toUpperCase()}
     {shown(selection.point.x)}, {axes.v.toUpperCase()}
     {shown(selection.point.y)}
     {unit.label}
   </div>
-  <ContextMenu.Sub>
-    <ContextMenu.SubTrigger><Plus class="size-3.5" />Add task</ContextMenu.SubTrigger>
-    <ContextMenu.SubContent class="min-w-48">
-      {#if stageAt}
-        {@render addAt({ id: 'stage', label: 'Current position', point: stageAt })}
-      {/if}
-      {@render addAt(clicked)}
-      {#each targets.addTask as target (target.id)}
-        {@render addAt(target)}
-      {/each}
-      {#if region && plan?.outlinesShown}
-        <ContextMenu.Item
-          disabled={running}
-          onSelect={() => reportFailure(add('bounding_box', boxPoints(region)).then(() => (marquee = null)))}
-        >
-          Selected region
-        </ContextMenu.Item>
-      {/if}
-    </ContextMenu.SubContent>
-  </ContextMenu.Sub>
   {#if moving}
     <ContextMenu.Item
       variant="destructive"
       onSelect={() => StagePlan.AXES.forEach((axis) => reportFailure(devices[axis]?.halt()))}
     >
-      <Square class="size-3.5" />Halt
+      Halt
     </ContextMenu.Item>
   {:else}
-    <ContextMenu.Sub>
-      <ContextMenu.SubTrigger disabled={running}><Crosshair class="size-3.5" />Go to</ContextMenu.SubTrigger>
-      <ContextMenu.SubContent class="max-h-72 min-w-56 overflow-y-auto">
-        {@render go(clicked, actions)}
-        {#each targets.goTo as target (target.id)}
-          {@render go(target, actions)}
-        {/each}
-      </ContextMenu.SubContent>
-    </ContextMenu.Sub>
+    {@render places('Go to', [...targets.goTo, clicked], go)}
   {/if}
+  <ContextMenu.Separator />
+  {@render places('Add task at', [...current, clicked, ...targets.addTask], addAt)}
+  {#if region && plan?.outlinesShown}
+    <ContextMenu.Item
+      disabled={running}
+      onSelect={() => reportFailure(add('bounding_box', boxPoints(region)).then(() => (marquee = null)))}
+    >
+      Add task from region
+    </ContextMenu.Item>
+  {/if}
+  <ContextMenu.Separator />
+  <ContextMenu.Item disabled={!stageAt} onSelect={() => stageAt && actions.center(stageAt)}>
+    Pan to current position
+  </ContextMenu.Item>
   <ContextMenu.Sub>
-    <ContextMenu.SubTrigger><Fullscreen class="size-3.5" />Fit</ContextMenu.SubTrigger>
+    <ContextMenu.SubTrigger>Fit</ContextMenu.SubTrigger>
     <ContextMenu.SubContent class="min-w-48">
       {#if travel}
         {@const all = {
@@ -291,9 +294,6 @@
       {/each}
     </ContextMenu.SubContent>
   </ContextMenu.Sub>
-  <ContextMenu.Item disabled={!stageAt} onSelect={() => stageAt && actions.center(stageAt)}>
-    <Focus class="size-3.5" />Pan to current position
-  </ContextMenu.Item>
 {/snippet}
 
 <div class="flex h-full min-h-0 flex-col bg-pane">

@@ -1,8 +1,12 @@
 <script lang="ts">
-  import { type Snippet, untrack } from 'svelte';
+  import { onDestroy, type Snippet, untrack } from 'svelte';
 
-  import { getChannelPrefs, getVoxelStation } from '$lib/context.svelte';
+  import { page } from '$app/state';
+  import { getChannelPrefs, getVoxelStation, provideLiveView } from '$lib/context.svelte';
   import { AreaCamera } from '$lib/core/device.svelte';
+  import { Prefs } from '$lib/core/prefs';
+  import { LiveView } from '$lib/features/live-view/live-view.svelte';
+  import LiveViewPanel from '$lib/features/live-view/LiveViewPanel.svelte';
   import ActivityButton from '$lib/features/live/ActivityButton.svelte';
   import LasersOff from '$lib/features/live/LasersOff.svelte';
   import type { PageLink } from '$lib/features/live/live-dock.svelte';
@@ -10,6 +14,7 @@
   import PowerPane from '$lib/features/live/PowerPane.svelte';
   import StreamPane from '$lib/features/live/StreamPane.svelte';
   import ProfileSelect from '$lib/features/profiles/ProfileSelect.svelte';
+  import { ContextMenu } from '@voxel/kit';
   import { cn } from '@voxel/kit/cn';
   import { wavelengthToColor } from '@voxel/kit/colors';
   import { displayName } from '@voxel/kit/format';
@@ -75,6 +80,21 @@
   const dropping = $derived(cameras.filter((camera) => (camera.stream?.dropped_frames ?? 0) > 0).length);
   const lit = $derived((session?.beams ?? []).filter((beam) => beam.source.isOn));
 
+  const liveView = provideLiveView(station, page.params.stationId ?? '', prefs);
+  onDestroy(() => liveView.dispose());
+  let imageWidth = $state(0);
+  let imageHeight = $state(0);
+  const columns = $derived.by(() => {
+    const chosen = Prefs.liveColumns.get();
+    const panels = liveView.panels;
+    if (chosen !== 'auto') return Math.min(chosen, Math.max(1, panels.length));
+    const aspects = panels.map((panel) => {
+      const extent = LiveView.extent(panel.plane);
+      return extent.width / extent.height;
+    });
+    return LiveView.columns(aspects, imageWidth, imageHeight);
+  });
+
   function toggleStreamPanel(): void {
     if (streamRef) streamPanel.toggle(streamRef);
   }
@@ -99,11 +119,70 @@
         persist="live-profile"
         bind:controls
       >
-        {#snippet image()}<section
-            class="bg-image h-full"
-            aria-label="Live view"
-            inert={!connected}
-          ></section>{/snippet}
+        {#snippet image()}
+          <ContextMenu.Root>
+            <ContextMenu.Trigger>
+              {#snippet child({ props })}
+                <section
+                  {...props}
+                  class="bg-image text-on-image relative h-full"
+                  aria-label="Live view"
+                  inert={!connected}
+                  bind:clientWidth={imageWidth}
+                  bind:clientHeight={imageHeight}
+                >
+                  <div
+                    class="absolute inset-0 grid gap-px"
+                    style:grid-template-columns="repeat({columns}, minmax(0, 1fr))"
+                    style:grid-auto-rows="minmax(0, 1fr)"
+                  >
+                    {#each liveView.panels as panel (panel.key)}
+                      <LiveViewPanel {panel} />
+                    {/each}
+                  </div>
+                  {#if liveView.error}
+                    <p class="text-on-image-muted absolute inset-0 grid place-items-center p-4 text-center text-sm">
+                      {liveView.error}
+                    </p>
+                  {/if}
+                </section>
+              {/snippet}
+            </ContextMenu.Trigger>
+            <ContextMenu.Content class="min-w-48">
+              <ContextMenu.Group>
+                <ContextMenu.GroupHeading class="text-fg-muted">Channels</ContextMenu.GroupHeading>
+                <ContextMenu.RadioGroup
+                  value={Prefs.liveChannels.get()}
+                  onValueChange={(value) => Prefs.liveChannels.set(value as 'overlay' | 'split')}
+                >
+                  <ContextMenu.RadioItem value="overlay" closeOnSelect={false}>Overlay</ContextMenu.RadioItem>
+                  <ContextMenu.RadioItem value="split" closeOnSelect={false}>Side by side</ContextMenu.RadioItem>
+                </ContextMenu.RadioGroup>
+              </ContextMenu.Group>
+              <ContextMenu.Separator />
+              <ContextMenu.Group>
+                <ContextMenu.GroupHeading class="text-fg-muted">Panel columns</ContextMenu.GroupHeading>
+                <ContextMenu.RadioGroup
+                  value={String(Prefs.liveColumns.get())}
+                  onValueChange={(value) =>
+                    Prefs.liveColumns.set(value === 'auto' ? 'auto' : (Number(value) as 1 | 2 | 3 | 4))}
+                >
+                  {#each ['auto', '1', '2', '3', '4'] as choice (choice)}
+                    <ContextMenu.RadioItem value={choice} closeOnSelect={false}
+                      >{choice === 'auto' ? 'Auto' : choice}</ContextMenu.RadioItem
+                    >
+                  {/each}
+                </ContextMenu.RadioGroup>
+              </ContextMenu.Group>
+              <ContextMenu.Separator />
+              <ContextMenu.CheckboxItem
+                checked={Prefs.liveAxes.get()}
+                closeOnSelect={false}
+                onCheckedChange={(shown) => Prefs.liveAxes.set(shown)}>Axes</ContextMenu.CheckboxItem
+              >
+            </ContextMenu.Content>
+          </ContextMenu.Root>
+        {/snippet}
         {#snippet settings()}<section class="h-full" aria-label="Live controls" inert={!connected}>
             <LiveControls {pageLink} />
           </section>{/snippet}

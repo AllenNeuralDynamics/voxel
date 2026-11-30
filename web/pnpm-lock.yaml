@@ -340,12 +340,18 @@ importers:
 
   station:
     dependencies:
+      '@bokuweb/zstd-wasm':
+        specifier: ^0.0.27
+        version: 0.0.27
       '@voxel/kit':
         specifier: workspace:*
         version: link:../kit
       konva:
         specifier: ^10.9.0
         version: 10.9.0
+      msgpackr:
+        specifier: ^1.12.1
+        version: 1.12.1
       svelte-konva:
         specifier: ^1.0.1
         version: 1.0.1(konva@10.9.0)(svelte@5.57.3(@typescript-eslint/types@8.72.1))
@@ -365,6 +371,9 @@ importers:
       '@types/node':
         specifier: ^26.6.6
         version: 26.6.6
+      '@webgpu/types':
+        specifier: ^0.1.74
+        version: 0.1.74
       svelte:
         specifier: 'catalog:'
         version: 5.57.3(@typescript-eslint/types@8.72.1)

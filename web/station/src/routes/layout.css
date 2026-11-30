@@ -13,6 +13,13 @@
   --inset: 1.15rem;
   /* The live image is always dark, in both themes. */
   --image-bg: #060606;
+  --image-line: #ffffff2e;
+  --image-card: #00000073;
+  --on-image: #f2f2f2;
+  --on-image-muted: #f2f2f28c;
+  --image-x: #ff7373;
+  --image-y: #76e3a0;
+  --image-z: #7fb0ff;
 
   /* The colors of the axes, the stage markers and the stage zones. Each one starts from a color of the theme, and
   the person can pick another in the settings. X, Y and Z are red, green and blue, as in 3D tools. */
@@ -35,6 +42,10 @@
   --spacing-rail: var(--rail-width);
   --spacing-inset: var(--inset);
   --color-image: var(--image-bg);
+  --color-image-line: var(--image-line);
+  --color-image-card: var(--image-card);
+  --color-on-image: var(--on-image);
+  --color-on-image-muted: var(--on-image-muted);
   --color-axis-x: var(--axis-x);
   --color-axis-y: var(--axis-y);
   --color-axis-z: var(--axis-z);

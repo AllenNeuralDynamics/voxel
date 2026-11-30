@@ -9,12 +9,16 @@ export interface MenuSelection {
   region: Bounds | null;
 }
 
-/** A place a menu item can add a task at or move the stage to. With `size`, an area of that size around it. */
+/**
+ * A place a menu item can add a task at or move the stage to. With `size`, an area of that size around it.
+ * Targets with the same `group` go in one submenu named after it.
+ */
 export interface NavigationTarget {
   id: string;
   label: string;
   point: Point;
   size?: { width: number; height: number };
+  group?: string;
 }
 
 /** A box the view can fit. Targets with the same `group` show under a heading of that name. */
@@ -48,8 +52,6 @@ export interface StageChoice {
   readonly id: string;
   readonly label: string;
   readonly menuOrder?: number;
-  /** In its own submenu after Layers, not inside it. */
-  readonly submenu?: boolean;
   readonly choices: readonly { value: string; label: string }[];
   readonly value: string;
   setValue(value: string): void;

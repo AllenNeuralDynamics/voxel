@@ -12,6 +12,7 @@ import type {
   HistoryState,
   HttpInstrumentInterface,
   KeyPath,
+  LiveViewInfo,
   MetadataSchema,
   PowerMode,
   StageFollowRule,
@@ -115,6 +116,11 @@ export class InstrumentSession<I extends Instrument = Instrument> {
   /** The form of each task's metadata. */
   get metadataSchema(): MetadataSchema | undefined {
     return this.#topics.get<MetadataSchema>('metadata_schema');
+  }
+
+  /** Where each camera's live picture lies. */
+  get live(): LiveViewInfo | undefined {
+    return this.#topics.get<LiveViewInfo>('live');
   }
 
   get tuning(): TuningKnobView[] {
@@ -312,6 +318,12 @@ export class InstrumentSession<I extends Instrument = Instrument> {
   /** Refused, with no axis moved, when a position is outside the limits of its axis. */
   moveStage(position: Partial<Record<SpecimenAxis, number>>): Promise<void> {
     return this.call('move_stage', position);
+  }
+
+  /** Zooms the live image of `cameras`, which lie in 1 plane, to `box`: left, top, width and height in µm from the
+   * stage position. `null` shows each whole picture. */
+  updateViewport(cameras: string[], box: [number, number, number, number] | null): Promise<void> {
+    return this.call('update_viewport', { cameras, box });
   }
 
   undo(): Promise<void> {

@@ -51,6 +51,10 @@ class SimulatedWiring(Device, kind="generic"):
         """The registered device named ``device_id``, if any."""
         return self._devices.get(device_id)
 
+    def devices(self) -> list[Device]:
+        """Every registered device."""
+        return list(self._devices.values())
+
     def turns(self, device_id: str, pin: str, volts: list[float]) -> list[tuple[int, bool]]:
         """The samples of 1 repeating cycle of ``volts`` on ``pin`` where its digital wire turns on or off. Empty
         when no digital wire leaves that pin."""

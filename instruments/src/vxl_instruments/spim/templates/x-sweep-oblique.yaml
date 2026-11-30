@@ -70,7 +70,6 @@ rig:
         wiring: sim_wiring
         optics: *optics
         parts: *parts
-        follows: {x: x_axis, y: y_axis, z: z_axis}
         frame_source:
           specimen: &specimen
             seed: 1
@@ -94,15 +93,30 @@ rig:
       init:
         slots: {"0": BP525, "1": LP650}
 
-    x_axis: &stage
+    x_axis:
       target: vxl.devices.axes.continuous.simulated.SimulatedLinearAxis
       init:
         lower: -25000
         upper: 25000
-        speed: 10000
+        speed: 1000
         wiring: sim_wiring
-    y_axis: *stage
-    z_axis: *stage
+        specimen_axis: x                          # the simulated camera reads the stage from these 3
+    y_axis:
+      target: vxl.devices.axes.continuous.simulated.SimulatedLinearAxis
+      init:
+        lower: -25000
+        upper: 25000
+        speed: 1000
+        wiring: sim_wiring
+        specimen_axis: y
+    z_axis:
+      target: vxl.devices.axes.continuous.simulated.SimulatedLinearAxis
+      init:
+        lower: -25000
+        upper: 25000
+        speed: 1000
+        wiring: sim_wiring
+        specimen_axis: z
 
   autosave:                                       # the properties that a change by a person saves in the active profile
     camera:    [exposure_time_ms]

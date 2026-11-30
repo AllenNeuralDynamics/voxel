@@ -91,16 +91,16 @@ rig:
         wiring: sim_wiring
         optics: *optics
         parts: *parts
-        follows: {x: x_axis, y: y_axis, z: z_axis, focus: camera_focus}
+        follows: {focus: camera_focus}
         frame_source:
           specimen: &specimen
             seed: 1
-            size_um: 10
-            region_um: [[-5500, 5500], [-4000, 4000], [0, 2000]]
+            size_um: 30                           # larger than a real bead, so 1 shows on the whole picture
+            region_um: [[15000, 35000], [15000, 35000], [0, 2000]]   # the middle of rig.stage's ranges
             beads:
-              - {count: 3000, excitation: 488 nm, emission: 520 nm}   # shows with laser_488 through BP525
-              - {count: 3000, excitation: 561 nm, emission: 600 nm}   # shows with laser_561 through BP600
-              - {count: 2000, excitation: 640 nm, emission: 700 nm}   # shows with laser_640 through BP700
+              - {count: 30000, excitation: 488 nm, emission: 520 nm}   # shows with laser_488 through BP525
+              - {count: 30000, excitation: 561 nm, emission: 600 nm}   # shows with laser_561 through BP600
+              - {count: 20000, excitation: 640 nm, emission: 700 nm}   # shows with laser_640 through BP700
           sensor_size_px: {x: 14192, y: 10640}
           pixel_size_um: {x: 3.76, y: 3.76}
 
@@ -131,18 +131,39 @@ rig:
           "0": {label: left, position: 0}
           "1": {label: right, position: 100}
 
-    x_axis: &stage
+    x_axis:
+      target: vxl.devices.axes.continuous.simulated.SimulatedLinearAxis
+      init:
+        lower: 0
+        upper: 50000
+        speed: 1000
+        wiring: sim_wiring
+        specimen_axis: x                          # the simulated camera reads the stage from these 3
+    y_axis:
+      target: vxl.devices.axes.continuous.simulated.SimulatedLinearAxis
+      init:
+        lower: 0
+        upper: 50000
+        speed: 1000
+        wiring: sim_wiring
+        specimen_axis: y
+    z_axis:
+      target: vxl.devices.axes.continuous.simulated.SimulatedLinearAxis
+      init:
+        lower: 0
+        upper: 50000
+        speed: 1000
+        wiring: sim_wiring
+        specimen_axis: z
+    left_focus: &focus
       target: vxl.devices.axes.continuous.simulated.SimulatedLinearAxis
       init:
         lower: 0
         upper: 50000
         speed: 10000
         wiring: sim_wiring
-    y_axis: *stage
-    z_axis: *stage
-    left_focus: *stage
-    right_focus: *stage
-    camera_focus: *stage
+    right_focus: *focus
+    camera_focus: *focus
 
   autosave:                                       # the properties that a change by a person saves in the active profile
     camera:    [exposure_time_ms, binning, pixel_format]

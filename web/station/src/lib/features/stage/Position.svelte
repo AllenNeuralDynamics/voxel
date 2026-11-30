@@ -42,7 +42,7 @@
   function cellTarget(point: Point) {
     const at = cell(point);
     return at && grid
-      ? [{ id: 'grid-cell', label: 'Grid cell', point: at, size: { width: grid.width, height: grid.height } }]
+      ? [{ id: 'grid-cell', label: 'grid cell', point: at, size: { width: grid.width, height: grid.height } }]
       : [];
   }
 

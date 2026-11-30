@@ -206,7 +206,8 @@ class Instrument[C: InstrumentConfig, S: InstrumentState, V: InstrumentView = In
         """Each live frame of every camera, unopened: its camera, layer, packed bytes, and the stage position for it."""
         return self._live_frames
 
-    async def update_viewport(self, cameras: Collection[DeviceId], box: Box | None) -> None:
+    @action(on="viewport", verb="update")
+    async def update_viewport(self, cameras: Sequence[DeviceId], box: Box | None) -> None:
         """Zoom the live image of ``cameras`` to ``box``, a box in their shared plane in µm from the stage position;
         ``None`` shows each whole picture. Each camera keeps its part of the box until the next zoom, also after new
         streams or new planes. Refused when the cameras do not lie in 1 plane. It changes only what the live image

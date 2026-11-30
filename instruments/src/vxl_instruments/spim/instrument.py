@@ -512,13 +512,14 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
         await self._begin_preview()
 
     async def _stop_preview_devices(self, cameras: DeviceIds, generators: DeviceIds) -> None:
-        """Stop a preview's devices, in order: every light dark, generators, cameras. Each step runs even when one
+        """Stop a preview's devices, in order: every light dark, cameras, generators. A triggered camera ends its
+        wait for a frame on the next trigger, so the generators stop after the cameras. Each step runs even when one
         fails; raise every failure together."""
         hal = self._hal
         steps = (
             ((hal.lights_off(),), "lights off"),
-            ((hal.signal_generator(g).stop() for g in generators), "generators"),
             ((hal.area_camera(c).stop_preview() for c in cameras), "cameras"),
+            ((hal.signal_generator(g).stop() for g in generators), "generators"),
         )
         await gather_in_order(steps, "The preview did not stop cleanly")
 

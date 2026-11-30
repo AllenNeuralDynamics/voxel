@@ -2,7 +2,7 @@
 
 import threading
 import time
-from typing import NamedTuple
+from typing import Literal, NamedTuple
 
 from vxlib.vector import Span
 
@@ -33,7 +33,8 @@ class SimulatedContinuousAxis(ContinuousAxis):
     a sweep's pulses. :meth:`pulse_in` stands in for a pulse at a pin.
 
     With ``wiring``, each rising edge that reaches ``ttl_in`` is a pulse there, and a sweep sends a rising edge from
-    its pulse pin as it passes each pulse position."""
+    its pulse pin as it passes each pulse position. ``specimen_axis`` names the specimen axis that the axis moves,
+    for a simulated camera on the same wiring that draws a specimen."""
 
     def __init__(
         self,
@@ -45,8 +46,10 @@ class SimulatedContinuousAxis(ContinuousAxis):
         max_acceleration: float,
         abilities: list[ScanAbility] | None,
         wiring: SimulatedWiring | None = None,
+        specimen_axis: Literal["x", "y", "z"] | None = None,
     ) -> None:
         super().__init__(device_id=device_id)
+        self._specimen_axis: Literal["x", "y", "z"] | None = specimen_axis
         self._speed = speed
         self._speeds = speeds
         self._acceleration = acceleration
@@ -76,6 +79,10 @@ class SimulatedContinuousAxis(ContinuousAxis):
             elapsed -= duration
             at = leg.end
         return at
+
+    @property
+    def specimen_axis(self) -> Literal["x", "y", "z"] | None:
+        return self._specimen_axis
 
     @property
     def is_moving(self) -> bool:
@@ -211,6 +218,7 @@ class SimulatedLinearAxis(SimulatedContinuousAxis, LinearAxis):
         acceleration: float = 100_000.0,
         abilities: list[ScanAbility] | None = None,
         wiring: SimulatedWiring | None = None,
+        specimen_axis: Literal["x", "y", "z"] | None = None,
     ) -> None:
         super().__init__(
             device_id,
@@ -220,6 +228,7 @@ class SimulatedLinearAxis(SimulatedContinuousAxis, LinearAxis):
             max_acceleration=1_000_000.0,
             abilities=abilities,
             wiring=wiring,
+            specimen_axis=specimen_axis,
         )
         self._limits = Span(lower, upper)
 

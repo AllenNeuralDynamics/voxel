@@ -2,8 +2,9 @@
 import { createContext } from 'svelte';
 
 import { Station } from '$lib/core/station.svelte';
-import { ChannelPrefs } from '$lib/features/preview/channel-prefs.svelte';
-import { Colormaps } from '$lib/features/preview/colormaps.svelte';
+import { ChannelPrefs } from '$lib/features/live-view/channel-prefs.svelte';
+import { Colormaps } from '$lib/features/live-view/colormaps.svelte';
+import { LiveView } from '$lib/features/live-view/live-view.svelte';
 import { ShownProfile } from '$lib/features/profiles/shown-profile.svelte';
 import { Marks } from '$lib/features/stage/marks.svelte';
 import { AppBar, type AppBarContent } from '$lib/shell/app-bar.svelte';
@@ -16,8 +17,17 @@ const [getChannelPrefs, setChannelPrefs] = createContext<ChannelPrefs>();
 const [getColormaps, setColormaps] = createContext<Colormaps>();
 const [getMarks, setMarks] = createContext<Marks>();
 const [getShownProfile, setShownProfile] = createContext<ShownProfile>();
+const [getLiveView, setLiveView] = createContext<LiveView>();
 
-export { getChannelPrefs, getColormaps, getInstrumentSelection, getMarks, getShownProfile, getVoxelStation };
+export {
+  getChannelPrefs,
+  getColormaps,
+  getInstrumentSelection,
+  getLiveView,
+  getMarks,
+  getShownProfile,
+  getVoxelStation
+};
 
 /** The caller starts the station with `initialize()`. */
 export function provideStationContext(): Station {
@@ -41,6 +51,11 @@ export function provideColormaps(): Colormaps {
 
 export function provideChannelPrefs(station: Station, colormaps: Colormaps): ChannelPrefs {
   return setChannelPrefs(new ChannelPrefs(station, colormaps));
+}
+
+/** The caller disposes it when its page goes. */
+export function provideLiveView(station: Station, stationId: string, prefs: ChannelPrefs): LiveView {
+  return setLiveView(new LiveView(station, stationId, prefs));
 }
 
 export function provideShownProfile(station: Station): ShownProfile {

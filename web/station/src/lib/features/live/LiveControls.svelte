@@ -7,7 +7,7 @@
   import type { Power, TuningKnobView } from '$lib/core/types';
   import { Quantity } from '$lib/core/utils/quantity';
   import { LightMap } from '$lib/features/devices/light-map';
-  import ChannelDisplayMenu from '$lib/features/preview/ChannelDisplayMenu.svelte';
+  import ChannelDisplayMenu from '$lib/features/live-view/ChannelDisplayMenu.svelte';
   import { Button, Checkbox, Choice, RadioBar, Ruler, Slider, Tooltip } from '@voxel/kit';
   import { cn } from '@voxel/kit/cn';
   import { displayName } from '@voxel/kit/format';

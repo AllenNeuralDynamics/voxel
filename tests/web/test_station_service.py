@@ -180,6 +180,28 @@ async def test_an_operation_that_gives_back_an_id_answers_it_as_text(service: St
     assert (started[0], started[2]) == (200, str(UUID(int=42)))
 
 
+async def test_the_live_image_zooms_over_http_and_cameras_outside_1_plane_are_refused(service: StationService) -> None:
+    rig = TEMPLATE["rig"]
+    optics = {**rig["optics"], "specimen": {"to": "objective"}, "objective": {"to": "camera"}}
+    parts = {"objective": {"target": "vxl.parts.Objective", "magnification": 10}}
+    await service.station.create_instrument("zoom", {**TEMPLATE, "rig": {**rig, "optics": optics, "parts": parts}})
+    session = await service.station.open_session("zoom")
+    async with asyncio.timeout(20):
+        while True:
+            async with service.station.instrument(session.id) as instrument:
+                if instrument.view.value.live.planes:
+                    break
+            await asyncio.sleep(0.05)
+
+    viewport = "/instrument/viewport:update"
+    zoomed = await call(service.url, "POST", viewport, {"cameras": ["camera"], "box": [0, 0, 5, 5]})
+    whole = await call(service.url, "POST", viewport, {"cameras": ["camera"], "box": None})
+    unknown = await call(service.url, "POST", viewport, {"cameras": ["nope"], "box": None})
+
+    assert [answer[0] for answer in (zoomed, whole, unknown)] == [204, 204, 422]
+    assert unknown[2]["detail"] == "nope do not lie in 1 plane"
+
+
 async def test_a_request_that_cannot_apply_is_refused_with_the_status_that_says_why(service: StationService) -> None:
     await call(service.url, "POST", "/session:open", {"instrument": "bench"})
     exposure = {"exposure_time_ms": 5.0}

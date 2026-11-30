@@ -148,15 +148,14 @@
     {#each lines as line (line.key)}
       {@const inset = 14 + line.stack * 20}
       {#if line.inside}
-        <Rect {...line.band} fill={hexWithAlpha(plane.colors.fg, 0.06)} />
+        <Rect {...line.band} fill={hexWithAlpha(plane.colors.fg, 0.03)} />
         <Line
           points={line.across
             ? [line.at.x, frame.y, line.at.x, frame.y + frame.height]
             : [frame.x, line.at.y, frame.x + frame.width, line.at.y]}
-          stroke={plane.colors.fgMuted}
+          stroke={plane.colors.lineMuted}
           strokeWidth={1}
-          dash={[5, 4]}
-          opacity={0.8}
+          dash={[4, 4]}
         />
         <Text
           x={line.across ? line.at.x + 6 : frame.x + frame.width - 208}
@@ -166,8 +165,7 @@
           text={line.value}
           fontSize={11}
           fontFamily={FONT}
-          fill={plane.colors.fgMuted}
-          opacity={0.75}
+          fill={plane.colors.fgFaint}
         />
       {/if}
       {#if line.inside}
@@ -180,9 +178,8 @@
             wrap="none"
             text={name}
             fontSize={11}
-            fontStyle="500"
             fontFamily={FONT}
-            fill={plane.colors.fgMuted}
+            fill={plane.colors.fgFaint}
           />
         {/each}
       {/if}

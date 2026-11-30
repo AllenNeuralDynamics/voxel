@@ -77,6 +77,30 @@ export type OpticalGraph = Record<string, OpticalElement | Detector>;
 
 export type SpecimenAxis = 'x' | 'y' | 'z';
 
+/** A place or a direction in a plane, in µm: how far right, then how far down. */
+export type PlanePoint = [right: number, down: number];
+
+/** Where 1 camera's picture sits in its plane, in µm from the stage position. The point at (s, t), each from 0 to 1,
+ * is at `corner + s * width + t * height`. */
+export interface LivePicture {
+  corner: PlanePoint;
+  width: PlanePoint;
+  height: PlanePoint;
+}
+
+/** `right` and `down` are the plane's screen directions, as unit vectors in the specimen's axes. */
+export interface LivePlane {
+  right: Record<SpecimenAxis, number>;
+  down: Record<SpecimenAxis, number>;
+  pictures: Record<string, LivePicture>;
+}
+
+/** The instrument's `view.live`. `stream_revision` goes up whenever older frames are no longer valid. */
+export interface LiveViewInfo {
+  planes: LivePlane[];
+  stream_revision: number;
+}
+
 export type Span = [low: number, high: number];
 
 /** A rig part that is not a device. `target` names a subclass that adds fields, such as a filter's `band`. */

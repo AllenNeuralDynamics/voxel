@@ -4,7 +4,7 @@
   import { page } from '$app/state';
   import { getColormaps, useAppBar } from '$lib/context.svelte';
   import { Prefs } from '$lib/core/prefs';
-  import { type ColormapGroup, Colormaps } from '$lib/features/preview/colormaps.svelte';
+  import { type ColormapGroup, Colormaps } from '$lib/features/live-view/colormaps.svelte';
   import { Button, ColorPicker, Popover, Section, TextBox } from '@voxel/kit';
   import { cn } from '@voxel/kit/cn';
   import { ChevronDown, Eye, EyeOff, GripVertical, Minus, Plus, RotateCcw, Trash } from '@voxel/kit/icons';

@@ -13,6 +13,7 @@ export class Prefs {
   static readonly channelDisplay = new PrefGroup('channel-display');
   static readonly picks = new PrefGroup('picks');
   static readonly stageView = new PrefGroup('stage-view');
+  static readonly liveView = new PrefGroup('live-view');
 
   static readonly GROUPS: readonly { group: PrefGroup; label: string; deletes?: boolean }[] = [
     { group: appearancePrefs, label: 'Appearance' },
@@ -23,6 +24,7 @@ export class Prefs {
     { group: layoutPrefs, label: 'Layout' },
     { group: Prefs.picks, label: 'Picked wires, nodes and devices' },
     { group: Prefs.stageView, label: 'Stage view' },
+    { group: Prefs.liveView, label: 'Live view' },
     { group: Prefs.myColormaps, label: 'Delete my colormaps and groups', deletes: true }
   ];
 
@@ -44,6 +46,11 @@ export class Prefs {
   static readonly stagePaths = Prefs.stageView.pref<'off' | 'within' | 'all'>('paths', 'all');
   static readonly stageZones = Prefs.stageView.pref<'off' | 'lines' | 'areas'>('zones', 'lines');
   static readonly tileColors = Prefs.stageView.pref<'auto' | 'status' | 'zones'>('tile-colors', 'auto');
+
+  /** How the live view lays out its panels: a plane's channels overlaid or side by side, and the columns. */
+  static readonly liveChannels = Prefs.liveView.pref<'overlay' | 'split'>('channels', 'overlay');
+  static readonly liveColumns = Prefs.liveView.pref<'auto' | 1 | 2 | 3 | 4>('columns', 'auto');
+  static readonly liveAxes = Prefs.liveView.pref<boolean>('axes', true);
 
   static spatialUnitLabel(unit: SpatialUnit): string {
     return unit === 'um' ? 'µm' : unit;

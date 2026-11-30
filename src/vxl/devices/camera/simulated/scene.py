@@ -9,6 +9,7 @@ from vxlib.vector import Vec2D, Vec3D
 
 from rigup import Part
 from vxl.devices.axes.continuous.base import ContinuousAxis
+from vxl.devices.axes.continuous.simulated import SimulatedContinuousAxis
 from vxl.devices.axes.discrete.base import DiscreteAxis
 from vxl.devices.camera.simulated.frame_source import BeadGroup, SpecimenView
 from vxl.devices.light.laser import Laser
@@ -23,10 +24,12 @@ _EXCITATION_NM = 15.0
 
 
 class Scene:
-    """Reads what camera ``camera_id`` sees: the stage and focus positions from ``follows``, and the light from the
-    ``optics`` graph and ``parts`` of the rig; a node rigup did not hand over is looked up on ``wiring`` when first
-    needed. Only simulated devices are read; a real one is logged once and counts as
-    still, or as passing light (a real laser lights every bead)."""
+    """Reads what camera ``camera_id`` sees: the stage position from the simulated axes on ``wiring`` that name a
+    ``specimen_axis``, the focus position from the ``focus`` axis of ``follows``, and the light from the ``optics``
+    graph and ``parts`` of the rig; a node rigup did not hand over is looked up on ``wiring`` when first needed. The
+    stage axes are not named in ``follows``: a camera that named them would count as needing them, and a stage move
+    would then restart a preview that holds the camera. Only simulated devices are read; a real one is logged once
+    and counts as still, or as passing light (a real laser lights every bead)."""
 
     def __init__(
         self,
@@ -48,6 +51,9 @@ class Scene:
         self._parts = {name: _part(name, config) for name, config in parts.items()}
         self._focus_at = focus_at
         self._groups = groups
+        if named := sorted(set(follows) - {"focus"}):
+            raise ValueError(f"{camera_id} follows only a focus axis, not {', '.join(named)}: give them specimen_axis")
+        self._stage: dict[str, SimulatedContinuousAxis] | None = None
         real = {axis: device for axis, device in follows.items() if not _simulated(device)}
         self._follows = {axis: device for axis, device in follows.items() if axis not in real}
         real |= {name: device for name, device in self._devices.items() if not _simulated(device)}
@@ -82,9 +88,16 @@ class Scene:
         )
 
     def _find_missing(self) -> None:
-        """Look up on the wiring the nodes that rigup did not hand over, such as the light sources."""
+        """Look up on the wiring the stage axes, and the nodes that rigup did not hand over, such as the light
+        sources."""
         if self._wiring is None:
             return
+        if self._stage is None:
+            self._stage = {
+                device.specimen_axis: device
+                for device in self._wiring.devices()
+                if isinstance(device, SimulatedContinuousAxis) and device.specimen_axis is not None
+            }
         for name in self._graph.root:
             if name in self._devices or name in self._skipped or (found := self._wiring.device(name)) is None:
                 continue
@@ -136,7 +149,7 @@ class Scene:
         return best
 
     def _position(self, axis: str) -> float:
-        device = self._follows.get(axis)
+        device = (self._stage or {}).get(axis) or self._follows.get(axis)
         return float(device.position) if isinstance(device, ContinuousAxis) else 0.0
 
     def _names(self, value: Any) -> Any:
