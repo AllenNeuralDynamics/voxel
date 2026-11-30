@@ -257,7 +257,7 @@ class AcsController(ScanController):
         with self._lock:  # short: a few vendor reads, so abort() is never kept waiting
             program_running = any(
                 sp.GetProgramState(self._hc, buffer, sp.SYNCHRONOUS, True) & PST_RUN
-                for buffer in (self._config.scan_buffer, self._config.home_buffer)
+                for buffer in (self._config.scan_buffer, self._config.home_buffer, self._config.lci_off_buffer)
             )
             moving = any(sp.GetMotorState(self._hc, axis, sp.SYNCHRONOUS, True) & MST_MOVE for axis in self._axes)
         return program_running or moving
