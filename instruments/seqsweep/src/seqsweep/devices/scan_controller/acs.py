@@ -11,14 +11,14 @@ import re
 import threading
 from functools import partial
 from pathlib import Path
-from typing import Literal, Self
+from typing import Literal
 
-from pydantic import Field, model_validator
-from vxlib.schema import FrozenModel
+from pydantic import BaseModel
 
 from rigup import describe
 from seqsweep.job_model import DerivedScan, ScanDirection, ScanPassConfig
 
+from .acs_model import AcsControllerConfig, HomeParameters, ScanParameters, StripParameters
 from .base import AxisStatus, ScanController, StageStatus, XYPosition
 
 MST_ENABLE = 0x00000001  # Motor state flags (SPiiPlus Python manual, 6.16)
@@ -36,56 +36,6 @@ CLEAR_ALL_LINES = 100_000
 UPLOAD_BYTES = 65_536
 
 
-class AcsControllerConfig(FrozenModel):
-    """Connection, wiring and motion settings of the ACS controller (mm, mm/s).
-
-    Every value comes from the config; no defaults.
-    """
-
-    communication_option: Literal["ethernet_tcp", "simulator"] = Field(
-        description="How the host talks to the controller; 'simulator' uses the SPiiPlus stand-alone simulator"
-    )
-    address: str | None = Field(default=None, min_length=1, description="Controller IP or host name; ethernet_tcp only")
-    port: int | None = Field(
-        default=None,
-        gt=0,
-        le=65535,
-        description="Controller TCP port (701 is the SPiiPlus stream port); ethernet_tcp only",
-    )
-    axis_x: int = Field(ge=0, description="Controller axis index of the scan axis (X)")
-    axis_y: int = Field(ge=0, description="Controller axis index of the strip axis (Y)")
-    scan_buffer: int = Field(
-        ge=0, description="Controller program buffer that holds the scan pass; it is overwritten on connect"
-    )
-    home_buffer: int = Field(
-        ge=0, description="Controller program buffer that holds the home move; it is overwritten on connect"
-    )
-    d_buffer: int = Field(
-        ge=0,
-        description="Index of the controller's D-Buffer, where the global LCI struct is declared; firmware-dependent",
-    )
-    line_pulse_width_ms: float = Field(gt=0, description="Width of each line trigger pulse")
-    scan_accel: float = Field(gt=0, description="Acceleration of the scan axis")
-    scan_decel: float = Field(gt=0, description="Deceleration of the scan axis")
-    home_mm: tuple[float, float] = Field(
-        description="Home position (X, Y); reached by the home buffer, so it may lie outside limits_mm"
-    )
-    limits_mm: dict[Literal["x", "y"], tuple[float, float]] = Field(description="Reachable range per axis")
-
-    @model_validator(mode="after")
-    def _check_ranges(self) -> Self:
-        if self.communication_option == "ethernet_tcp" and (self.address is None or self.port is None):
-            raise ValueError("address and port are required when communication_option is ethernet_tcp")
-        if self.scan_buffer == self.home_buffer:
-            raise ValueError("scan_buffer and home_buffer must be different buffers")
-        if max(self.scan_buffer, self.home_buffer) >= self.d_buffer:
-            raise ValueError(f"scan_buffer and home_buffer must be below d_buffer {self.d_buffer}")
-        for axis, (low, high) in self.limits_mm.items():
-            if low >= high:
-                raise ValueError(f"limits_mm.{axis} must be [min, max], got [{low}, {high}]")
-        return self
-
-
 class AcsController(ScanController):
     """The real ACS scan controller.
 
@@ -97,7 +47,7 @@ class AcsController(ScanController):
         self._config = AcsControllerConfig.model_validate(config)
         self._lock = threading.RLock()  # one vendor handle: serialize calls and multi-call sequences
         self._sp = self._import_library()
-        self._hc = -1
+        self._hc = -1  # Handle for communication
         self._pass: tuple[ScanPassConfig, DerivedScan] | None = None
         try:
             self._connect()
@@ -236,21 +186,24 @@ class AcsController(ScanController):
             sp.CompileBuffer(self._hc, self._config.home_buffer, sp.SYNCHRONOUS, True)
         home_x_mm, home_y_mm = self._config.home_mm
         axis_x, axis_y = self._axes
-        parameters: dict[str, float | int] = {
-            "home_x_mm": home_x_mm,
-            "home_y_mm": home_y_mm,
-            "move_velocity_mm_s": self._move_velocity_mm_s,  # declared by the scan pass, which is loaded first
-            "home_axis_x": axis_x,
-            "home_axis_y": axis_y,
-        }
-        for name, value in parameters.items():
-            self._write(name, value)
+        self._write_parameters(
+            HomeParameters(
+                home_x_mm=home_x_mm,
+                home_y_mm=home_y_mm,
+                move_velocity_mm_s=self._move_velocity_mm_s,  # declared by the scan pass, which is loaded first
+                home_axis_x=axis_x,
+                home_axis_y=axis_y,
+            )
+        )
 
-    def _write(self, name: str, value: float) -> None:
-        """Write a global variable of the scan pass or home program."""
-        write = self._sp.WriteInteger if isinstance(value, int) else self._sp.WriteReal
+    def _write_parameters(self, parameters: BaseModel) -> None:
+        """Write each field as the global variable of the same name; the model's types are the declared ones."""
         with self._lock:
-            write(self._hc, NO_INDEX, name, NO_INDEX, NO_INDEX, NO_INDEX, NO_INDEX, value, self._sp.SYNCHRONOUS, True)
+            for name, value in parameters:
+                write = self._sp.WriteInteger if isinstance(value, int) else self._sp.WriteReal
+                write(
+                    self._hc, NO_INDEX, name, NO_INDEX, NO_INDEX, NO_INDEX, NO_INDEX, value, self._sp.SYNCHRONOUS, True
+                )
 
     def _read(self, name: str) -> float:
         with self._lock:
@@ -347,20 +300,20 @@ class AcsController(ScanController):
     @describe(label="Configure Scan", desc="Load pass geometry and gating")
     def configure(self, config: ScanPassConfig, derived: DerivedScan) -> None:
         low, high = self._config.limits_mm[derived.scan_axis]
-        parameters: dict[str, float | int] = {
-            "scan_margin_mm": derived.scan_margin_mm,
-            "pixel_size_mm": derived.pixel_size_um / 1000,
-            "scan_speed_mm_s": derived.scan_speed_mm_s,
-            "line_pulse_width_ms": self._config.line_pulse_width_ms,
-            "move_velocity_mm_s": self._move_velocity_mm_s,
-            "scan_accel": self._config.scan_accel,
-            "scan_decel": self._config.scan_decel,
-            "limit_min_mm": low,
-            "limit_max_mm": high,
-            "scan_axis": self._axis_index(derived.scan_axis),
-        }
-        for name, value in parameters.items():
-            self._write(name, value)
+        self._write_parameters(
+            ScanParameters(
+                scan_margin_mm=derived.scan_margin_mm,
+                pixel_size_mm=derived.pixel_size_um / 1000,
+                scan_speed_mm_s=derived.scan_speed_mm_s,
+                line_pulse_width_ms=self._config.line_pulse_width_ms,
+                move_velocity_mm_s=self._move_velocity_mm_s,
+                scan_accel=self._config.scan_accel,
+                scan_decel=self._config.scan_decel,
+                limit_min_mm=low,
+                limit_max_mm=high,
+                scan_axis=self._axis_index(derived.scan_axis),
+            )
+        )
         self._pass = (config, derived)
 
     @describe(label="Run Pass", desc="Start one strip pass in the given direction")
@@ -372,9 +325,9 @@ class AcsController(ScanController):
         start_mm, end_mm = config.scan_start_mm, config.scan_end_mm
         if direction is ScanDirection.REVERSE:
             start_mm, end_mm = end_mm, start_mm
-        self._write("scan_start_mm", start_mm)
-        self._write("scan_end_mm", end_mm)
-        self._write("scan_dir", 1 if end_mm >= start_mm else -1)
+        self._write_parameters(
+            StripParameters(scan_start_mm=start_mm, scan_end_mm=end_mm, scan_dir=1 if end_mm >= start_mm else -1)
+        )
         with self._lock:
             self._sp.RunBuffer(self._hc, self._config.scan_buffer, None, self._sp.SYNCHRONOUS, True)
 
