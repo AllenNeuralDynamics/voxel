@@ -319,6 +319,11 @@ class AcsController(ScanController):
     @describe(label="Configure Scan", desc="Load pass geometry and gating")
     def configure(self, config: ScanPassConfig, derived: DerivedScan) -> None:
         low, high = self._config.limits_mm[derived.scan_axis]
+        # The move's two ends, with the margin; otherwise the buffer STOPs without an error and skips the strip
+        run_low = min(config.scan_start_mm, config.scan_end_mm) - derived.scan_margin_mm
+        run_high = max(config.scan_start_mm, config.scan_end_mm) + derived.scan_margin_mm
+        if run_low < low or run_high > high:
+            raise ValueError(f"scan move {run_low:g}..{run_high:g} mm (with margin) is outside limits [{low}, {high}]")
         self._write_parameters(
             ScanParameters(
                 scan_margin_mm=derived.scan_margin_mm,
