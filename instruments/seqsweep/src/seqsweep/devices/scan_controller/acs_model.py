@@ -36,6 +36,10 @@ class AcsControllerConfig(FrozenModel):
     home_buffer: int = Field(
         ge=0, description="Controller program buffer that holds the home move; it is overwritten on connect"
     )
+    lci_off_buffer: int = Field(
+        ge=0,
+        description="Controller program buffer that holds the LCI-off cleanup; it is overwritten on connect",
+    )
     d_buffer: int = Field(
         ge=0,
         description="Index of the controller's D-Buffer, where the global LCI struct is declared; firmware-dependent",
@@ -52,10 +56,11 @@ class AcsControllerConfig(FrozenModel):
     def _check_ranges(self) -> Self:
         if self.communication_option == "ethernet_tcp" and (self.address is None or self.port is None):
             raise ValueError("address and port are required when communication_option is ethernet_tcp")
-        if self.scan_buffer == self.home_buffer:
-            raise ValueError("scan_buffer and home_buffer must be different buffers")
-        if max(self.scan_buffer, self.home_buffer) >= self.d_buffer:
-            raise ValueError(f"scan_buffer and home_buffer must be below d_buffer {self.d_buffer}")
+        buffers = (self.scan_buffer, self.home_buffer, self.lci_off_buffer)
+        if len(set(buffers)) != len(buffers):
+            raise ValueError("scan_buffer, home_buffer and lci_off_buffer must be different buffers")
+        if max(buffers) >= self.d_buffer:
+            raise ValueError(f"scan_buffer, home_buffer and lci_off_buffer must be below d_buffer {self.d_buffer}")
         for axis, (low, high) in self.limits_mm.items():
             if low >= high:
                 raise ValueError(f"limits_mm.{axis} must be [min, max], got [{low}, {high}]")

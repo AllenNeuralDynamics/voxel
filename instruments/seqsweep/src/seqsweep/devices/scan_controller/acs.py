@@ -28,6 +28,7 @@ PST_RUN = 0x00000002  # Program state flag: the buffer is running (manual, Progr
 
 SCAN_PASS_FILE = Path(__file__).with_name("scan_pass.acsp")  # ACSPL+ program for one strip pass
 HOME_FILE = Path(__file__).with_name("home.acsp")  # ACSPL+ program that moves both axes to home_mm, with no limit check
+LCI_OFF_FILE = Path(__file__).with_name("lci_off.acsp")  # ACSPL+ program that switches the laser and line pulses off
 NO_INDEX = -1  # ACSC_NONE: "global variable" buffer, and "no array index" for scalars
 LCI_DECLARATION = "global LCI lc"  # the LCI struct the scan pass calls as lc.*
 LCI_DECLARATION_PATTERN = re.compile(r"^\s*global\s+LCI\s+lc\b", re.IGNORECASE | re.MULTILINE)
@@ -53,6 +54,7 @@ class AcsController(ScanController):
             self._enable_axes()
             self._load_scan_pass()
             self._load_home()
+            self._load_lci_off()
         except Exception:
             self.close()
             raise
@@ -92,18 +94,39 @@ class AcsController(ScanController):
                 raise ConnectionError(f"Could not connect to the ACS controller ({target}), error {error}")
         self.log.info("Connected to ACS controller (%s)", target)
 
+    # -- stop: abort() and close() share _stop() --------------------------------------------------------------
+
+    def _stop(self) -> None:
+        """Stop both buffers, switch the laser and pulses off and halt both axes. The caller holds the lock."""
+        sp, hc, config = self._sp, self._hc, self._config
+        sp.StopBuffer(hc, config.scan_buffer, sp.SYNCHRONOUS, True)
+        sp.StopBuffer(hc, config.home_buffer, sp.SYNCHRONOUS, True)
+        try:
+            sp.RunBuffer(hc, config.lci_off_buffer, None, sp.SYNCHRONOUS, True)
+        finally:  # the stage halts even if the laser-off call failed
+            for axis in self._axes:
+                sp.Halt(hc, axis, sp.SYNCHRONOUS, True)
+
+    @describe(label="Abort", desc="Stop the pass and close every gate; safe when idle")
+    def abort(self) -> None:
+        sp = self._sp
+        with self._lock:
+            self._stop()
+            for axis in self._axes:  # an aborted pass leaves the scan axis at the scan speed
+                sp.SetVelocity(self._hc, axis, self._move_velocity_mm_s, sp.SYNCHRONOUS, True)
+
     def close(self) -> None:
-        """Stop the buffers, halt and disable both axes and close the connection."""
+        """Stop everything, switch the axes off and close the connection."""
         if self._hc == -1:
             return
         sp, hc = self._sp, self._hc
         with self._lock:
             try:
-                sp.StopBuffer(hc, self._config.scan_buffer, sp.SYNCHRONOUS, True)
-                sp.StopBuffer(hc, self._config.home_buffer, sp.SYNCHRONOUS, True)
-                for axis in self._axes:
-                    sp.Halt(hc, axis, sp.SYNCHRONOUS, True)
-                    sp.Disable(hc, axis, sp.SYNCHRONOUS, True)
+                try:
+                    self._stop()
+                finally:  # the axes are switched off even if the stop failed
+                    for axis in self._axes:
+                        sp.Disable(hc, axis, sp.SYNCHRONOUS, True)
             finally:
                 sp.CloseComm(hc, True)
                 self._hc = -1
@@ -141,7 +164,7 @@ class AcsController(ScanController):
         sp = self._sp
         with self._lock:
             # The D-Buffer cannot change while another buffer is compiled, so decompile our buffers first.
-            for buffer in (self._config.scan_buffer, self._config.home_buffer):
+            for buffer in (self._config.scan_buffer, self._config.home_buffer, self._config.lci_off_buffer):
                 sp.StopBuffer(self._hc, buffer, sp.SYNCHRONOUS, True)
                 sp.ClearBuffer(self._hc, buffer, 1, CLEAR_ALL_LINES, sp.SYNCHRONOUS, True)
             d_buffer = self._config.d_buffer
@@ -188,6 +211,20 @@ class AcsController(ScanController):
                 home_axis_y=axis_y,
             )
         )
+
+    def _load_lci_off(self) -> None:
+        """Load and compile the LCI-off program; abort() and close() run it after they stop the scan buffer."""
+        sp = self._sp
+        with self._lock:
+            sp.LoadBuffer(
+                self._hc,
+                self._config.lci_off_buffer,
+                LCI_OFF_FILE.read_text(encoding="utf-8"),
+                None,
+                sp.SYNCHRONOUS,
+                True,
+            )
+            self._compile(self._config.lci_off_buffer)
 
     def _write_parameters(self, parameters: BaseModel) -> None:
         """Write each field as the global variable of the same name; the model's types are the declared ones."""
@@ -271,17 +308,6 @@ class AcsController(ScanController):
     def go_home(self) -> None:
         with self._lock:
             self._sp.RunBuffer(self._hc, self._config.home_buffer, None, self._sp.SYNCHRONOUS, True)
-
-    @describe(label="Abort", desc="Stop the pass and close every gate; safe when idle")
-    def abort(self) -> None:
-        sp = self._sp
-        with self._lock:
-            sp.StopBuffer(self._hc, self._config.scan_buffer, sp.SYNCHRONOUS, True)
-            sp.StopBuffer(self._hc, self._config.home_buffer, sp.SYNCHRONOUS, True)
-            for axis in self._axes:
-                sp.Halt(self._hc, axis, sp.SYNCHRONOUS, True)
-                # An aborted pass leaves the scan axis at the scan speed; later moves use the current velocity
-                sp.SetVelocity(self._hc, axis, self._move_velocity_mm_s, sp.SYNCHRONOUS, True)
 
     def _check_in_limits(self, axis: Literal["x", "y"], position_mm: float) -> None:
         low, high = self._config.limits_mm[axis]

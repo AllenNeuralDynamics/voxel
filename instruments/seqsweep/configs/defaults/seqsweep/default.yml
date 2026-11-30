@@ -54,6 +54,7 @@ hal:
         axis_y: 1
         scan_buffer: 3
         home_buffer: 4
+        lci_off_buffer: 5
         d_buffer: 10  # buffers 0-9 are program buffers, the D-Buffer follows
         line_pulse_width_ms: 0.001
         scan_accel: 6000
