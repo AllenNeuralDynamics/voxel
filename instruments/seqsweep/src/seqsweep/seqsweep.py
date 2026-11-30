@@ -216,6 +216,10 @@ class SeqSweep:
         except Exception as e:
             self.log.exception("Scan failed")
             self._status, self._error = "failed", str(e)
+            try:
+                await scan_controller.abort()  # the stage and the laser must not stay active after a failed job
+            except Exception:
+                self.log.exception("Abort after the failed scan also failed")
 
     async def resume_run(self) -> None:
         """Continue a paused or failed job from its next pass."""
