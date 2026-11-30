@@ -56,9 +56,9 @@ hal:
         home_buffer: 4
         lci_off_buffer: 5
         d_buffer: 10  # buffers 0-9 are program buffers, the D-Buffer follows
-        line_pulse_width_ms: 0.001
-        scan_accel: 6000
-        scan_decel: 6000
+        line_pulse_width_ms: 0.001  # ms
+        scan_accel: 6000  # mm/s²
+        scan_decel: 6000  # mm/s²
         move_velocity_mm_s: 50  # positioning moves, not scans
         motion_timeout_s: 60  # give up waiting for a motor to enable or a move to end; the longest move is ~270 mm, about 5 s
         home_mm: [0.0, 0.0]  # reached by the home buffer, so it may lie outside limits_mm

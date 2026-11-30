@@ -44,9 +44,9 @@ class AcsControllerConfig(FrozenModel):
         ge=0,
         description="Index of the controller's D-Buffer, where the global LCI struct is declared; firmware-dependent",
     )
-    line_pulse_width_ms: float = Field(gt=0, description="Width of each line trigger pulse")
-    scan_accel: float = Field(gt=0, description="Acceleration of the scan axis")
-    scan_decel: float = Field(gt=0, description="Deceleration of the scan axis")
+    line_pulse_width_ms: float = Field(gt=0, description="Width of each line trigger pulse, in ms")
+    scan_accel: float = Field(gt=0, description="Acceleration of the scan axis, in mm/s²")
+    scan_decel: float = Field(gt=0, description="Deceleration of the scan axis, in mm/s²")
     home_mm: tuple[float, float] = Field(
         description="Home position (X, Y); reached by the home buffer, so it may lie outside limits_mm"
     )
