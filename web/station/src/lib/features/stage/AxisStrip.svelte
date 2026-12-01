@@ -15,13 +15,24 @@
     target?: number | null;
     unit: UnitSteps;
     disabled?: boolean;
+    /** The window it shows once zoomed or panned, inside the travel; the specimen range while null. */
+    zoomed?: [number, number] | null;
     onmove?: (value: number) => void;
   }
 
-  let { axis, travel, specimen, spans = [], stage, target = null, unit, disabled = false, onmove }: Props = $props();
+  let {
+    axis,
+    travel,
+    specimen,
+    spans = [],
+    stage,
+    target = null,
+    unit,
+    disabled = false,
+    zoomed = $bindable(null),
+    onmove
+  }: Props = $props();
 
-  // Its own window: the specimen range until it is zoomed or panned, then a window inside the travel.
-  let zoomed = $state<[number, number] | null>(null);
   const shown = $derived(zoomed ?? specimen);
   const [lo, hi] = $derived(shown);
   let track = $state<HTMLDivElement>();
