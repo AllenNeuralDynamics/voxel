@@ -326,9 +326,7 @@ async def test_a_run_past_the_stage_limits_refuses_the_start(config_data: dict[s
 
     (problem,) = caught.value.problems
     assert (problem.code, problem.loc) == ("task.plan.outside_limits", ("plan", 0, "region"))
-    assert problem.msg == (
-        "brain: the run goes to y 60000 to 60000 µm, past the stage limits -50000 to 50000 µm."
-    )
+    assert problem.msg == ("brain: the run goes to y 60000 to 60000 µm, past the stage limits -50000 to 50000 µm.")
 
 
 @pytest.mark.slow
@@ -476,7 +474,5 @@ async def test_the_folder_preview_names_the_run_and_each_task_with_a_placeholder
 ) -> None:
     folders = await stepping.acquisition_folders("beads")
 
-    run, task = folders["brain"].split("/")
-    assert run == f"{stepping.view.value.config.name}_{{start time}}_beads"
-    assert task == "brain"
-    assert json.loads(json.dumps(folders)) == folders
+    assert folders.run == f"{stepping.view.value.config.name}_{{start time}}_beads"
+    assert folders.tasks == {"brain": f"{folders.run}/brain"}

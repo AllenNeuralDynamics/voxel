@@ -389,7 +389,9 @@ class Planner:
             raise NotImplementedError(f"tile order '{task.path.tiles.kind}' is not planned yet")
         positions: list[dict[SpecimenAxis, float]] = []
         for center in centers:
-            stage = {axis: self._resolutions[axis].position(center[axis] - tile[axis].middle) for axis in tiled}
+            stage: dict[SpecimenAxis, float] = {
+                axis: self._resolutions[axis].position(center[axis] - tile[axis].middle) for axis in tiled
+            }
             box: dict[SpecimenAxis, Span] = {
                 axis: Span(stage[axis] + tile[axis].low, stage[axis] + tile[axis].high) for axis in tiled
             }

@@ -2,6 +2,7 @@
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { getInstrumentSelection, useAppBar } from '$lib/context.svelte';
+  import type { CycleView } from '$lib/core/signals';
   import type { Wire } from '$lib/core/wires';
   import { type FlowEdge, type FlowLook, FlowMap } from '$lib/features/devices/flow-map';
   import { Prefs } from '$lib/ui/prefs';
@@ -75,24 +76,23 @@
       : 0
   );
 
-  // The volts the picked wire's generator has loaded on its pin, as a line in a 1000 × 100 box.
+  // The volts the picked wire's generator has loaded on its pin, as a band from each group's lowest to its highest
+  // value in a 1000 × 100 box.
   const trace = $derived.by(() => {
     const wire = picked;
-    const cycle = wire
-      ? selection.session
-          ?.device(wire.from.device)
-          ?.value<{ sample_rate: string; volts: Record<string, number[]> }>('loaded')
-      : undefined;
-    const volts = wire && cycle?.volts[wire.from.pin];
-    if (!volts || volts.length === 0) return null;
-    const [low, high] = [Math.min(...volts), Math.max(...volts)];
+    const cycle = wire ? selection.session?.device(wire.from.device)?.value<CycleView>('loaded') : undefined;
+    const envelope = wire && cycle?.volts[wire.from.pin];
+    if (!cycle || !envelope || envelope.low.length === 0) return null;
+    let [low, high] = [Infinity, -Infinity];
+    for (const value of envelope.low) low = Math.min(low, value);
+    for (const value of envelope.high) high = Math.max(high, value);
     const span = high - low || 1;
-    const every = Math.max(1, Math.floor(volts.length / 1000));
-    const points: string[] = [];
-    for (let at = 0; at < volts.length; at += every) {
-      points.push(`${(at / Math.max(1, volts.length - 1)) * 1000},${95 - ((volts[at] - low) / span) * 90}`);
-    }
-    return { points: points.join(' '), low, high, samples: volts.length, rate: cycle.sample_rate };
+    const groups = envelope.low.length;
+    const x = (group: number): string => ((group / Math.max(1, groups - 1)) * 1000).toFixed(1);
+    const y = (value: number): string => (95 - ((value - low) / span) * 90).toFixed(1);
+    const top = envelope.high.map((value, group) => `${x(group)},${y(value)}`);
+    const bottom = envelope.low.map((value, group) => `${x(group)},${y(value)}`).toReversed();
+    return { points: [...top, ...bottom].join(' '), low, high, samples: cycle.samples, rate: cycle.sample_rate };
   });
 
   const picked = $derived(
@@ -294,11 +294,12 @@
                   <span>{trace.high.toFixed(2)} V</span><span>{trace.rate}</span>
                 </div>
                 <svg class="min-h-20 w-full flex-1" viewBox="0 0 1000 100" preserveAspectRatio="none">
-                  <polyline
+                  <polygon
                     points={trace.points}
-                    fill="none"
-                    class="stroke-fg"
+                    class="fill-fg stroke-fg"
+                    fill-opacity="0.15"
                     stroke-width="1.5"
+                    stroke-linejoin="round"
                     vector-effect="non-scaling-stroke"
                   />
                 </svg>

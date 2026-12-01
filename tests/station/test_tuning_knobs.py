@@ -170,7 +170,7 @@ async def test_a_turn_is_loaded_and_saved_and_cannot_be_undone(opened: BasicInst
     galvo = opened.view.value.state.profiles["gfp"].timelines["ao_main"].signals["galvo"]
     assert isinstance(galvo, AnalogWave)
     assert str(galvo.amplitude) == "0.432 V"
-    loaded = await opened._hal.signal_generator("ao_main").get_loaded()
+    loaded = await opened._hal.signal_generator("ao_main").get_cycle()
     assert loaded is not None
     assert max(loaded.volts["ao2"]) == pytest.approx(0.432)
     assert opened.view.value.history.undo_label is None
@@ -223,8 +223,19 @@ async def test_a_profile_timeline_renders_each_wire_and_an_unknown_one_is_not_fo
     rendered = await opened.render_timeline("ao_main", "gfp")
     timeline = opened.view.value.state.profiles["gfp"].timelines["ao_main"]
     assert set(rendered.wires) == set(timeline.signals)
-    assert all(len(wire.volts) == timeline.samples for wire in rendered.wires.values())
+    assert all((wire.volts.step, len(wire.volts.low)) == (1, timeline.samples) for wire in rendered.wires.values())
     assert set(rendered.windows) <= set(timeline.signals)
     assert not rendered.problems
     with pytest.raises(NotFoundError):
         await opened.render_timeline("ao_other", "gfp")
+
+
+async def test_a_rendered_part_of_a_cycle_comes_in_at_most_the_asked_number_of_groups(opened: BasicInstrument) -> None:
+    timeline = opened.view.value.state.profiles["gfp"].timelines["ao_main"]
+    half = float(timeline.duration) / 2
+
+    rendered = await opened.render_timeline("ao_main", "gfp", Span(half, 2 * half), points=10)
+
+    volts = next(iter(rendered.wires.values())).volts
+    assert volts.start == int(half * float(timeline.sample_rate))
+    assert len(volts.low) <= 10 < volts.step * len(volts.low) + 1

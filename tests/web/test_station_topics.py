@@ -15,7 +15,7 @@ from vxl import system as system_module
 from vxl.live import LiveLayer, LiveSourceEmission, LiveStreamEnded
 from vxl.records import Acquisition, Image, Visit
 from vxl.station.config import StationConfig
-from vxl.station.station import Station
+from vxl.station.station import Station, StationView
 from vxl.storage import StorageSpec
 from vxl.web.feed import FeedPublisher
 from vxl.web.station.topics import StationTopics
@@ -94,7 +94,7 @@ async def test_frames_go_out_under_their_camera_and_layer_while_a_session_is_act
     assert removed.topics == {"stations.s.instrument.frames.camera.overview": None}
     assert [(frame.full, frame.topics) for frame in left] == [(True, {})]
     assert last.full
-    assert last.topics.keys() == {"stations.s.station", "stations.s.status"}
+    assert last.topics.keys() == {"stations.s.station", "stations.s.status", "stations.s.problems"}
     topics.close()
 
 
@@ -181,3 +181,14 @@ async def test_a_reader_sees_the_station_close_before_the_feed_ends(station: Sta
 
     assert seen[-1].topics["stations.s.status"] == "closed"
     topics.close()
+
+
+def test_a_metadata_form_the_station_leaves_out_is_a_problem_topic(station: Station) -> None:
+    config = station.config.model_copy(update={"metadata_schemas": {"lab": "no_such_module.Form"}})
+
+    problems = list(config.problems())
+
+    topics = StationTopics.view_topics(config.info, StationView(problems=problems))
+
+    assert [problem.code for problem in problems] == ["station.metadata_schema"]
+    assert topics["problems"] == [problem.model_dump(mode="json") for problem in problems]

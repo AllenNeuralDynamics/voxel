@@ -7,6 +7,7 @@ import type { Instrument } from './instrument.svelte';
 import type { RenderedTimeline, Timeline, TuningField } from './signals';
 import type { Topics } from './topics.svelte';
 import type {
+  AcquisitionFolders,
   ActivityInfo,
   Alert,
   HistoryState,
@@ -234,8 +235,13 @@ export class InstrumentSession<I extends Instrument = Instrument> {
   }
 
   /** The samples of each wire in the timeline that a profile gives a signal generator, and its problems. */
-  renderTimeline(generator: string, profileId: string): Promise<RenderedTimeline> {
-    return this.call<RenderedTimeline>('render_timeline', { generator, profile_id: profileId });
+  /** `span` is the part of 1 cycle to send, in s; without it, the whole cycle. In at most `points` groups. */
+  renderTimeline(
+    generator: string,
+    profileId: string,
+    part: { span?: [number, number]; points: number }
+  ): Promise<RenderedTimeline> {
+    return this.call<RenderedTimeline>('render_timeline', { generator, profile_id: profileId, ...part });
   }
 
   /** `value` is in the fixed unit of `field`. Returns the value the instrument took. Not undoable. */
@@ -341,8 +347,8 @@ export class InstrumentSession<I extends Instrument = Instrument> {
   }
 
   /** The folder of each task, by task id, under the storage root, if a run named `name` started now. */
-  acquisitionFolders(name: string | null): Promise<Record<string, string>> {
-    return this.call<Record<string, string>>('acquisition_folders', name ? { name } : {});
+  acquisitionFolders(name: string | null): Promise<AcquisitionFolders> {
+    return this.call<AcquisitionFolders>('acquisition_folders', name ? { name } : {});
   }
 
   undo(): Promise<void> {

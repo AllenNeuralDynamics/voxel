@@ -551,7 +551,7 @@ async def test_a_query_or_failsafe_runs_while_another_command_holds_the_instrume
 
 async def _loaded(instrument: BasicInstrument) -> dict[str, list[float]]:
     """The volts on each pin that ``ao_main`` has loaded."""
-    cycle = await instrument._hal.signal_generators["ao_main"].get_loaded()
+    cycle = await instrument._hal.signal_generators["ao_main"].get_cycle()
     assert cycle is not None
     return cycle.volts
 
@@ -569,7 +569,7 @@ def _with_laser_offset(timeline: Timeline, offset: str) -> Timeline:
 
 async def test_opening_loads_the_active_profiles_timelines_on_the_generators_own_clock(opened: BasicInstrument) -> None:
     timeline = opened.view.value.state.profiles["gfp"].timelines["ao_main"]
-    cycle = await opened._hal.signal_generators["ao_main"].get_loaded()
+    cycle = await opened._hal.signal_generators["ao_main"].get_cycle()
     assert cycle is not None
     assert (cycle.volts, cycle.start) == (_rendered(opened, timeline), OwnClock())
 

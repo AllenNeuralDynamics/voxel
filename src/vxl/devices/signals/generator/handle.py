@@ -36,8 +36,9 @@ class GeneratorHandle(DeviceHandle[Generator]):
         """Wait until a counted run ends."""
         await self.call("wait_until_done", timeout_s)
 
-    async def get_loaded(self) -> Cycle | None:
-        value = await self.props.get_value("loaded")
+    async def get_cycle(self) -> Cycle | None:
+        """The whole cycle that the generator plays, every sample."""
+        value = await self.call("cycle")
         return None if value is None else Cycle.model_validate(value)
 
     async def get_voltage_range(self) -> Span:

@@ -1,12 +1,11 @@
 <script lang="ts">
   import { page } from '$app/state';
-  import { getInstrumentSelection, getRunFolders, getVoxelStation } from '$lib/context.svelte';
+  import { getInstrumentSelection, getNextRun, getVoxelStation } from '$lib/context.svelte';
   import {
     type Compression,
     type DownscaleType,
     SpimInstrument,
     SpimSession,
-    type StorageSpace,
     type StorageSpec,
     type WriterSettings
   } from '$lib/core/spim.svelte';
@@ -40,7 +39,7 @@
   const unit = $derived(SPATIAL_UNITS[Prefs.spatialUnit.get()]);
   const stores = $derived(session?.remoteStores ?? {});
 
-  const folders = getRunFolders();
+  const next = getNextRun();
   let open = $state<'destination' | 'format' | 'metadata' | null>(null);
   let starting = $state(false);
   // The station's metadata forms by name, and the operator and form as the Metadata dialog holds them until Save.
@@ -108,40 +107,18 @@
     if (formPick && formPick !== formPath) await reportFailure(session?.setMetadataForm(formPick));
   }
 
-  // The destination of the next run: this browser's unstarted pick, else where the last run wrote, else Local. A pick
-  // that names a store or root the station no longer has is passed over.
-  const usable = (spec: StorageSpec | undefined): StorageSpec | undefined =>
-    spec && (!spec.remote || Object.values(stores[spec.remote.store]?.roots ?? {}).includes(spec.remote.root))
-      ? spec
-      : undefined;
-  const storage = $derived<StorageSpec>(
-    usable(Prefs.destinationDrafts.get()[name]) ?? usable(station.lastRun?.storage) ?? { remote: null }
-  );
+  const storage = $derived(next.storage);
   const store = $derived(storage.remote?.store ?? LOCAL);
   const roots = $derived(stores[store]?.roots ?? {});
-  const pick = (spec: StorageSpec): void =>
-    Prefs.destinationDrafts.set({ ...Prefs.destinationDrafts.get(), [name]: spec });
-
-  // Asked again a moment after the plan or the destination changes, as the run's folders are.
-  let spaces = $state.raw<StorageSpace[]>([]);
-  $effect(() => {
-    const current = session;
-    void current?.instrument.state.get('plan');
-    const spec = storage;
-    if (!current) return;
-    const timer = setTimeout(() => {
-      current.acquisitionSpace(spec).then(
-        (found) => (spaces = found),
-        () => (spaces = [])
-      );
-    }, 250);
-    return () => clearTimeout(timer);
-  });
+  const pick = (spec: StorageSpec): void => {
+    next.storage = spec;
+  };
+  const spaces = $derived(next.spaces);
   const sizeText = (bytes: number): string =>
     bytes >= 1e12 ? `${(bytes / 1e12).toFixed(2)} TB` : `${(bytes / 1e9).toFixed(1)} GB`;
-  const dataBytes = $derived(spaces.reduce((total, space) => total + space.raw_bytes, 0));
+  const dataBytes = $derived((spaces ?? []).reduce((total, space) => total + space.raw_bytes, 0));
   const shortSpaces = $derived(
-    spaces.filter((space) => space.free_bytes >= 0 && space.needed_bytes > space.free_bytes)
+    (spaces ?? []).filter((space) => space.free_bytes >= 0 && space.needed_bytes > space.free_bytes)
   );
 
   const run = $derived(station.lastRun);
@@ -211,13 +188,13 @@
       await session.startAcquisition(
         storage,
         Prefs.operator.get().trim(),
-        folders.name.trim() || null,
+        next.name.trim() || null,
         session.planFingerprint
       );
       Prefs.destinationDrafts.set(
         Object.fromEntries(Object.entries(Prefs.destinationDrafts.get()).filter(([instrument]) => instrument !== name))
       );
-      folders.name = '';
+      next.name = '';
     } catch (error) {
       reportFailure(error);
     } finally {
@@ -300,15 +277,15 @@
       <TextBox
         live
         aria-label="Run name"
-        value={folders.name}
+        value={next.name}
         placeholder="None"
-        onChange={(value) => (folders.name = value)}
+        onChange={(value) => (next.name = value)}
       />
     </Field.Row>
     <Field.Row label="Folder">
       <!-- A break may come after each _, and anywhere in a part that is still too long. -->
       <span class="min-w-0 py-0.5 font-mono wrap-anywhere text-fg-muted">
-        {#each (folders.run ?? '-').split(/(?<=_)/) as part, i (i)}{part}<wbr />{/each}
+        {#each (next.folders?.run ?? '').split(/(?<=_)/) as part, i (i)}{part}<wbr />{/each}
       </span>
     </Field.Row>
   </Field.Rows>
@@ -470,10 +447,14 @@
               <div class={FACTS}>
                 <span class="text-fg-muted">Data</span>
                 <span class={['tabular-nums', shortSpaces.length > 0 && 'text-danger-fg']}
-                  >{spaces.length > 0 ? `≤ ${sizeText(dataBytes)}` : '-'}</span
+                  >{spaces === undefined ? '' : spaces.length > 0 ? `≤ ${sizeText(dataBytes)}` : '-'}</span
                 >
               </div>
-              {@render row('Writes to', storageLabel(storage, folders.run), () => (open = 'destination'))}
+              {@render row(
+                'Writes to',
+                next.folders === undefined ? '' : storageLabel(storage, next.folders.run),
+                () => (open = 'destination')
+              )}
               {@render row('Format', writer?.compression ?? '-', () => (open = 'format'), !session || !writer)}
               {@render row('Metadata', formName, openMetadata, !session, noOperator ? 'Enter an operator' : '')}
             </div>

@@ -1,8 +1,8 @@
-"""What outlives a hard kill of the station today. A stand-in station starts the 3 kinds of child that ``vxl station
+"""What a hard stop of the station leaves running. A stand-in station starts the 3 kinds of child that ``vxl station
 start`` can have (the server, a rigup device node, a writer worker with its shared memory). Then it is killed with
 SIGKILL, and this script lists what is left, and removes it.
 
-Run: ``uv run python -m prototypes.orphans.today``
+Run from the repo root: ``uv run python scripts/check_hard_stop.py``
 """
 
 import asyncio
@@ -43,9 +43,9 @@ class Station:
             "127.0.0.1",
         )
         laser = DeviceConfig(target="vxl.devices.light.simulated.SimulatedLaser", init={"wavelength": 488})
-        rig = Rig(RigConfig(nodes={"lasers": NodeConfig(devices={"laser": laser})}), "orphans")
+        rig = Rig(RigConfig(nodes={"lasers": NodeConfig(kind="subprocess", devices={"laser": laser})}), "hard-stop")
         await rig.open()
-        name = f"orphans{os.getpid()}"
+        name = f"hard_stop{os.getpid()}"
         slot = BatchSlot(name, UIVec3D(z=4, y=64, x=64), ScaleLevel.L1, Dtype.UINT16)
         slot._executor.submit(os.getpid).result()  # the pool starts its worker at the first task
         shms = [shm.name for shm in slot._shms.values()]
@@ -66,9 +66,8 @@ class HardKill:
         self._settle_s = settle_s
 
     def run(self) -> None:
-        station = subprocess.Popen(
-            [sys.executable, "-m", "prototypes.orphans.today", "station"], stdout=subprocess.PIPE, text=True
-        )
+        station = subprocess.Popen([sys.executable, __file__, "station"], stdout=subprocess.PIPE, text=True)
+        assert station.stdout is not None
         started = json.loads(station.stdout.readline())
         time.sleep(1.0)  # the server child takes its port
         children = psutil.Process(station.pid).children(recursive=True)

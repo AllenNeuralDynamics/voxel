@@ -270,6 +270,12 @@ export interface TuningKnob {
   field: TuningField;
 }
 
+/** Where a run writes under the storage root: its own folder, and each task's folder, which starts with it. */
+export interface AcquisitionFolders {
+  run: string;
+  tasks: Record<string, string>;
+}
+
 /** A tuning knob of the active profile, with its number now; or `problem`, why it turns none. */
 export interface TuningKnobView extends TuningKnob {
   value: number | null;

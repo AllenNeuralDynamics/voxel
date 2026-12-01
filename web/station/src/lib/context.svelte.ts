@@ -7,7 +7,7 @@ import { ChannelPrefs } from '$lib/features/live-view/channel-prefs.svelte';
 import { Colormaps } from '$lib/features/live-view/colormaps.svelte';
 import { LiveView } from '$lib/features/live-view/live-view.svelte';
 import { ShownProfile } from '$lib/features/profiles/shown-profile.svelte';
-import { RunFolders } from '$lib/features/run/run-folders.svelte';
+import { NextRun } from '$lib/features/run/next-run.svelte';
 import { Marks } from '$lib/features/stage/marks.svelte';
 import { OutlineFocus } from '$lib/features/stage/outline-focus.svelte';
 import { AppBar, type AppBarContent } from '$lib/shell/app-bar.svelte';
@@ -24,7 +24,7 @@ const [getShownProfile, setShownProfile] = createContext<ShownProfile>();
 const [getLiveView, setLiveView] = createContext<LiveView>();
 const [getFailures, setFailures] = createContext<FailureList>();
 const [getOutlineFocus, setOutlineFocus] = createContext<OutlineFocus>();
-const [getRunFolders, setRunFolders] = createContext<RunFolders>();
+const [getNextRun, setNextRun] = createContext<NextRun>();
 
 export {
   getChannelPrefs,
@@ -33,8 +33,8 @@ export {
   getInstrumentSelection,
   getLiveView,
   getMarks,
+  getNextRun,
   getOutlineFocus,
-  getRunFolders,
   getShownProfile,
   getVoxelStation
 };
@@ -60,8 +60,8 @@ export function provideMarks(): Marks {
 }
 
 /** The caller disposes it when its page goes. */
-export function provideRunFolders(session: () => SpimSession | undefined): RunFolders {
-  return setRunFolders(new RunFolders(session));
+export function provideNextRun(station: Station, session: () => SpimSession | undefined): NextRun {
+  return setNextRun(new NextRun(station, session));
 }
 
 export function provideOutlineFocus(): OutlineFocus {

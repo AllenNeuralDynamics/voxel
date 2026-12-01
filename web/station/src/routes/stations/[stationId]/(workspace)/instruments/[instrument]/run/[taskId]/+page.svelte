@@ -1,7 +1,7 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
-  import { getInstrumentSelection, getOutlineFocus, getRunFolders } from '$lib/context.svelte';
+  import { getInstrumentSelection, getNextRun, getOutlineFocus } from '$lib/context.svelte';
   import { LinearAxis } from '$lib/core/device.svelte';
   import {
     type AxisEnd,
@@ -51,7 +51,7 @@
 
   const selection = getInstrumentSelection();
   const focus = getOutlineFocus();
-  const folders = getRunFolders();
+  const next = getNextRun();
   let taskOpen = $state(true);
   const pointRows: HTMLElement[] = [];
   // A point picked on the map shows its row.
@@ -358,7 +358,7 @@
       <div class="mt-3 flex items-start gap-1.5 border-t border-line-faint pt-2.5 text-sm text-fg-muted">
         <Folder class="mt-0.5 size-3.5 shrink-0" aria-label="Folder" />
         <span class="min-w-0 font-mono wrap-anywhere">
-          {#each (folders.task(task.id) ?? '-').split(/(?<=[/_])/) as part, i (i)}{part}<wbr />{/each}
+          {#each (next.folders?.tasks[task.id] ?? '').split(/(?<=[/_])/) as part, i (i)}{part}<wbr />{/each}
         </span>
       </div>
     </CollapsibleSection>

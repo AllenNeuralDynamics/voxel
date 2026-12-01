@@ -11,6 +11,7 @@ from pathlib import PurePosixPath
 from types import get_original_bases
 from typing import TYPE_CHECKING, Any, ClassVar, TypeVar, Unpack, cast, get_args, get_origin
 
+import numpy as np
 from pydantic import GetCoreSchemaHandler, SerializeAsAny, ValidationError
 from pydantic_core import CoreSchema, core_schema, to_jsonable_python
 from rigup.activity import ActivityInfo, ActivityScheduler, Resource
@@ -30,7 +31,7 @@ from vxl.devices.axes.continuous.base import ContinuousAxisHandle
 from vxl.devices.axes.discrete.base import DiscreteAxisState
 from vxl.devices.axes.discrete.handle import DiscreteAxisHandle
 from vxl.devices.base import DeviceId, DeviceType
-from vxl.devices.signals.generator.base import Cycle, InputEdges, OwnClock
+from vxl.devices.signals.generator.base import Cycle, InputEdges, OwnClock, SampleEnvelope
 from vxl.instrument.config import InstrumentConfig
 from vxl.instrument.geometry import camera_frame
 from vxl.instrument.hal import HAL, DeviceView
@@ -72,6 +73,14 @@ _OPEN_EDIT: ContextVar["Instrument.StateEdit | None"] = ContextVar("open_edit", 
 """The state edit that the current command is inside, which an edit opened in it joins."""
 
 
+class AcquisitionFolders(FrozenModel):
+    """Where a run writes under the storage root, with ``/`` between levels: its own folder, and the folder of each
+    task of the plan, which starts with it."""
+
+    run: str
+    tasks: dict[TaskId, str]
+
+
 class TuningKnobView(FrozenModel):
     """1 tuning knob of the active profile as a screen sees it: the knob, then its value, unit, bounds and step, or
     ``problem``, why it turns no number now."""
@@ -88,12 +97,12 @@ class TuningKnobView(FrozenModel):
 
 
 class RenderedWire(FrozenModel):
-    """1 wire's value at each sample: the sharp shape its signal asks for, the smooth shape the device can follow, both
-    in the wire's unit (in V for a follow), and the volts on its pin."""
+    """1 wire's samples in the asked part of a cycle: the sharp shape its signal asks for, the smooth shape the device
+    can follow, both in the wire's unit (in V for a follow), and the volts on its pin."""
 
-    ideal: list[float]
-    smooth: list[float]
-    volts: list[float]
+    ideal: SampleEnvelope
+    smooth: SampleEnvelope
+    volts: SampleEnvelope
 
 
 class RenderedTimeline(FrozenModel):
@@ -376,11 +385,13 @@ class Instrument[C: InstrumentConfig, S: InstrumentState, V: InstrumentView = In
     # === Folders ===
 
     @query(on="acquisition", verb="folders")
-    async def acquisition_folders(self, name: str | None = None) -> dict[TaskId, str]:
-        """Where each task of the plan writes when a run named ``name`` starts now: its folder under the storage
-        root, with ``/`` between levels. The start time is not known yet, so it shows as ``{start time}``."""
+    async def acquisition_folders(self, name: str | None = None) -> AcquisitionFolders:
+        """Where a run named ``name`` writes when it starts now. The start time is not known yet, so it shows as
+        ``{start time}``."""
         run, inside, _ = self._folders(name, None)
-        return {task: (run / folder).as_posix() for task, folder in inside.items()}
+        return AcquisitionFolders(
+            run=run.as_posix(), tasks={task: (run / folder).as_posix() for task, folder in inside.items()}
+        )
 
     def _folders(
         self, name: str | None, started: datetime | None
@@ -509,9 +520,12 @@ class Instrument[C: InstrumentConfig, S: InstrumentState, V: InstrumentView = In
             await self._load_timeline(generator, timeline)
 
     @query(on="generators", key="generator", verb="render")
-    async def render_timeline(self, generator: DeviceId, profile_id: ProfileId) -> RenderedTimeline:
+    async def render_timeline(
+        self, generator: DeviceId, profile_id: ProfileId, span: Span | None = None, points: int = 4096
+    ) -> RenderedTimeline:
         """The samples of each wire in the timeline that a profile gives a signal generator, and the problems of that
-        timeline. Raise :class:`NotFoundError` when there is no such profile or it has no timeline for the
+        timeline. ``span`` is the part of 1 cycle to send, in s (the whole cycle by default), in at most ``points``
+        groups. Raise :class:`NotFoundError` when there is no such profile or it has no timeline for the
         generator."""
         profile = self._store.value.profiles.get(profile_id)
         if profile is None:
@@ -523,10 +537,17 @@ class Instrument[C: InstrumentConfig, S: InstrumentState, V: InstrumentView = In
         rendered = await asyncio.to_thread(render, timeline, wires)
         if not problems.errors():
             problems = rendered.problems
+        rate, first, stop = float(timeline.sample_rate), 0, timeline.samples
+        if span is not None:
+            first, stop = max(0, int(span.low * rate)), min(stop, math.ceil(span.high * rate))
+
+        def envelope(values: np.ndarray) -> SampleEnvelope:
+            return SampleEnvelope.of(values, first, stop, points)
+
         return RenderedTimeline(
             wires={
                 name: RenderedWire(
-                    ideal=samples.ideal.tolist(), smooth=samples.smooth.tolist(), volts=samples.volts.tolist()
+                    ideal=envelope(samples.ideal), smooth=envelope(samples.smooth), volts=envelope(samples.volts)
                 )
                 for name, samples in rendered.wires.items()
             },

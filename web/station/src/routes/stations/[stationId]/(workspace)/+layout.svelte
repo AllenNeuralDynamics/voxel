@@ -3,7 +3,13 @@
 
   import { afterNavigate, goto } from '$app/navigation';
   import { page } from '$app/state';
-  import { getFailures, getInstrumentSelection, getVoxelStation, provideAppBar } from '$lib/context.svelte';
+  import {
+    getFailures,
+    getInstrumentSelection,
+    getVoxelStation,
+    provideAppBar,
+    provideNextRun
+  } from '$lib/context.svelte';
   import type { ConnectionState } from '$lib/core/client.svelte';
   import { SpimSession } from '$lib/core/spim.svelte';
   import ActivityButton from '$lib/features/live/ActivityButton.svelte';
@@ -54,6 +60,9 @@
   const appBar = provideAppBar();
   const live = new LiveDock(() => params.stationId);
   onDestroy(() => live.dispose());
+  // Kept here, so a return to the Run pages shows the last answers at once.
+  const nextRun = provideNextRun(station, () => station.sessionOf(SpimSession) ?? undefined);
+  onDestroy(() => nextRun.dispose());
 
   const home = $derived(`/stations/${params.stationId}`);
   // Without a selected instrument these pages have no address.
@@ -172,15 +181,22 @@
   }
 
   const alerts = $derived(station.session?.alerts ?? []);
+  // A station problem's loc is in station.yaml, not in the instrument, so it has no place to link to.
+  const alertRows = $derived([
+    ...station.problems.map((problem) => ({ problem, place: null })),
+    ...alerts.map((alert) => ({ problem: alert, place: selection.placeOf(alert.loc) }))
+  ]);
   const failureList = getFailures();
   const failures = $derived(failureList.entries);
   // A faulted station cannot recover without a restart.
   const stationFault = $derived(
     station.status === 'faulted' ? `Station faulted: ${station.error ?? 'unknown error'}. Restart the station.` : null
   );
-  const issueCount = $derived(alerts.length + failures.length + (stationFault ? 1 : 0));
+  const issueCount = $derived(alertRows.length + failures.length + (stationFault ? 1 : 0));
   const worstIssueLevel = $derived(
-    stationFault || failures.length > 0 || alerts.some((alert) => alert.level !== 'warning') ? 'error' : 'warning'
+    stationFault || failures.length > 0 || alertRows.some(({ problem }) => problem.level !== 'warning')
+      ? 'error'
+      : 'warning'
   );
   // Stacked, the list is on top, so a new failure is not below the log.
   let split = $state<{ layout(): 'horizontal' | 'vertical' }>();
@@ -366,7 +382,7 @@
                 >
                   {#snippet issues()}
                     <div class="h-full min-h-0 overflow-y-auto px-2 pb-2 text-sm">
-                      {#if stationFault || alerts.length > 0}
+                      {#if stationFault || alertRows.length > 0}
                         <section aria-labelledby="alerts-heading">
                           <h3 id="alerts-heading" class={issueHeading}>Alerts</h3>
                           <ul>
@@ -382,8 +398,7 @@
                                 <span class="min-w-0 wrap-break-word">{stationFault}</span>
                               </li>
                             {/if}
-                            {#each alerts as alert (`${alert.code}:${alert.loc.join('.')}`)}
-                              {@const place = selection.placeOf(alert.loc)}
+                            {#each alertRows as { problem: alert, place } (`${alert.code}:${alert.loc.join('.')}`)}
                               <li
                                 class="grid grid-cols-[0.5rem_minmax(0,1fr)] items-start gap-2 rounded-sm px-2 py-1 hover:bg-tint"
                               >

@@ -9,7 +9,9 @@ from vxlib.vector import IVec2D, Vec2D
 from vxl._utils.files import load_yaml
 from vxl.devices.axes.continuous.base import AxisResolution
 from vxl.devices.camera import CameraSensor
+from vxl.instrument.config import Stage
 from vxl.instrument.geometry import AxisRun
+from vxl.optics import SpecimenAxis
 
 from .support import TEMPLATES, Example, load, load_file
 
@@ -24,9 +26,9 @@ def _sensor(pixel: float, x: int, y: int) -> CameraSensor:
 _ANY_DISTANCE = AxisResolution()
 
 
-def _stage(resolution: AxisResolution) -> dict[str, AxisResolution]:
+def _stage(resolution: AxisResolution) -> dict[SpecimenAxis, AxisResolution]:
     """``resolution`` on every stage axis."""
-    return dict.fromkeys(("x", "y", "z"), resolution)
+    return dict.fromkeys(Stage.axes(), resolution)
 
 
 def _box(bounds: list[float], **axes: tuple[float, float]) -> dict[str, Any]:

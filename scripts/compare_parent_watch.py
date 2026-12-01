@@ -4,13 +4,12 @@ sentinel (``multiprocessing.parent_process().sentinel``). A parent starts 1 chil
 after them that holds nothing (to check that a sibling does not keep the pipe open). Then the parent is killed with
 SIGKILL, and each child writes when it noticed.
 
-Run: ``uv run python -m prototypes.orphans.ways``
+Run from the repo root: ``uv run python scripts/compare_parent_watch.py``
 """
 
 import contextlib
 import json
 import multiprocessing as mp
-import multiprocessing.connection
 import os
 import select
 import signal
@@ -18,6 +17,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from multiprocessing.connection import wait
 from pathlib import Path
 
 _POLL_S = 1.0
@@ -54,7 +54,7 @@ class Child:
         """A multiprocessing child (spawn): wait on the parent's sentinel, which is ready when the parent ends."""
         parent = mp.parent_process()
         assert parent is not None
-        mp.connection.wait([parent.sentinel])
+        wait([parent.sentinel])
         Path(out).write_text(json.dumps({"noticed": time.time()}))
 
 
@@ -67,7 +67,7 @@ class Parent:
     def run(self) -> None:
         children = [
             subprocess.Popen(
-                [sys.executable, "-m", "prototypes.orphans.ways", "child", way, str(self._folder / way)],
+                [sys.executable, __file__, "child", way, str(self._folder / way)],
                 stdin=subprocess.PIPE if way == "stdin" else subprocess.DEVNULL,
             )
             for way in _WAYS
@@ -85,9 +85,8 @@ class Compare:
 
     def run(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
-            parent = subprocess.Popen(
-                [sys.executable, "-m", "prototypes.orphans.ways", "parent", folder], stdout=subprocess.PIPE, text=True
-            )
+            parent = subprocess.Popen([sys.executable, __file__, "parent", folder], stdout=subprocess.PIPE, text=True)
+            assert parent.stdout is not None
             pids = json.loads(parent.stdout.readline())
             killed = time.time()
             os.kill(parent.pid, signal.SIGKILL)
@@ -110,7 +109,7 @@ class Compare:
         out = folder / "devnull"
         started = time.time()
         child = subprocess.run(
-            [sys.executable, "-m", "prototypes.orphans.ways", "child", "stdin", str(out)],
+            [sys.executable, __file__, "child", "stdin", str(out)],
             stdin=subprocess.DEVNULL,
             timeout=30,
             check=True,

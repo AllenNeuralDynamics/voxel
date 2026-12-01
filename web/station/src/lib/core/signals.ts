@@ -128,11 +128,88 @@ export interface Timeline {
   signals: Record<string, Signal>;
 }
 
-/** 1 wire's value at each sample: `ideal` and `smooth` in the wire's unit (in V for a follow), `volts` on its pin. */
+/**
+ * Samples `start` up to `start + step * low.length` of a longer run, in groups of `step`: the lowest and the highest
+ * value of each group. With `step` 1, `low` and `high` are the samples themselves.
+ */
+export interface SampleEnvelope {
+  start: number;
+  step: number;
+  low: number[];
+  high: number[];
+}
+
+/** What a generator plays, for reading: its sample rate, its length, and each pin's volts as an envelope. */
+export interface CycleView {
+  sample_rate: string;
+  samples: number;
+  volts: Record<string, SampleEnvelope>;
+}
+
+/** 1 wire in the asked part of a cycle: `ideal` and `smooth` in the wire's unit (in V for a follow), `volts` on its pin. */
 export interface RenderedWire {
-  ideal: number[];
-  smooth: number[];
-  volts: number[];
+  ideal: SampleEnvelope;
+  smooth: SampleEnvelope;
+  volts: SampleEnvelope;
+}
+
+/**
+ * 1 wire's samples over a cycle of `samples` that repeats, read from the envelopes that were sent: where several hold a
+ * sample, the finest one answers. Sample numbers may run past 1 cycle.
+ */
+export class Trace {
+  readonly samples: number;
+  readonly #parts: SampleEnvelope[];
+
+  constructor(parts: SampleEnvelope[], samples: number) {
+    this.samples = samples;
+    this.#parts = parts.filter((part) => part.low.length > 0).toSorted((a, b) => a.step - b.step);
+  }
+
+  /** The lowest and highest value that was sent, or null when nothing was. */
+  get range(): [number, number] | null {
+    let [low, high] = [Infinity, -Infinity];
+    for (const part of this.#parts) {
+      for (const value of part.low) low = Math.min(low, value);
+      for (const value of part.high) high = Math.max(high, value);
+    }
+    return low <= high ? [low, high] : null;
+  }
+
+  /** The lowest and highest value of samples `from` up to `to`, or null when none of them was sent. */
+  between(from: number, to: number): [number, number] | null {
+    let [low, high] = [Infinity, -Infinity];
+    for (let k = from; k < to;) {
+      const found = this.#group(k);
+      if (!found) {
+        k++;
+        continue;
+      }
+      low = Math.min(low, found.low);
+      high = Math.max(high, found.high);
+      k += found.left;
+    }
+    return low <= high ? [low, high] : null;
+  }
+
+  /** Sample `k` itself, when it was sent 1 by 1; else null. */
+  sample(k: number): number | null {
+    const found = this.#group(k);
+    return found && found.step === 1 ? found.low : null;
+  }
+
+  /** The finest group that holds sample `k`, and how many samples of it are left from `k` on. */
+  #group(k: number): { low: number; high: number; step: number; left: number } | null {
+    const n = this.samples;
+    const index = ((k % n) + n) % n;
+    for (const part of this.#parts) {
+      const group = Math.floor((index - part.start) / part.step);
+      if (index < part.start || group >= part.low.length) continue;
+      const end = Math.min(n, part.start + (group + 1) * part.step);
+      return { low: part.low[group], high: part.high[group], step: part.step, left: Math.max(1, end - index) };
+    }
+    return null;
+  }
 }
 
 /** `windows` are each signal's start and end in s. Problem `loc`s start inside the timeline. */

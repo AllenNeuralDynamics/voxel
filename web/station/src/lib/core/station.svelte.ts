@@ -210,6 +210,11 @@ export class Station {
     return this.topics.get<string>('error') ?? null;
   }
 
+  /** What is wrong with `station.yaml` that the station works around. */
+  get problems(): Problem[] {
+    return this.topics.get<Problem[]>('problems') ?? [];
+  }
+
   initialize(stationId: string): void {
     this.#stationId = stationId;
     this.#unsubs.push(this.#client.onOpen(() => void this.loadInstruments()));

@@ -5,7 +5,16 @@
   import { page } from '$app/state';
   import { getInstrumentSelection, getVoxelStation } from '$lib/context.svelte';
   import { AreaCamera, Laser } from '$lib/core/device.svelte';
-  import type { Correction, Edge, EdgeName, RenderedTimeline, Signal, Timeline, TuningField } from '$lib/core/signals';
+  import {
+    type Correction,
+    type Edge,
+    type EdgeName,
+    type RenderedTimeline,
+    type Signal,
+    type Timeline,
+    Trace,
+    type TuningField
+  } from '$lib/core/signals';
   import { SpimSession } from '$lib/core/spim.svelte';
   import type { Problem } from '$lib/core/station.svelte';
   import type { AnalogWire as AnalogWireConfig, TuningKnob } from '$lib/core/types';
@@ -75,17 +84,22 @@
     (old ? Quantity.parse(old) : undefined)?.restate(number, unit) ?? `${Quantity.tidy(number)} ${unit}`;
   const short = (value: number): string => String(Number(value.toPrecision(4)));
 
-  // --- What the backend rendered, by generator, for the profile shown ---
+  // --- What the backend rendered, by generator, for the profile shown: the whole cycle in BASE_POINTS groups, and the
+  // part in view at about 2 groups a pixel once the base is too coarse for the zoom ---
 
+  const BASE_POINTS = 4096;
+  const DETAIL_DELAY_MS = 150;
   let rendered = $state<{ profile: string; by: Record<string, RenderedTimeline> }>({ profile: '', by: {} });
   const renders = $derived(rendered.profile === profileId ? rendered.by : {});
+  let detailed = $state<{ profile: string; by: Record<string, RenderedTimeline[]> }>({ profile: '', by: {} });
+  const details = $derived(detailed.profile === profileId ? detailed.by : {});
   $effect(() => {
     const [id, shown, open] = [profileId, timelines, session];
     if (!open) return;
     let stale = false;
     for (const generator of Object.keys(shown)) {
       void open
-        .renderTimeline(generator, id)
+        .renderTimeline(generator, id, { points: BASE_POINTS })
         .then((result) => {
           if (stale) return;
           const by = rendered.profile === id ? rendered.by : {};
@@ -95,6 +109,60 @@
     }
     return () => (stale = true);
   });
+  $effect(() => {
+    const [id, open, view, pixels] = [profileId, session, shown, inner];
+    const asked = Object.entries(timelines).flatMap(([generator, timeline]) =>
+      detailParts(timeline, view, pixels).map((part) => ({ generator, part }))
+    );
+    if (!open || asked.length === 0) {
+      detailed = { profile: id, by: {} };
+      return;
+    }
+    let stale = false;
+    const timer = setTimeout(() => {
+      void Promise.all(
+        asked.map(({ generator, part }) =>
+          open.renderTimeline(generator, id, part).then((result) => ({ generator, result }))
+        )
+      )
+        .then((found) => {
+          if (stale) return;
+          const by: Record<string, RenderedTimeline[]> = {};
+          for (const { generator, result } of found) (by[generator] ??= []).push(result);
+          detailed = { profile: id, by };
+        })
+        .catch(() => undefined);
+    }, DETAIL_DELAY_MS);
+    return () => {
+      stale = true;
+      clearTimeout(timer);
+    };
+  });
+
+  /** The parts of 1 cycle in view, when the base is coarser than 1 group a pixel: 1 part, or 2 across a cycle start. */
+  function detailParts(
+    timeline: Timeline,
+    view: { a: number; b: number },
+    pixels: number
+  ): { span: [number, number]; points: number }[] {
+    const [rate, duration] = [hertz(timeline.sample_rate), seconds(timeline.duration)];
+    const samples = Math.round(rate * duration);
+    const shownSamples = (view.b - view.a) * rate;
+    if (!rate || !duration || Math.ceil(samples / BASE_POINTS) <= shownSamples / pixels) return [];
+    const [first, last] = [Math.floor(view.a / duration), Math.floor(view.b / duration)];
+    const [a, b] = [view.a - first * duration, view.b - last * duration];
+    const spans: [number, number][] =
+      first === last
+        ? [[a, b]]
+        : [
+            [a, duration],
+            [0, b]
+          ];
+    return spans.map(([low, high]) => ({
+      span: [low, high],
+      points: Math.max(1, Math.ceil((2 * pixels * (high - low)) / (view.b - view.a)))
+    }));
+  }
 
   // --- Picking: `<generator>` or `<generator>.<wire>` ---
 
@@ -164,8 +232,8 @@
     signal: Signal | undefined;
     digital: boolean;
     unit: string;
-    values: number[] | null;
-    sharp: number[] | null;
+    trace: Trace | null;
+    sharp: Trace | null;
     low: number;
     high: number;
     limits: [number, number] | null;
@@ -195,15 +263,19 @@
     return wiresOf(generator).map((wire) => {
       const signal = timeline.signals[wire.name];
       const samples = render?.wires[wire.name];
+      const extra = (details[generator] ?? []).map((one) => one.wires[wire.name]).filter((one) => one !== undefined);
+      const cycle = Math.round(hertz(timeline.sample_rate) * seconds(timeline.duration));
+      const traceOf = (part: 'ideal' | 'smooth' | 'volts'): Trace | null =>
+        samples ? new Trace([samples[part], ...extra.map((one) => one[part])], cycle) : null;
       const digital = wire.config.kind === 'digital';
       const follow = signal?.kind === 'follow';
       const inVolts = units === 'volts' || follow;
-      const values = samples ? (inVolts ? samples.volts : samples.smooth) : null;
+      const trace = traceOf(inVolts ? 'volts' : 'smooth');
       const unit = digital ? (units === 'volts' ? 'V' : '') : inVolts ? 'V' : (wire.config as AnalogWireConfig).unit;
       const limit = digital ? undefined : (wire.config as AnalogWireConfig).limits[unit];
       const limits =
         limit && Prefs.timingLimits.get() ? ([Math.min(...limit), Math.max(...limit)] as [number, number]) : null;
-      let [low, high] = values && values.length ? [Math.min(...values), Math.max(...values)] : [0, 1];
+      let [low, high] = trace?.range ?? [0, 1];
       if (digital && units === 'wire') [low, high] = [0, 1];
       if (high - low < 1e-9) [low, high] = [low - (Math.abs(low) * 0.1 || 0.5), high + (Math.abs(high) * 0.1 || 0.5)];
       // The limits span the lane, with a margin past each one that shows hatched.
@@ -217,8 +289,8 @@
         signal,
         digital,
         unit,
-        values,
-        sharp: samples && Prefs.timingSharp.get() && !inVolts ? samples.ideal : null,
+        trace,
+        sharp: Prefs.timingSharp.get() && !inVolts ? traceOf('ideal') : null,
         low,
         high,
         limits,
@@ -248,45 +320,45 @@
   const overflows = $derived(AXIS + groups.length * HEAD + unitCount * unitPx > height + 1);
 
   /** The line of 1 lane in its box: held steps, or each pixel's lowest and highest value when zoomed out. */
-  function tracePath(lane: Lane, values: number[], box: number): { d: string; from: number; to: number } {
+  function tracePath(lane: Lane, trace: Trace, box: number): { d: string; from: number; to: number } {
     const rate = hertz(timelines[lane.generator]?.sample_rate);
-    const n = values.length;
-    if (!n || !rate || width <= 0) return { d: '', from: 0, to: 0 };
+    if (!rate || width <= 0) return { d: '', from: 0, to: 0 };
     const dt = 1 / rate;
     const yOf = (value: number): number => yIn(lane, value, box);
-    const at = (k: number): number => values[((k % n) + n) % n];
     const k0 = Math.floor(Math.max(0, shown.a) / dt);
     const k1 = Math.ceil(Math.min(shown.b, span) / dt);
     const parts: string[] = [];
+    const move = (): string => (parts.length ? 'L' : 'M');
     if ((shown.b - shown.a) / dt / inner <= 2) {
       for (let k = k0; k < k1; k++) {
-        const y = yOf(at(k)).toFixed(1);
-        parts.push(`${k === k0 ? 'M' : 'L'}${xOf(k * dt).toFixed(1)},${y}L${xOf((k + 1) * dt).toFixed(1)},${y}`);
+        const range = trace.between(k, k + 1);
+        if (!range) continue;
+        const [x0, x1] = [xOf(k * dt).toFixed(1), xOf((k + 1) * dt).toFixed(1)];
+        parts.push(`${move()}${x0},${yOf(range[1]).toFixed(1)}L${x1},${yOf(range[1]).toFixed(1)}`);
+        if (range[0] !== range[1]) parts.push(`L${x1},${yOf(range[0]).toFixed(1)}`);
       }
     } else {
       const last = Math.min(width, Math.ceil(xOf(k1 * dt)));
       for (let x = Math.max(0, Math.floor(xOf(k0 * dt))); x < last; x++) {
         const from = Math.max(k0, Math.floor(tOf(x) / dt));
         const to = Math.min(k1, Math.max(from + 1, Math.floor(tOf(x + 1) / dt)));
-        let [min, max] = [Infinity, -Infinity];
-        for (let k = from; k < to; k++) [min, max] = [Math.min(min, at(k)), Math.max(max, at(k))];
-        parts.push(`${parts.length ? 'L' : 'M'}${x},${yOf(max).toFixed(1)}L${x},${yOf(min).toFixed(1)}`);
+        const range = trace.between(from, to);
+        if (range) parts.push(`${move()}${x},${yOf(range[1]).toFixed(1)}L${x},${yOf(range[0]).toFixed(1)}`);
       }
     }
     const [from, to] = [Math.max(0, xOf(k0 * dt)), Math.min(width, xOf(k1 * dt))];
     return { d: parts.join(''), from, to };
   }
 
-  /** Each sample's middle in view, once they are at least 4 px apart. */
+  /** Each sample's middle in view, once they are at least 4 px apart and were sent 1 by 1. */
   function dotsOf(lane: Lane, box: number): { x: number; y: number }[] {
     const rate = hertz(timelines[lane.generator]?.sample_rate);
-    if (!lane.values || !rate || (1 / rate / (shown.b - shown.a)) * inner < 4) return [];
+    if (!lane.trace || !rate || (1 / rate / (shown.b - shown.a)) * inner < 4) return [];
     const dt = 1 / rate;
-    const n = lane.values.length;
     const found: { x: number; y: number }[] = [];
     for (let k = Math.floor(shown.a / dt); k * dt <= Math.min(shown.b, span); k++) {
-      const value = lane.values[((k % n) + n) % n];
-      found.push({ x: xOf((k + 0.5) * dt), y: yIn(lane, value, box) });
+      const value = lane.trace.sample(k);
+      if (value !== null) found.push({ x: xOf((k + 0.5) * dt), y: yIn(lane, value, box) });
     }
     return found;
   }
@@ -308,18 +380,22 @@
     return Math.min(shown.b, Math.max(shown.a, tOf(event.clientX - box.left)));
   };
 
-  function sampleAt(lane: Lane, t: number): number | null {
+  /** The sample at `t`, or the lowest and highest of its group while the samples arrive in groups. */
+  function sampleAt(lane: Lane, t: number): [number, number] | null {
     const rate = hertz(timelines[lane.generator]?.sample_rate);
-    if (!lane.values || !rate) return null;
-    const n = lane.values.length;
-    return lane.values[((Math.floor(t * rate) % n) + n) % n];
+    if (!lane.trace || !rate) return null;
+    const k = Math.floor(t * rate);
+    return lane.trace.between(k, k + 1);
   }
 
   function valueAt(lane: Lane, t: number): string {
-    const value = sampleAt(lane, t);
-    if (value === null) return '';
-    if (lane.digital && units === 'wire') return value >= 0.5 ? 'On' : 'Off';
-    return `${short(value)} ${lane.unit}`;
+    const range = sampleAt(lane, t);
+    if (range === null) return '';
+    if (lane.digital && units === 'wire') {
+      return range[0] >= 0.5 ? 'On' : range[1] < 0.5 ? 'Off' : 'On and off';
+    }
+    const [low, high] = range.map(short);
+    return low === high ? `${low} ${lane.unit}` : `${low} – ${high} ${lane.unit}`;
   }
 
   const wheel: Attachment<HTMLElement> = (node) => {
@@ -604,8 +680,8 @@ end and the duration. A grip that is not `shown` appears under the pointer. -->
       stroke-dasharray="3 2"
     />
   {/if}
-  {#if lane.values}
-    {@const line = tracePath(lane, lane.values, box)}
+  {#if lane.trace}
+    {@const line = tracePath(lane, lane.trace, box)}
     {#if lane.digital}
       {@const base = yIn(lane, lane.low, box)}
       <path d="{line.d}L{line.to},{base}L{line.from},{base}Z" fill={lane.color} fill-opacity="0.14" />
@@ -639,7 +715,8 @@ end and the duration. A grip that is not `shown` appears under the pointer. -->
     {/if}
   {/if}
   {#if hover !== null}
-    {@const value = sampleAt(lane, hover)}
+    {@const range = sampleAt(lane, hover)}
+    {@const value = range ? (range[0] + range[1]) / 2 : null}
     <line x1={xOf(hover)} x2={xOf(hover)} y1="0" y2={box} class="pointer-events-none stroke-line-selected" />
     {#if value !== null}
       <circle

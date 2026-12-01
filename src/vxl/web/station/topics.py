@@ -105,7 +105,12 @@ class StationTopics:
     def _view_parts(info: StationInfo, view: StationView) -> dict[str, object]:
         """Each topic of the view with the object that it shows. An unchanged part of the view is the same object as
         before, so 2 results compare fast."""
-        parts: dict[str, object] = {"station": info, "status": view.status, "error": view.error}
+        parts: dict[str, object] = {
+            "station": info,
+            "status": view.status,
+            "error": view.error,
+            "problems": view.problems,
+        }
         if view.session is not None:
             parts["session"] = view.session.info
             for name, value in view.session.instrument:

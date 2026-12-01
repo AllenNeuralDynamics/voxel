@@ -1,5 +1,6 @@
 import math
 
+import numpy as np
 import pytest
 from pydantic import ValidationError
 from rigup.config import DeviceConfig
@@ -8,7 +9,7 @@ from vxlib.units import Frequency
 from vxlib.vector import Span
 
 from vxl.devices.signals.cards.simulated import SimulatedDaqmx
-from vxl.devices.signals.generator.base import Cycle, GeneratorController, InputEdges, OwnClock
+from vxl.devices.signals.generator.base import Cycle, GeneratorController, InputEdges, OwnClock, SampleEnvelope
 from vxl.devices.signals.generator.handle import GeneratorHandle
 from vxl.devices.signals.generator.simulated import SimulatedGenerator
 
@@ -46,7 +47,12 @@ async def test_loading_arms_the_cycle_and_reserves_its_pins() -> None:
     cycle = _cycle(start=InputEdges(pin="pfi0"))
     await controller.load(cycle)
     armed = await controller._run(lambda: generator.armed)
-    assert (controller.state, controller.loaded, armed) == ("loaded", cycle, cycle)
+    assert (controller.state, controller.cycle(), controller.loaded, armed) == (
+        "loaded",
+        cycle,
+        cycle.view(1000),
+        cycle,
+    )
     assert set(hub.assigned_pins) == {"ao0", "ao1", "pfi0"}
 
 
@@ -99,7 +105,7 @@ async def test_a_cycle_crosses_a_rig_node_intact() -> None:
     generator = GeneratorHandle.wrap(handles["gen"])
     try:
         await generator.load(_cycle())
-        assert await generator.get_loaded() == _cycle()
+        assert await generator.get_cycle() == _cycle()
         pins = await generator.pins.get()
         assert [pin.name for pin in pins if pin.sends] == ["ao0", "ao1", "ao2", "ao3"]
         assert {pin.kind for pin in pins if pin.receives} == {"digital"}
@@ -107,3 +113,13 @@ async def test_a_cycle_crosses_a_rig_node_intact() -> None:
         assert await generator.state.get() == "loaded"
     finally:
         await node.close()
+
+
+def test_an_envelope_keeps_the_samples_when_they_fit_and_the_extremes_of_each_group_when_not() -> None:
+    samples = np.array([0.0, 5.0, 1.0, 4.0, 2.0])
+
+    exact = SampleEnvelope.of(samples, 1, 4, 10)
+    grouped = SampleEnvelope.of(samples, 0, 5, 2)
+
+    assert (exact.start, exact.step, exact.low, exact.high) == (1, 1, [5.0, 1.0, 4.0], [5.0, 1.0, 4.0])
+    assert (grouped.step, grouped.low, grouped.high) == (3, [0.0, 2.0], [5.0, 4.0])
