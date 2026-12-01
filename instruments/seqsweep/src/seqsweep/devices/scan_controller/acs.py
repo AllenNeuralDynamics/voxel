@@ -122,6 +122,8 @@ class AcsController(ScanController):
     def abort(self) -> None:
         sp = self._sp
         with self._lock:
+            if self._hc == -1:  # already closed: close() has stopped everything
+                return
             try:
                 self._stop()
             finally:  # an aborted pass leaves the scan axis at the scan speed

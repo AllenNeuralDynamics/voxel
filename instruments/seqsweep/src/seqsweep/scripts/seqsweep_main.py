@@ -115,8 +115,10 @@ def main():
     except KeyboardInterrupt:
         logger.info("Shutting down seqsweep server..")
     finally:
-        server.close()
-        seqsweep.close()
+        try:
+            seqsweep.close()  # stop the hardware first: a pending RPC (such as a wait for motion) must not delay it
+        finally:
+            server.close(wait=False)  # do not join workers still waiting on the stopped instrument
 
 
 if __name__ == "__main__":
