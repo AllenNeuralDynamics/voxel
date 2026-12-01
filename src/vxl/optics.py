@@ -169,7 +169,9 @@ class OpticalGraph(RootModel[dict[OpticalNodeName, OpticalNode]]):
         reaches it or its paths disagree on magnification."""
         paths = self.paths_to(camera, positions)
         if not paths:
-            raise ValueError(f"No light goes from the specimen to '{camera}' with {dict(positions)}.")
+            given = ", ".join(f"{node} at {value}" for node, value in positions.items() if value is not None)
+            given = given or "the devices at any position"
+            raise ValueError(f"No light goes from the specimen to '{camera}' with {given}.")
         found = {self.magnification(path, positions, parts) for path in paths}
         if len(found) != 1 or (magnification := found.pop()) is None:
             raise ValueError(f"The light paths from the specimen to '{camera}' do not give 1 magnification.")

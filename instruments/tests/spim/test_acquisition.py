@@ -327,7 +327,7 @@ async def test_a_run_past_the_stage_limits_refuses_the_start(config_data: dict[s
     (problem,) = caught.value.problems
     assert (problem.code, problem.loc) == ("task.plan.outside_limits", ("plan", 0, "region"))
     assert problem.msg == (
-        "brain: the stage would go to y 60000.0..60000.0 µm, past the y-axis limits -50000..50000 µm."
+        "brain: the run goes to y 60000 to 60000 µm, past the stage limits -50000 to 50000 µm."
     )
 
 
@@ -443,7 +443,7 @@ async def test_a_writer_that_does_not_fit_in_memory_refuses_the_start_and_keeps_
     await stepping.update_writer_settings(batch_frames=10_000_000)  # frames of 64 x 64 px: about 80 GB per batch
     await stepping.start_preview()
 
-    with pytest.raises(RejectedError, match="not enough memory to write the images") as caught:
+    with pytest.raises(RejectedError, match="Lower Batch frames or Pyramid level") as caught:
         await stepping.start_acquisition(_STORAGE, "ana")
 
     assert [(problem.code, problem.loc) for problem in caught.value.problems] == [("writer.memory", ("writer",))]
@@ -464,7 +464,7 @@ async def test_a_run_that_would_fill_its_disk_refuses_the_start(
 ) -> None:
     monkeypatch.setattr("vxl.devices.camera.area.shutil.disk_usage", lambda _path: SimpleNamespace(free=1000))
 
-    with pytest.raises(RejectedError, match=r"the disk has 0\.0 GB free") as caught:
+    with pytest.raises(RejectedError, match=r"and it has 0\.0 GB free") as caught:
         await stepping.start_acquisition(_STORAGE, "ana")
 
     assert [(problem.code, problem.loc) for problem in caught.value.problems] == [("storage.space", ("storage",))]

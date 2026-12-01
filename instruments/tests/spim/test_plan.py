@@ -249,7 +249,7 @@ def test_a_task_that_cannot_be_planned_holds_its_reason_and_the_others_are_plann
     ]
     state = example.default.model_copy(update={"plan": plan})
     plans = Planner(example.config, state, sensors, _stage(_ANY_DISTANCE)).plan()
-    assert plans.tasks["all"] == Unplanned(code="task.plan.sensor_missing", msg="cam_4 has not reported its sensor.")
+    assert plans.tasks["all"] == Unplanned(code="task.plan.sensor_missing", msg="cam_4 has not reported a sensor.")
     assert isinstance(plans.tasks["two"], PlannedTask)
     assert sorted(f.camera for f in plans.footprints.values()) == ["cam_1", "cam_2"]
     assert {v.task for v in plans.volumes} == {"two"}

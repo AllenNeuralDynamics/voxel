@@ -525,10 +525,9 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
                 profiles = sorted({volume.profile for volume in volumes if camera in volume.transforms})
                 needed = sizing.min_buffers * sizing.buffer_bytes
                 msg = (
-                    f"{camera} ({', '.join(profiles)}): not enough memory to write the images. Writing needs"
-                    f" {needed / 1e9:.1f} GB ({sizing.min_buffers} batches of {sizing.buffer_bytes / 1e9:.1f} GB);"
-                    f" this camera may use {sizing.ram_budget_bytes / 1e9:.1f} GB of its computer's RAM. Lower"
-                    " batch_frames or max_level in the writer settings."
+                    f"{camera} ({', '.join(profiles)}) needs {needed / 1e9:.1f} GB to write"
+                    f" ({sizing.min_buffers} batches of {sizing.buffer_bytes / 1e9:.1f} GB), but may use"
+                    f" {sizing.ram_budget_bytes / 1e9:.1f} GB of RAM. Lower Batch frames or Pyramid level."
                 )
                 problems.add("writer.memory", msg, "writer")
         return problems
@@ -540,8 +539,8 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
         for space in spaces:
             if not space.fits:
                 msg = (
-                    f"{space.host} {space.disk}: the run needs up to {space.needed_bytes / 1e9:.1f} GB"
-                    f" ({', '.join(space.cameras)}) and the disk has {space.free_bytes / 1e9:.1f} GB free."
+                    f"The run needs up to {space.needed_bytes / 1e9:.1f} GB on {space.disk} of {space.host}"
+                    f" ({', '.join(space.cameras)}), and it has {space.free_bytes / 1e9:.1f} GB free."
                     " Free some space or plan fewer tasks."
                 )
                 problems.add("storage.space", msg, "storage")
@@ -573,8 +572,8 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
                 low, high = min(taken), max(taken)
                 if low < span.low or high > span.high:
                     msg = (
-                        f"{task.id}: the stage would go to {axis} {low}..{high} µm, past the {axis}-axis limits "
-                        f"{span.low}..{span.high} µm."
+                        f"{task.id}: the run goes to {axis} {low:g} to {high:g} µm, past the stage limits "
+                        f"{span.low:g} to {span.high:g} µm."
                     )
                     problems.add("task.plan.outside_limits", msg, "plan", index, "region")
         return problems
@@ -830,17 +829,22 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
     def _check_spacing(self, ran: float | None, planned: float) -> None:
         """Raise when the scan axis runs a spacing other than the planned one, which the plan rounded to the resolution
         that the axis reported."""
-        if ran is None or not math.isclose(ran, planned, rel_tol=1e-9):
-            axis = self._config.stage.device(self._config.scan.axis)
-            raise RejectedError(f"'{axis}' runs a spacing of {ran} µm, not the planned {planned} µm")
+        axis = self._config.stage.device(self._config.scan.axis)
+        if ran is None:
+            raise RejectedError(f"{axis} did not report its spacing.")
+        if not math.isclose(ran, planned, rel_tol=1e-9):
+            raise RejectedError(f"Spacing {planned:g} µm was planned, but {axis} moved in steps of {ran:g} µm.")
 
     def _pulse_pin(self, chain: TriggerChain) -> str:
         """The pin of the pacer whose pulses start the others in ``chain``. Raise when they leave from no pin or from
         several."""
         pacer = self._config.scan.pacer
         pins = {wire.config.pin for wire in chain.waits.values() if wire.sender == pacer}
-        if len(pins) != 1:
-            raise RejectedError(f"The pulses of '{pacer}' must leave 1 pin, not {sorted(pins)}")
+        if not pins:
+            raise RejectedError(f"No wire from '{pacer}' carries pulses.")
+        if len(pins) > 1:
+            shown = ", ".join(sorted(pins))
+            raise RejectedError(f"'{pacer}' sends its pulses on {len(pins)} pins ({shown}); a sweep needs exactly 1.")
         return pins.pop()
 
     async def _batch_frames(self, cameras: Cameras) -> int:

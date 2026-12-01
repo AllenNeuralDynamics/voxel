@@ -85,12 +85,12 @@ class Power(FrozenModel):
                 continue
             for power in level.values() if isinstance(level, dict) else [level]:
                 if power.unit != lowest.unit:
-                    problems.add(
-                        "profile.power.unit", f"It takes its power in {lowest.unit}, not in {power.unit}.", mode
-                    )
+                    msg = f"{mode.capitalize()} power is in {power.unit}, but this device takes {lowest.unit}."
+                    problems.add("profile.power.unit", msg, mode)
                 elif not lowest.number <= power.number <= highest.number:
-                    can = f"{lowest.number:g}..{highest.number:g} {lowest.unit}"
-                    problems.add("profile.power.out_of_range", f"It cannot do {power} (it can do {can}).", mode)
+                    can = f"{lowest.number:g} to {highest.number:g} {lowest.unit}"
+                    msg = f"{mode.capitalize()} power {power} is outside the range {can}."
+                    problems.add("profile.power.out_of_range", msg, mode)
         return problems
 
 
@@ -233,10 +233,10 @@ class Profile(FrozenModel):
                     msg = f"'{camera}' is in more than 1 channel: image another channel on it in another profile."
                     problems.add("profile.channel.camera_repeated", msg, *where)
                 elif camera not in cameras:
-                    msg = f"'{camera}' is not a detector of 'optics': a detector gives 'width' and 'height'."
+                    msg = f"'{camera}' is not a camera in the optics."
                     problems.add("profile.channel.not_detector", msg, *where)
                 elif light not in sources:
-                    msg = f"'{light}' is not a light source: a node of 'optics' sends light to it."
+                    msg = f"'{light}' is not a light source: another part sends light into it."
                     problems.add("profile.channel.not_source", msg, *where)
                 elif not config.optics.paths_from(light, {}):
                     msg = f"No light path goes from '{light}' to the specimen."
@@ -254,7 +254,7 @@ class Profile(FrozenModel):
         for name, channel in self.channels.items():
             for camera, light in channel.items():
                 if not config.optics.paths_from(light, self.positions):
-                    msg = f"No light of '{light}' reaches the specimen with {self._given()}."
+                    msg = f"No light from '{light}' reaches the specimen with {self._given()}."
                 elif not config.optics.paths_to(camera, self.positions):
                     msg = f"No light goes from the specimen to '{camera}' with {self._given()}."
                 else:
@@ -299,7 +299,8 @@ class Profile(FrozenModel):
 
     def _given(self) -> str:
         """The positions that this profile sets, as words."""
-        return ", ".join(f"{device} at {value}" for device, value in self.positions.items()) or "no positions"
+        given = ", ".join(f"{device} at {value}" for device, value in self.positions.items())
+        return given or "the devices at any position"
 
 
 class ProfileDeviceFields(TypedDict, total=False):
@@ -352,10 +353,10 @@ class StageFollowRule(FrozenModel):
     @model_validator(mode="after")
     def _check(self) -> Self:
         if any(b <= a for a, b in pairwise(self.at)):
-            raise ValueError("'at' must rise from 1 point to the next")
+            raise ValueError("Each change point must be past the one before it")
         if len(self.at) != len(self.order) - 1:
             points = len(self.order) - 1
-            raise ValueError(f"{len(self.order)} positions in 'order' need {points} in 'at', got {len(self.at)}")
+            raise ValueError(f"{len(self.order)} positions need {points} change points, not {len(self.at)}")
         return self
 
     def position(self, coordinate: float, *, previous: str | None = None) -> str:
@@ -393,7 +394,7 @@ class InstrumentState(BaseModel, frozen=True):
     @classmethod
     def _check_plan(cls, plan: Sequence[Task], info: ValidationInfo) -> Sequence[Task]:
         if duplicates := repeated(task.id for task in plan):
-            raise ValueError(f"task ids must be unique (repeated: {duplicates})")
+            raise ValueError(f"Task id {', '.join(repr(task_id) for task_id in duplicates)} is already taken.")
         form = info.data.get("metadata_cls")  # missing when metadata_cls itself failed
         if form is None:
             return plan
@@ -506,7 +507,8 @@ class InstrumentState(BaseModel, frozen=True):
                     if any(magnification is None for magnification in found):
                         msg = f"A light path to '{camera}' has no part that gives a magnification."
                     elif len(given) > 1:
-                        msg = f"The light paths to '{camera}' give more than 1 magnification: {given}."
+                        shown = " and ".join(f"{magnification:g}x" for magnification in given)
+                        msg = f"The light paths to '{camera}' give {len(given)} magnifications: {shown}."
                     else:
                         continue
                     messages.setdefault(camera, msg)

@@ -73,13 +73,17 @@ def identifier(kind: str) -> AfterValidator:
 
 
 def error_message(error: ErrorDetails) -> str:
-    """The message of 1 pydantic error, with a missing tag of a tagged union said plainly.
+    """The message of 1 pydantic error, with a missing tag of a tagged union said plainly, and the message of a
+    validator's ``ValueError`` without pydantic's "Value error, " in front, starting with a capital letter.
 
     Pydantic's own message for a missing tag names only the field, such as "Unable to extract tag using
     discriminator 'kind'".
     """
     if error["type"] == "union_tag_not_found":
-        return f"write {error.get('ctx', {}).get('discriminator', 'the tag')}: it picks 1 of the choices here"
+        return f"Write {error.get('ctx', {}).get('discriminator', 'the tag')}: it picks 1 of the choices here"
+    if error["type"] == "value_error" and (cause := error.get("ctx", {}).get("error")) is not None:
+        text = str(cause)
+        return text[:1].upper() + text[1:]
     return error["msg"]
 
 
@@ -96,7 +100,7 @@ def repeated[T: Hashable](values: Iterable[T]) -> list[T]:
 
 def _check_unique[T: Hashable](values: list[T]) -> list[T]:
     if duplicates := repeated(values):
-        raise ValueError(f"each item must appear once (repeated: {[str(value) for value in duplicates]})")
+        raise ValueError(f"Each item must appear once ({', '.join(map(str, duplicates))} repeats)")
     return values
 
 

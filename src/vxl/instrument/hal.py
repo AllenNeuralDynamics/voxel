@@ -382,7 +382,11 @@ class HAL:
         problems = Problems()
         for device_id, role, kinds in dict.fromkeys(needs):
             if (interface := interfaces.get(device_id)) is not None and interface.kind not in kinds:
-                msg = f"'{device_id}' is not a {' or '.join(kinds)} device: it is a {interface.kind} device."
+                found, wanted = (
+                    " or ".join(f"{'an' if kind[0] in 'aeiou' else 'a'} {kind.replace('_', ' ')}" for kind in group)
+                    for group in ((interface.kind,), kinds)
+                )
+                msg = f"'{device_id}' is {found}, not {wanted}."
                 problems.add(f"rig.device.not_{role}", msg, *config.component_location(device_id))
         return problems
 
@@ -394,10 +398,13 @@ class HAL:
             if names == "*" or interface is None:
                 continue
             for index, name in enumerate(names):
-                info = interface.props.get(name)
-                if info is None or info.access != "rw":
-                    msg = f"Autosave requires a writable property: '{device_id}.{name}'."
-                    problems.add("device.autosave.not_writable", msg, "autosave", device_id, index)
+                if (info := interface.props.get(name)) is None:
+                    msg = f"'{device_id}' has no property '{name}' to autosave."
+                elif info.access != "rw":
+                    msg = f"'{device_id}' cannot set '{name}', so it cannot be autosaved."
+                else:
+                    continue
+                problems.add("device.autosave.not_writable", msg, "autosave", device_id, index)
         return problems
 
     async def _camera_geometry_problems(self) -> Problems:
@@ -428,8 +435,8 @@ class HAL:
                 specimen.low < result.low or specimen.high > result.high
             ):
                 msg = (
-                    f"The {axis}-axis specimen range [{specimen.low}, {specimen.high}] reaches past the device limits "
-                    f"[{result.low}, {result.high}]."
+                    f"Specimen range {axis} {specimen.low:g} to {specimen.high:g} µm reaches past the stage limits "
+                    f"{result.low:g} to {result.high:g} µm."
                 )
                 problems.add("rig.stage.specimen_outside_limits", msg, "stage", axis, "specimen")
         return problems

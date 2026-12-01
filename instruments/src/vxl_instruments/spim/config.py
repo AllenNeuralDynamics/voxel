@@ -160,9 +160,12 @@ class SPIMProfile(Profile):
             ]
             if reaching and not any(carries for _, _, carries in reaching):
                 sender, name, _ = reaching[0]
-                msg = f"'{device}' waits on {sender}'s {name}, and this profile plays no signal on it."
+                msg = (
+                    f"'{device}' is triggered by wire '{name}' of '{sender}', but this profile's timeline sends no"
+                    " signal on it."
+                )
                 problems.add("profile.trigger_not_played", msg, "timelines", sender)
             else:
-                msg = f"Nothing starts '{device}': no wire in the chain from the pacer reaches it."
+                msg = f"Nothing triggers '{device}': no wire from '{config.scan.pacer}' leads to it."
                 problems.add("profile.unstarted", msg)
         return problems

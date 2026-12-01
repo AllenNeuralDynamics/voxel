@@ -403,9 +403,10 @@ class Instrument[C: InstrumentConfig, S: InstrumentState, V: InstrumentView = In
             inside[task.id] = folder
             if len(folder.parts) < inside_template.depth:
                 problems.add("task.folder.empty", f"{task.id}: a level of its folder is left empty.", "plan", index)
-            if any(len(level.encode()) > PathTemplate.MAX_LEVEL_BYTES for level in (*run.parts, *folder.parts)):
-                limit = PathTemplate.MAX_LEVEL_BYTES
-                problems.add("task.folder.long", f"{task.id}: a folder name is over {limit} bytes.", "plan", index)
+            limit = PathTemplate.MAX_LEVEL_BYTES
+            if long := next((level for level in (*run.parts, *folder.parts) if len(level.encode()) > limit), None):
+                msg = f"{task.id}: folder name '{long[:40]}…' is over {limit} bytes."
+                problems.add("task.folder.long", msg, "plan", index)
         return run, inside, problems
 
     # === Profiles ===
@@ -435,7 +436,7 @@ class Instrument[C: InstrumentConfig, S: InstrumentState, V: InstrumentView = In
             view = self._hal.device_views.value[device_id]
             found = {name: self._last_value(view, name) for name in properties}
             if missing := sorted(name for name, value in found.items() if value is None):
-                raise NotFoundError(f"'{device_id}' has not reported {missing}")
+                raise NotFoundError(f"'{device_id}' has not reported {', '.join(missing)}")
             values: dict[KeyPath, Any] = {}
             active = self._active_profile.value
             if "position" in found:
@@ -446,7 +447,7 @@ class Instrument[C: InstrumentConfig, S: InstrumentState, V: InstrumentView = In
                     raise RejectedError(f"'{device_id}' is at slot {position}, which has no label")
                 values["profiles", active, "positions", device_id] = position
             if fixed := sorted(name for name in found if view.interface.props[name].access != "rw"):
-                raise RejectedError(f"'{device_id}' cannot set {fixed}, so a profile cannot hold them")
+                raise RejectedError(f"'{device_id}' cannot set {', '.join(fixed)}, so a profile cannot hold them")
             if found:
                 props = {name: to_jsonable_python(value[0]) for name, value in found.items() if value is not None}
                 values["profiles", active, "props", device_id] = Merge(props)
@@ -488,13 +489,14 @@ class Instrument[C: InstrumentConfig, S: InstrumentState, V: InstrumentView = In
             if device_id in profile.positions:
                 wanted["position"] = profile.positions[device_id]
             if missing := sorted(set(properties) - wanted.keys()):
-                raise NotFoundError(f"The active profile has no {missing} for '{device_id}'")
+                raise NotFoundError(f"The active profile has no {', '.join(missing)} for '{device_id}'")
             if "position" in properties:
                 await self._move_axis(device_id, wanted["position"])
             if props := {name: wanted[name] for name in properties if name != "position"}:
                 results = await handle.props.set(**props)
-                if failed := sorted(name for name, result in results.results.items() if not result.is_ok):
-                    raise RejectedError(f"'{device_id}' refused the properties {failed}")
+                if failed := results.errors:
+                    reasons = "; ".join(f"{name}: {error}" for name, error in sorted(failed.items()))
+                    raise RejectedError(f"'{device_id}' refused {reasons}")
 
     @action(on="generators", key="generator", verb="set_timeline")
     async def set_generator_timeline(self, generator: DeviceId, timeline: Timeline) -> None:
@@ -809,7 +811,8 @@ class Instrument[C: InstrumentConfig, S: InstrumentState, V: InstrumentView = In
             else:
                 same = to_jsonable_python(value) == to_jsonable_python(live)
             if not same:
-                msg = f"{device}: {name} is {live}, the profile has {value}."
+                now, saved = (f"{v:g}" if isinstance(v, float) else str(v) for v in (live, value))
+                msg = f"{device}: {name} is {now}, but the profile saves {saved}."
                 loc = ("devices", device, "props", name)
                 issues.append(Issue(code="device.inconsistent_with_profile", level=Level.WARNING, msg=msg, loc=loc))
         return issues
@@ -874,12 +877,14 @@ class Instrument[C: InstrumentConfig, S: InstrumentState, V: InstrumentView = In
             settable = {name: value for name, value in props.items() if (*at, "props", device, name) not in skipped}
             if settable:
                 results = await hal.device(device).props.set(**settable)
-                if failed := sorted(name for name, result in results.results.items() if not result.is_ok):
-                    raise RejectedError(f"'{device}' refused the properties {failed} of profile '{profile_id}'")
+                if failed := results.errors:
+                    reasons = "; ".join(f"{name}: {error}" for name, error in sorted(failed.items()))
+                    raise RejectedError(f"'{device}' refused profile '{profile_id}': {reasons}")
         for device, commands in profile.setup.items():
             known = [command for index, command in enumerate(commands) if (*at, "setup", device, index) not in skipped]
-            if known and not (await hal.device(device).execute_many(known)).is_ok:
-                raise RejectedError(f"The setup commands of profile '{profile_id}' failed on '{device}'")
+            if known and (failed := (await hal.device(device).execute_many(known)).errors):
+                reasons = "; ".join(f"{name}: {error}" for name, error in sorted(failed.items()))
+                raise RejectedError(f"A setup command of profile '{profile_id}' failed on '{device}': {reasons}")
         cycles = {
             generator: self._generator_cycle(generator, timeline, OwnClock())
             for generator, timeline in profile.timelines.items()
@@ -1181,7 +1186,15 @@ class Instrument[C: InstrumentConfig, S: InstrumentState, V: InstrumentView = In
                     msg = f"'{device}' has no slot '{position}' (it has {known})."
                     problems.add("position.no_such_slot", msg, *loc)
             elif not (isinstance(handle, ContinuousAxisHandle) and isinstance(position, float)):
-                problems.add("position.wrong_kind", f"'{device}' cannot take the position {position!r}.", *loc)
+                if handle is None:
+                    msg = f"'{device}' is not a device of this instrument."
+                elif isinstance(position, str):
+                    msg = f"'{device}' has no named slots, so it cannot go to '{position}'."
+                elif isinstance(handle, DiscreteAxisHandle):
+                    msg = f"'{device}' takes a slot name, not {position:g}."
+                else:
+                    msg = f"'{device}' is not an axis, so it cannot go to {position:g}."
+                problems.add("position.wrong_kind", msg, *loc)
         return problems
 
     def _metadata_problems(self) -> Problems:

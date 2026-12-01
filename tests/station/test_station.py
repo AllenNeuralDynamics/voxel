@@ -135,7 +135,7 @@ async def test_a_session_that_fails_to_open_leaves_the_station_idle(station: Sta
     }
     await station.create_instrument("bench", {"rig": rig, "default": _TEMPLATE["default"]})
 
-    with pytest.raises(Exception, match="not a linear_axis device"):
+    with pytest.raises(Exception, match="'camera' is an area camera, not a linear axis"):
         await station.open_session("bench")
 
     state = station.view.value

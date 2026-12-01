@@ -165,8 +165,8 @@
       ...shortSpaces.map((space) => ({
         loc: ['storage'],
         text:
-          `${space.host} ${space.disk}: the run needs up to ${sizeText(space.needed_bytes)}` +
-          ` (${space.cameras.join(', ')}) and the disk has ${sizeText(space.free_bytes)} free`,
+          `The run needs up to ${sizeText(space.needed_bytes)} on ${space.disk} of ${space.host}` +
+          ` (${space.cameras.join(', ')}), and it has ${sizeText(space.free_bytes)} free`,
         level: 'error' as const
       })),
       ...(Prefs.operator.get().trim()

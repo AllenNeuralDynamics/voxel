@@ -261,7 +261,7 @@ class TaskDefaults(FrozenModel):
                 msg = f"Only a tiled axis has a start; {', '.join(outside)} is not tiled."
                 problems.add("task.path.grid_start", msg, "path", "tiles", "start")
             if sorted(tiles.axis_order) != sorted(tiled):
-                msg = f"The grid must list each tiled axis once: {tiled}."
+                msg = f"The grid must list {' and '.join(tiled)} once each."
                 problems.add("task.path.grid_axes", msg, "path", "tiles", "axes")
             elif tiles.axes[-1][tiles.axis_order[-1]] == "alternate":
                 msg = f"'{tiles.axis_order[-1]}' is the slowest tiled axis, so it never repeats and cannot alternate."
@@ -295,15 +295,15 @@ class SPIMTask(Task, TaskDefaults):
             specimen, extent = config.stage.axis(axis).specimen, self.region.extent(axis)
             if specimen is not None and (extent.low < specimen.low or extent.high > specimen.high):
                 msg = (
-                    f"The region reaches [{extent.low}, {extent.high}] on {axis}, past the specimen range "
-                    f"[{specimen.low}, {specimen.high}]."
+                    f"Region {axis} {extent.low:g} to {extent.high:g} µm reaches past the specimen range "
+                    f"{specimen.low:g} to {specimen.high:g} µm."
                 )
                 problems.add("task.region.outside_specimen", msg, "region")
         if isinstance(self.region.outline, ExplicitPoints) and set(self.region.across) != set(scan.tiled()):
             msg = f"Explicit points place captures on the tiled axes, so they must name {' and '.join(scan.tiled())}."
             problems.add("task.region.explicit_points_untiled", msg, "region", "outline")
         if isinstance(self.path.tiles, AsGiven) and not isinstance(self.region.outline, ExplicitPoints):
-            msg = "'as_given' keeps the order of explicit points, and this region has none."
+            msg = "Tile order 'as given' needs a region of explicit points."
             problems.add("task.path.as_given_needs_points", msg, "path", "tiles")
         return problems
 

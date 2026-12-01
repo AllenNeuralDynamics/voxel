@@ -122,9 +122,9 @@ class Problems(list[Problem]):
         The place of each is its key."""
         found = cls()
         for key in sorted(set(expected) - set(assigned)):
-            found.add(f"{code}.missing", f"Missing {label} assignment '{key}'.", key)
+            found.add(f"{code}.missing", f"No {label} for '{key}'.", key)
         for key in sorted(set(assigned) - set(expected)):
-            found.add(f"{code}.unexpected", f"Unexpected {label} assignment '{key}'.", key)
+            found.add(f"{code}.unexpected", f"'{key}' takes no {label}.", key)
         return found
 
     def add(self, code: str, msg: str, *loc: str | int, detail: str | None = None, level: Level = Level.ERROR) -> None:

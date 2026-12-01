@@ -182,12 +182,12 @@ class Planner:
         unreported = sorted(stage.device(axis) for axis in stage.axes() if axis not in self._resolutions)
         for task in self._state.plan:
             if unreported:
-                msg = f"{', '.join(unreported)} has not reported its resolution."
+                msg = f"{', '.join(unreported)} {'has' if len(unreported) == 1 else 'have'} not reported a resolution."
                 tasks[task.id] = Unplanned(code="task.plan.resolution_missing", msg=msg)
                 continue
             cameras = {c for p in task.profiles for c in self._state.profiles[p].lights()}
             if missing := sorted(cameras - self._sensors.keys()):
-                msg = f"{', '.join(missing)} has not reported its sensor."
+                msg = f"{', '.join(missing)} {'has' if len(missing) == 1 else 'have'} not reported a sensor."
                 tasks[task.id] = Unplanned(code="task.plan.sensor_missing", msg=msg)
                 continue
             found: dict[FootprintId, Footprint] = {}
@@ -342,7 +342,9 @@ class Planner:
         for camera, light in profile.lights().items():
             lit, seen = optics.paths_from(light, chosen), optics.paths_to(camera, chosen)
             if not lit or not seen:
-                raise ValueError(f"No light reaches '{camera}' with {chosen}.")
+                given = ", ".join(f"{node} at {value}" for node, value in chosen.items())
+                given = given or "the devices at any position"
+                raise ValueError(f"No light reaches '{camera}' with {given}.")
             on_paths = {node for path in (*lit, *seen) for node in path.nodes}
             positions.update({node: value for node, value in chosen.items() if node in on_paths})
         return positions
@@ -360,7 +362,9 @@ class Planner:
         if scan.motion == "step":
             return None
         if not profile.timelines:
-            raise ValueError(f"Profile '{profile_id}' has no timeline, so a sweep has no frame time.")
+            raise ValueError(
+                f"Profile '{profile_id}' has no timeline: a sweep takes its speed from the timeline's length."
+            )
         frame_time = max(float(timeline.duration) for timeline in profile.timelines.values())
         return spacing / frame_time * (1 - float(scan.margin or 0))
 

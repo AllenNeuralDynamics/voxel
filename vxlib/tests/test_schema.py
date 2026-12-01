@@ -43,7 +43,7 @@ class _Wire(FrozenModel):
 
 def test_unique_list_refuses_a_repeated_item() -> None:
     assert _Wire(to=["a", "b"]).to == ["a", "b"]
-    with pytest.raises(ValidationError, match=r"each item must appear once \(repeated: \['a'\]\)"):
+    with pytest.raises(ValidationError, match=r"Each item must appear once \(a repeats\)"):
         _Wire(to=["a", "b", "a"])
 
 
@@ -66,7 +66,7 @@ def _errors(data: object) -> list[str]:
 
 
 def test_error_message_says_plainly_that_the_tag_is_missing() -> None:
-    assert _errors({"pace": {}}) == ["write 'kind': it picks 1 of the choices here"]
+    assert _errors({"pace": {}}) == ["Write 'kind': it picks 1 of the choices here"]
 
 
 def test_error_message_keeps_pydantic_messages_that_are_already_clear() -> None:

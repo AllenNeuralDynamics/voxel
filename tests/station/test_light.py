@@ -132,7 +132,7 @@ async def test_a_power_is_saved_for_the_side_the_light_goes_now(instrument: Basi
 async def test_a_power_out_of_range_is_refused_and_nothing_changes(instrument: BasicInstrument) -> None:
     await instrument.set_power_mode("full")
     before = _saved(instrument)
-    with pytest.raises(RejectedError, match=r"cannot do 500 % \(it can do 0.5..100 %\)"):
+    with pytest.raises(RejectedError, match=r"Full power 500 % is outside the range 0\.5 to 100 %"):
         await instrument.set_power("aotf", 500)
     assert _saved(instrument) == before
     assert (await _light(instrument))["power"] == 30
@@ -150,7 +150,7 @@ async def test_a_position_that_the_device_cannot_take_is_refused_and_nothing_cha
 ) -> None:
     before = instrument.view.value.state.positions
 
-    with pytest.raises(RejectedError, match=r"'flip' cannot take the position 5\.0"):
+    with pytest.raises(RejectedError, match="'flip' takes a slot name, not 5"):
         await instrument.set_position_rule("flip", 5.0)
     with pytest.raises(RejectedError, match="'flip' has no slot 'up'"):
         await instrument.set_position_rule("flip", "up")

@@ -150,7 +150,7 @@ async def test_a_device_that_differs_from_the_profile_is_an_alert_until_either_t
     since = instrument.view.value.alerts[0].since
     await instrument.set_device_properties("camera", {"exposure_time_ms": 36.0})
     assert instrument.view.value.alerts[0].since == since
-    assert "is 36.0, the profile has 20.0" in instrument.view.value.alerts[0].msg
+    assert "camera: exposure_time_ms is 36, but the profile saves 20." in instrument.view.value.alerts[0].msg
 
     await instrument.restore_from_profile("camera", ["exposure_time_ms"])
     assert instrument.view.value.devices["camera"].props["exposure_time_ms"].value == 20.0

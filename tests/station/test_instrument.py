@@ -324,9 +324,9 @@ def test_a_device_that_1_profile_sets_each_profile_sets() -> None:
 @pytest.mark.parametrize(
     ("change", "match"),
     [
-        ({"at": [100, 200]}, "2 positions in 'order' need 1 in 'at', got 2"),
-        ({"order": ["left", "middle", "right"], "at": [200, 100]}, "'at' must rise"),
-        ({"order": ["left", "left"]}, "each item must appear once"),
+        ({"at": [100, 200]}, "2 positions need 1 change points, not 2"),
+        ({"order": ["left", "middle", "right"], "at": [200, 100]}, "Each change point must be past the one before it"),
+        ({"order": ["left", "left"]}, "Each item must appear once"),
         ({"margin": -1}, "greater than or equal to 0"),
     ],
 )
@@ -386,7 +386,7 @@ async def test_task_edits_that_name_unknown_tasks_are_refused(tmp_path: Path) ->
     instrument = basic(rig(), tmp_path)
     await instrument.add_task(Task(id="a", profiles=["gfp"]))
 
-    with pytest.raises(RejectedError, match="task ids must be unique"):
+    with pytest.raises(RejectedError, match="Task id 'a' is already taken"):
         await instrument.add_task(Task(id="a", profiles=["gfp"]))
     with pytest.raises(NotFoundError, match="No task 'z'"):
         await instrument.update_task("z", profiles=["gfp"])
@@ -471,7 +471,7 @@ async def test_applying_the_profile_again_undoes_live_changes(opened: BasicInstr
 
 
 async def test_a_failed_or_unknown_profile_keeps_the_active_one(opened: BasicInstrument) -> None:
-    with pytest.raises(RejectedError, match="refused the properties"):
+    with pytest.raises(RejectedError, match="'camera' refused profile 'bad': exposure_time_ms"):
         await opened.select_profile("bad")
     with pytest.raises(NotFoundError, match="No profile 'missing'"):
         await opened.select_profile("missing")

@@ -179,7 +179,7 @@ def _smooth(ideal: np.ndarray, wire: WireConfig, rate: float) -> tuple[np.ndarra
         below = width
     smooth, turn = attempt(best)[0], 2 * (best - 1) + max(jerk - 1, 0)
     if (reached := float(np.ptp(smooth))) < swing * (1 - 1e-6):
-        msg = f"The device cannot turn fast enough for the full swing; it reaches {reached:g} of {swing:g} {wire.unit}."
+        msg = f"The device reaches only {reached:g} of the {swing:g} {wire.unit} swing: it cannot change that fast."
         found.add("timeline.signal.swing_short", msg)
     if turn > 0 and (closest := _closest_breaks(ideal, limit)) is not None:
         at, apart = closest
@@ -204,9 +204,13 @@ def _output(smooth: np.ndarray, signal: Signal, wire: WireConfig) -> tuple[dict[
     values = smooth
     if (correction := getattr(signal, "correction", None)) is not None:
         rows = correction.rows
-        corrected = _table([float(w) for w, _ in rows], [float(s) for _, s in rows], values)
+        wanted = [float(w) for w, _ in rows]
+        corrected = _table(wanted, [float(s) for _, s in rows], values)
         if np.isnan(corrected).any():
-            msg = "Some values are outside the correction table; they are sent as is."
+            msg = (
+                f"Values {values.min():g} to {values.max():g} {wire.unit} pass the correction table's "
+                f"{min(wanted):g} to {max(wanted):g} {wire.unit}; they are sent uncorrected."
+            )
             found.add("timeline.signal.outside_table", msg, "correction")
         values = np.where(np.isnan(corrected), values, corrected)
     output = {wire.unit: values}
@@ -214,7 +218,10 @@ def _output(smooth: np.ndarray, signal: Signal, wire: WireConfig) -> tuple[dict[
         table = wire.scales[upper]
         scaled = _table(table[upper], table[lower], values)
         if np.isnan(scaled).any():
-            msg = f"Some values are outside the scale from {upper}; they are held at its ends."
+            msg = (
+                f"Values {values.min():g} to {values.max():g} {upper} pass the {upper}-to-{lower} scale's "
+                f"{min(table[upper]):g} to {max(table[upper]):g} {upper}; they are held at its ends."
+            )
             found.add("timeline.signal.outside_table", msg)
             scaled = _table(table[upper], table[lower], values, clip=True)
         values = output[lower] = scaled
