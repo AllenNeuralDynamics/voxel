@@ -4,7 +4,9 @@
 
   import { getInstrumentSelection } from '$lib/context.svelte';
   import { DiscreteAxis, LinearAxis } from '$lib/core/device.svelte';
-  import type { OperationParam, PropValue } from '$lib/core/types';
+  import type { OperationParam, PropValue, StageFollowRule } from '$lib/core/types';
+  import StageNumericField, { SPATIAL_UNITS } from '$lib/features/run/StageNumericField.svelte';
+  import { Prefs } from '$lib/ui/prefs';
   import {
     Button,
     Choice,
@@ -19,6 +21,7 @@
     Switch,
     TextBox
   } from '@voxel/kit';
+  import { reportFailure } from '@voxel/kit/failures';
   import { displayName } from '@voxel/kit/format';
   import { Check, ChevronRight, X } from '@voxel/kit/icons';
 
@@ -39,6 +42,21 @@
   );
   const axis = $derived(sheet.device instanceof LinearAxis ? sheet.device : undefined);
   const slots = $derived(sheet.device instanceof DiscreteAxis ? sheet.device : undefined);
+  const followRule = $derived.by(() => {
+    const rule = sheet.session?.instrument.state.value.positions?.[id];
+    return typeof rule === 'object' ? rule : undefined;
+  });
+  const activeProfile = $derived.by(() => {
+    const session = sheet.session;
+    return session?.activeProfile ? session.instrument.state.profile(session.activeProfile) : undefined;
+  });
+  // The active profile's own position wins over the rule.
+  const profilePosition = $derived(activeProfile?.positions[id]);
+  const unit = $derived(SPATIAL_UNITS[Prefs.spatialUnit.get()]);
+
+  function saveRule(rule: StageFollowRule): void {
+    reportFailure(sheet.session?.setPositionRule(id, rule));
+  }
   // The position the ruler was moved to; the device reports where it is as it moves there.
   let target = $state<number | null>(null);
   const PINS_SHOWN = 8;
@@ -197,9 +215,53 @@
         aria-label="{displayName(id)} position"
         onChange={(label) => sheet.moveTo(label)}
       />
+      {#if followRule}{@render followEditor(followRule)}{/if}
     {/snippet}
     {@render position(control)}
   {/if}
+{/snippet}
+
+<!-- The stage-follow rule, in the Settings grid. -->
+{#snippet followEditor(rule: StageFollowRule)}
+  {@const stage = sheet.session?.device(sheet.session.instrument.config?.stage[rule.axis]?.device ?? '')}
+  <div
+    class="mt-2 grid grid-cols-[minmax(0,1fr)_14.5rem] items-center gap-x-2 gap-y-1.5 border-t border-line-faint pt-2 text-sm"
+  >
+    <span class="text-fg-muted">Follows</span>
+    <span class="pr-2 text-right">Stage {rule.axis.toUpperCase()}</span>
+    {#each rule.at as point, i (i)}
+      <span class="truncate text-fg-muted">{rule.order[i]} → {rule.order[i + 1]}</span>
+      <StageNumericField
+        position={stage instanceof LinearAxis ? stage.position : undefined}
+        {unit}
+        value={point}
+        min={rule.at[i - 1] ?? null}
+        max={rule.at[i + 1] ?? null}
+        disabled={sheet.running}
+        aria-label="{rule.order[i]} to {rule.order[i + 1]}"
+        onChange={(value) => saveRule({ ...rule, at: rule.at.with(i, value) })}
+      />
+    {/each}
+    <span class="text-fg-muted">Margin</span>
+    <NumberBox
+      value={rule.margin}
+      min={0}
+      suffix={unit.label}
+      step={unit.step * unit.scale}
+      bigStep={unit.bigStep * unit.scale}
+      displayScale={unit.scale}
+      decimals={unit.decimals}
+      disabled={sheet.running}
+      aria-label="Margin"
+      onChange={(value) => saveRule({ ...rule, margin: value })}
+    />
+    {#if profilePosition !== undefined}
+      <span class="col-span-full text-fg-muted"
+        >{displayName(activeProfile?.label ?? sheet.session?.activeProfile ?? '')} sets {profilePosition}, so this rule
+        is not used now.</span
+      >
+    {/if}
+  </div>
 {/snippet}
 
 <!-- In a narrow Pins box it shows the initials, such as "di" for digital in. -->
