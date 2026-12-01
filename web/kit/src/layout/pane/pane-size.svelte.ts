@@ -29,6 +29,8 @@ export interface PaneSizeBounds {
    * pane in the group: that pane takes the space left.
    */
   persist?: string;
+  /** Starts collapsed while nothing is saved under `persist`. */
+  startCollapsed?: boolean;
 }
 
 export interface PaneSize {
@@ -80,7 +82,13 @@ export function createPaneSize(containerEl: () => HTMLElement | null, bounds: Pa
   const store = bounds.persist ? layoutPrefs.pref<SavedPane>(`pane:${bounds.persist}`, {}) : undefined;
   // A plain copy, not reactive: if a save during a drag changed `defaultSize`, paneforge would lay the group out
   // again in the middle of the drag.
-  let saved: SavedPane = store?.get() ?? {};
+  const read = (): SavedPane => {
+    const found = store?.get() ?? {};
+    return bounds.startCollapsed && found.size === undefined && found.collapsed === undefined
+      ? { collapsed: true }
+      : found;
+  };
+  let saved: SavedPane = read();
   let toggling = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   // Counts the saved values that came from outside: a reset, or a drag in another window. `defaultSize` reads it, so
@@ -88,7 +96,7 @@ export function createPaneSize(containerEl: () => HTMLElement | null, bounds: Pa
   let outside = $state(0);
   if (store) {
     $effect(() => {
-      const now = store.get();
+      const now = read();
       if (JSON.stringify(now) === JSON.stringify(saved)) return;
       clearTimeout(timer);
       saved = now;

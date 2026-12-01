@@ -46,7 +46,8 @@
     min: dockMin,
     default: dockStart,
     fallback: { collapsed: 0, min: 15, default: 30 },
-    persist: 'live-footer'
+    persist: 'live-footer',
+    startCollapsed: true
   });
   const mainSize = createPaneSize(() => columnEl, {
     get min() {
@@ -189,7 +190,7 @@
       </SplitView>
     </Pane>
     <PaneDivider ondblclick={() => streamRef && streamPanel.toggle(streamRef)} />
-    <Pane bind:this={streamRef} {...streamPanel} defaultSize={0} collapsible class="min-h-0 bg-pane">
+    <Pane bind:this={streamRef} {...streamPanel} collapsible class="min-h-0 bg-pane">
       <!-- Side by side when they fit, so each sits over its summary in the bar. -->
       <AutoSplit
         persist="live-dock"

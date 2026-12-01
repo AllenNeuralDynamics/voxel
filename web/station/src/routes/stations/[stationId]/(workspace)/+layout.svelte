@@ -121,7 +121,8 @@
     min: LAYOUT.dock.min,
     default: LAYOUT.dock.start,
     fallback: { collapsed: 0, min: 15, default: 30 },
-    persist: 'page-footer'
+    persist: 'page-footer',
+    startCollapsed: true
   });
   const diagnosticsOpen = $derived(diagnosticsRef ? !diagnosticsRef.isCollapsed() : false);
   const diagnosticsFull = $derived(pageRef ? pageRef.isCollapsed() : false);
@@ -320,7 +321,7 @@
             </main>
           </Pane>
           <PaneDivider ondblclick={() => diagnosticsRef && diagnosticsSize.toggle(diagnosticsRef)} />
-          <Pane bind:this={diagnosticsRef} {...diagnosticsSize} defaultSize={0} collapsible class="min-h-0 bg-pane">
+          <Pane bind:this={diagnosticsRef} {...diagnosticsSize} collapsible class="min-h-0 bg-pane">
             <div class="grid h-full min-h-0 grid-rows-[auto_minmax(0,1fr)]">
               <div
                 class="pl-inset flex h-ui-md items-center gap-1 border-b border-line-faint pr-[calc(var(--inset)-0.15rem)]"
@@ -546,25 +547,30 @@
 {#snippet logLines()}
   {@const wrap = Prefs.logWrap.get()}
   <section class="flex h-full min-h-0 flex-col" aria-label="Log">
-    <div class="px-inset flex shrink-0 items-center gap-2 py-2">
+    <div class="px-inset flex h-ui-sm shrink-0 items-center gap-1 text-sm">
+      <h3 class="mr-2 font-medium text-fg-muted">Log</h3>
       <Select
-        class="min-w-32 flex-[0_1_13rem]"
-        prefix="Source"
+        size="sm"
+        variant="plain"
+        class="min-w-0 flex-[0_1_10rem] text-sm"
+        aria-label="Source"
         value={logSource}
         options={['', ...logSources]}
-        formatLabel={(source) => source || 'All'}
+        formatLabel={(source) => source || 'All sources'}
         onChange={(source) => (logSource = source)}
       />
       <Select
-        class="flex-[0_0_9rem]"
-        prefix="Level ≥"
+        size="sm"
+        variant="plain"
+        class="flex-[0_0_7.5rem] text-sm"
+        aria-label="Lowest level"
         value={Prefs.logLevel.get()}
         options={[10, 20, 30, 40] as const}
-        formatLabel={(level) => LOG_LEVELS[level]}
+        formatLabel={(level) => (level === 40 ? 'Errors' : `${LOG_LEVELS[level]} and up`)}
         onChange={Prefs.logLevel.set}
       />
       <TextBox
-        class="min-w-28 flex-[0_1_15rem]"
+        class="ml-1 h-ui-xs min-w-24 flex-[0_1_13rem] text-sm"
         live
         placeholder="Search"
         aria-label="Search the log"
