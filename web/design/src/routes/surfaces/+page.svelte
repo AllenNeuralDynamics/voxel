@@ -164,7 +164,7 @@
       </div>
       <div class="relative flex h-32 items-end overflow-hidden rounded-lg p-3" style:background={IMAGE}>
         <span class="absolute top-4 left-4 flex items-center gap-1.5 text-sm text-fg halo">
-          <span class="size-2 rounded-full bg-stage-mark"></span>488 nm
+          <span class="bg-stage-mark size-2 rounded-full"></span>488 nm
         </span>
         <code class="font-mono text-sm text-fg">halo</code>
       </div>

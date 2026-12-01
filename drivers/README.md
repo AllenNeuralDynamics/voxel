@@ -14,8 +14,7 @@ devices and presents them through the same asynchronous handle API used for simu
   specialized controllers such as AOTFs live in this package.
 - **Shared-controller support** — hubs own serial buses or vendor connections and are injected into colocated device
   drivers by rigup.
-- **Hardware-free application development** — core simulations live in `vxl`; legacy AOTF and laser simulations
-  remain here alongside their driver interfaces.
+- **Hardware-free application development** — simulations live in `vxl`.
 
 ## How the package fits
 
@@ -94,19 +93,6 @@ A laser implements `vxl.devices.light.laser.Laser`. A line of an AOTF, or an AOM
 
 The MPDS calibration CLI is `vxl-calibrate-mpds`; install the `mpds-calibration` extra for plotting.
 
-Older laser implementations are retained under `vxl_drivers._legacy.lasers`. They report `laser_archived`, remain
-accessible through `hal.devices`, and cannot be assigned as canonical illumination lasers.
-
-| Legacy hardware | Target | Python support |
-| --- | --- | --- |
-| Vortran Stradus | `vxl_drivers._legacy.lasers.vortran_stradus.VortranStradus` | `vortran-laser` extra |
-| Cobolt Skyra | `vxl_drivers._legacy.lasers.cobolt_skyra.CoboltSkyra` | `pycobolt-laser` extra |
-| Coherent Genesis MX | `vxl_drivers._legacy.lasers.coherent.genesis_mx.GenesisMX` | `coherent-laser` extra |
-| Coherent OBIS LX and LS | `vxl_drivers._legacy.lasers.coherent.obis.ObisLX`, `ObisLS` | `obis-laser` extra |
-| MPB VFL | `vxl_drivers._legacy.lasers.mpb.vfl.MpbVfl` | Serial support included |
-| Oxxius LBX and LCX | `vxl_drivers._legacy.lasers.oxxius.OxxiusLBX`, `OxxiusLCX` | Shared `vxl_drivers._legacy.lasers.oxxius.OxxiusHub` |
-| AA Opto-Electronic MPDSnC | `vxl_drivers._legacy.aotf.mpds.MpdsAotf` | Included `aaopto-aotf` dependency |
-
 ### Power meters
 
 | Hardware | Target | Python support |
@@ -142,15 +128,6 @@ stage before a run depends on them:
 6. The lowest speed an axis holds steady (`SPEED_RANGE_UM_S` guesses 1 µm/s).
 
 To watch a Tiger stage's position live: `uv run python -m vxl_drivers.axes.tiger_stage --port COM3`.
-
-The axis drivers below are on the legacy continuous axis (`vxl._legacy.devices.axes.continuous`), which only the
-legacy app uses.
-
-| Hardware | Target | Python support |
-| --- | --- | --- |
-| ASI Tiger linear axis | `vxl_drivers._legacy.axes.asi.TigerLinearAxis` | Configured with a `TigerHub` |
-| Micronix MMC-100 controller | `vxl_drivers._legacy.axes.mmc.MMCHub` | Serial support included |
-| Micronix MMC-100 linear axis | `vxl_drivers._legacy.axes.mmc.MMCLinearAxis` | Configured with an `MMCHub` |
 
 ## Install vendor support
 

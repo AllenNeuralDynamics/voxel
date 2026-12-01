@@ -146,7 +146,7 @@
 </script>
 
 <div
-  class={['panel bg-image relative min-h-0 min-w-0 overflow-hidden', view.zoomed && 'zoomable', panning && 'panning']}
+  class={['panel relative min-h-0 min-w-0 overflow-hidden bg-image', view.zoomed && 'zoomable', panning && 'panning']}
   bind:clientWidth={width}
   bind:clientHeight={height}
   role="img"
@@ -192,7 +192,7 @@
     {/if}
     {#if bar}
       <span>{bar.label}</span>
-      <i class="bg-on-image block h-[3px] rounded-[1px]" style:width="{bar.px}px"></i>
+      <i class="block h-[3px] rounded-[1px] bg-on-image" style:width="{bar.px}px"></i>
     {/if}
   </div>
 

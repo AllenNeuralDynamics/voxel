@@ -197,7 +197,7 @@
   <div
     class={[
       columns,
-      'px-inset mt-1.5 mb-1 h-ui-md shrink-0 items-center gap-x-2 text-sm @max-[32rem]/stream:flex @max-[32rem]/stream:gap-2'
+      'mt-1.5 mb-1 h-ui-md shrink-0 items-center gap-x-2 px-inset text-sm @max-[32rem]/stream:flex @max-[32rem]/stream:gap-2'
     ]}
   >
     <div class="flex min-w-0 items-center gap-2">
@@ -235,7 +235,7 @@
   </div>
   <!-- Each camera gets an equal share of the height, between a floor and a cap; the lanes and the map take the growth. -->
   <div
-    class="px-inset @container-size min-h-0 flex-1 overflow-y-auto pb-2"
+    class="@container-size min-h-0 flex-1 overflow-y-auto px-inset pb-2"
     style:--rows={Math.max(openCount, 1)}
     style:--folded={cameras.length - openCount}
     style="--row-h: clamp(5.75rem, calc((100cqh - 1.5rem - var(--folded) * 2.6rem) / var(--rows) - 0.375rem), 10rem); --lane-h: clamp(0.75rem, calc((var(--row-h) - 3.75rem) / 3), 1.75rem)"

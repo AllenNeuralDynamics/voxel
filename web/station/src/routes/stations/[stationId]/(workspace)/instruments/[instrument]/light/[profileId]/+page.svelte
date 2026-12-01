@@ -179,7 +179,7 @@
     </div>
   {/snippet}
   {#snippet inspector()}
-    <div class="h-full page-body pt-4">
+    <div class="page-body h-full pt-4">
       {#if node && instrument?.config?.parts[node]}
         <PartPanel id={node} />
       {:else if node && instrument?.deviceConfigs[node]}

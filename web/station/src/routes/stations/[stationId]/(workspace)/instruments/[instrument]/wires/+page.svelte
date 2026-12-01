@@ -231,7 +231,7 @@
     </div>
   {/snippet}
   {#snippet inspector()}
-    <div class="h-full page-body pt-3 pb-3">
+    <div class="page-body h-full pt-3 pb-3">
       {#if picked}
         {@const config = picked.config}
         <Section heading={picked.name} class="min-h-full [&>div]:flex-1">

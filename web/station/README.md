@@ -1,7 +1,7 @@
 # @voxel/station
 
 The new station app, for the new core (`vxl.instrument`, `vxl.station`). Its design is the Lab
-prototype, linked from `notes/plans/station-ui.md`. The old app is `web/legacy`.
+prototype, linked from `notes/plans/station-ui.md`.
 
 From the repository root:
 

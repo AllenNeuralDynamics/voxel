@@ -319,7 +319,7 @@
         order={1}
         class="grid min-w-0 grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)_auto]"
       >
-        <div class="px-inset app-bar min-w-0">
+        <div class="app-bar min-w-0 px-inset">
           <AppBar bar={appBar} history={station.session ? { bar: historyBar, menu: historyMenu } : undefined}>
             {#snippet start()}<StationMenu {selection} />{/snippet}
             {#snippet end()}
@@ -340,7 +340,7 @@
           <Pane bind:this={diagnosticsRef} {...diagnosticsSize} collapsible class="min-h-0 bg-pane">
             <div class="grid h-full min-h-0 grid-rows-[auto_minmax(0,1fr)]">
               <div
-                class="pl-inset flex h-ui-md items-center gap-1 border-b border-line-faint pr-[calc(var(--inset)-0.15rem)]"
+                class="flex h-ui-md items-center gap-1 border-b border-line-faint pr-[calc(var(--inset)-0.15rem)] pl-inset"
               >
                 <h2 class="flex-1 text-sm font-medium text-fg-muted">Diagnostics</h2>
                 <button
@@ -494,7 +494,7 @@
             <button
               type="button"
               class={cn(
-                'px-inset flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2 text-left text-sm whitespace-nowrap hover:bg-tint',
+                'flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2 px-inset text-left text-sm whitespace-nowrap hover:bg-tint',
                 diagnosticsOpen && 'bg-tint'
               )}
               aria-expanded={diagnosticsOpen}
@@ -527,7 +527,7 @@
                 </span>
               {/if}
             </button>
-            {#if !live.docked}<span class="pr-inset flex h-full items-center pl-1"><LasersOff /></span>{/if}
+            {#if !live.docked}<span class="flex h-full items-center pr-inset pl-1"><LasersOff /></span>{/if}
           </div>
         </footer>
       </Pane>
@@ -540,7 +540,7 @@
             pageLink={(path) => ({ href: selection.href(openName ?? '', path) })}
           >
             {#snippet start()}
-              <h2 class="pl-inset flex min-w-0 items-center gap-1.5 font-medium whitespace-nowrap">
+              <h2 class="flex min-w-0 items-center gap-1.5 pl-inset font-medium whitespace-nowrap">
                 {#if openName && openName !== selection.selected}
                   <button
                     type="button"
@@ -562,7 +562,7 @@
 {#snippet logLines()}
   {@const wrap = Prefs.logWrap.get()}
   <section class="flex h-full min-h-0 flex-col" aria-label="Log">
-    <div class="px-inset flex h-ui-sm shrink-0 items-center gap-1 text-sm">
+    <div class="flex h-ui-sm shrink-0 items-center gap-1 px-inset text-sm">
       <h3 class="mr-2 font-medium text-fg-muted">Log</h3>
       <Select
         size="sm"
@@ -606,7 +606,7 @@
     <ol class="flex min-h-0 flex-1 flex-col-reverse overflow-y-auto py-2 font-mono text-sm">
       {#each shownLog.toReversed() as line (line.seq)}
         <li
-          class={cn('px-inset grid grid-cols-[5rem_minmax(0,1fr)_auto] gap-x-3 hover:bg-tint', wrap && 'items-start')}
+          class={cn('grid grid-cols-[5rem_minmax(0,1fr)_auto] gap-x-3 px-inset hover:bg-tint', wrap && 'items-start')}
         >
           <time class="text-fg-faint" datetime={line.emitted_at}>{logTime(line.emitted_at)}</time>
           <span

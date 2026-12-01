@@ -919,7 +919,7 @@ end and the duration. A grip that is not `shown` appears under the pointer. -->
     {/if}
   {/snippet}
   {#snippet inspector()}
-    <div class="h-full page-body pt-3 pb-3">
+    <div class="page-body h-full pt-3 pb-3">
       {#if picked && timelines[picked.generator]}
         {@const generator = picked.generator}
         {@const timeline = timelines[generator]}

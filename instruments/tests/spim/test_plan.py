@@ -1,6 +1,7 @@
 from collections.abc import Callable
 from typing import Any
 
+import numpy as np
 import pytest
 from vxl_instruments.spim.plan import PlannedTask, Planner, Unplanned, Volume
 from vxl_instruments.spim.task import SPIMTask
@@ -277,3 +278,61 @@ def test_the_same_plan_gives_the_same_fingerprint_and_a_change_gives_another() -
     assert len(first) == 12
     smaller = _sensor(3.76, 14192, 10000)
     assert _planner(example, smaller, tasks).plan().fingerprint != first
+
+
+def _turned(data: dict[str, Any]) -> None:
+    """The camera turned 30° about its own axis."""
+    data["rig"]["optics"]["camera"] = {"width": {"x": 0.5, "y": 0.8660254}, "height": {"x": -0.8660254, "y": 0.5}}
+
+
+def _open_top(data: dict[str, Any]) -> None:
+    """The frame slanted the other way, +X and -Z, as a view from below."""
+    data["rig"]["optics"]["camera"] = {"width": {"y": 1}, "height": {"x": 1, "z": -1}}
+
+
+def _dual_view(data: dict[str, Any]) -> None:
+    """Cameras 1 and 3 slanted at +45° in X and Z, cameras 2 and 4 at -45°."""
+    for camera, sign in (("cam_1", 1), ("cam_2", -1), ("cam_3", 1), ("cam_4", -1)):
+        data["rig"]["optics"][camera] = {"width": {"y": 1}, "height": {"x": 1, "z": sign}}
+
+
+def _times_imaged(volumes: list[Volume], camera: str, points: np.ndarray) -> np.ndarray:
+    """How many volumes image each point with ``camera``, out to the outer edges of the first and last pixels. Each
+    column of ``points`` is z, y, x, 1."""
+    counts = np.zeros(points.shape[1])
+    for volume in volumes:
+        transform = volume.transforms[camera]
+        index = np.linalg.solve(transform.matrix, points)[:3]
+        shape = np.array(transform.shape, dtype=float)[:, None]
+        counts += np.all((index >= -0.5) & (index <= shape - 0.5), axis=0)
+    return counts
+
+
+@pytest.mark.parametrize(
+    ("name", "edit", "profile", "region"),
+    [
+        ("z-step.yaml", None, "gfp", _box([0, 100], x=(0, 6000), y=(0, 6000))),
+        ("z-step.yaml", _turned, "gfp", _box([0, 100], x=(0, 6000), y=(0, 6000))),
+        ("x-sweep-oblique.yaml", None, "gfp", _box([0, 600], y=(0, 2000), z=(0, 1200))),
+        ("x-sweep-oblique.yaml", _open_top, "gfp", _box([0, 600], y=(0, 2000), z=(0, 1200))),
+        ("z-step-4-cameras.yaml", _dual_view, "round_1", _box([0, 100], x=(0, 6000), y=(0, 6000))),
+    ],
+    ids=["square", "turned", "oblique", "open_top", "dual_view"],
+)
+def test_every_camera_of_the_profile_images_every_point_of_the_region(
+    name: str, edit: Callable[[dict[str, Any]], None] | None, profile: str, region: dict[str, Any]
+) -> None:
+    example = _edited(name, edit) if edit else load_file(TEMPLATES / name)
+    plans = _planner(example, _sensor(6.5, 2048, 2048), {"t": (region, [profile])}).plan()
+    assert plans.fingerprint is not None, plans.tasks
+    volumes = list(plans.volumes)
+    planned = SPIMTask.complete({"id": "t", "region": region, "profiles": [profile]}, example.default.task)
+    lines = []
+    for axis in ("z", "y", "x"):
+        extent = planned.region.extent(axis)
+        lines.append(np.linspace(extent.low + 1e-3, extent.high - 1e-3, 15))
+    grid = np.meshgrid(*lines, indexing="ij")
+    points = np.stack([*(g.ravel() for g in grid), np.ones(grid[0].size)])
+    for camera in volumes[0].transforms:
+        missed = np.mean(_times_imaged(volumes, camera, points) == 0)
+        assert missed == 0, f"{camera} never images {missed:.1%} of the region"

@@ -20,7 +20,6 @@ classifiers = [
 dependencies = [
     "rigup",
     "vxlib",
-    "vxl-records",
     "msgpack>=1.1.0",
     "numpy>=2.3.4",
     "numcodecs>=0.16.5",
@@ -46,11 +45,6 @@ web = [
     "websockets>=15.0.1",
     "uvloop; platform_system != 'Windows'",
 ]
-qt = [
-    "PySide6>=6.8.0",
-    "qasync>=0.27.1",
-    "qtawesome>=1.4.0",
-]
 
 [project.scripts]
 vxl = "vxl.cli:main"
@@ -73,15 +67,12 @@ members = [
     "vxlib",
     "omezarr",
     "bench",
-    "records",
-    "prototypes",
 ]
 
 [tool.uv.sources]
 ome-zarr-writer = { workspace = true }
 rigup = { workspace = true }
 vxlib = { workspace = true }
-vxl-records = { workspace = true }
 vxl-instruments = { workspace = true }
 
 [dependency-groups]
@@ -106,7 +97,6 @@ testpaths = [
     "drivers/tests",
     "instruments/tests",
     "omezarr/tests",
-    "records/tests",
     "rigup/tests",
     "vxlib/tests",
 ]

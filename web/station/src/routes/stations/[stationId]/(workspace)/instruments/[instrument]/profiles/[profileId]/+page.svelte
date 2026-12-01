@@ -197,7 +197,7 @@
 
 <ProfileBar place="profiles" label="Profiles" />
 
-<div class="flex h-full page-body flex-col gap-5 pt-4">
+<div class="page-body flex h-full flex-col gap-5 pt-4">
   {#if instrument && profile}
     <div class="flex flex-col gap-1">
       <div class="flex items-center gap-4">
