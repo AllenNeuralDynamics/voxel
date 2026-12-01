@@ -1,4 +1,5 @@
 import math
+from typing import Any
 
 import pytest
 from pydantic import ValidationError
@@ -201,5 +202,6 @@ def test_invalid_selection_arguments():
         calibration.inverse(0.5, strategy="nearest")
     with pytest.raises(ValueError, match="only valid"):
         calibration.inverse(0.5, reference=0)
+    unknown: Any = "first"
     with pytest.raises(ValueError, match="unknown inverse strategy"):
-        calibration.inverse(0.5, strategy="first")  # pyright: ignore[reportArgumentType]
+        calibration.inverse(0.5, strategy=unknown)

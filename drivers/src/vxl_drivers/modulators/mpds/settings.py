@@ -83,10 +83,8 @@ def validate_monotonic(mapping: CalibrationModel) -> None:
         changes = [b - a for a, b in pairwise(values)]
     else:
         derivative = Polynomial(mapping.coefficients).deriv().trim()
-        roots = [
-            float(root.real) for root in derivative.roots() if abs(root.imag) <= 1e-9 and lower < root.real < upper
-        ]
-        knots = [lower, *sorted(set(roots)), upper]
+        roots = [root.real for root in map(complex, derivative.roots()) if abs(root.imag) <= 1e-9]
+        knots = [lower, *sorted({root for root in roots if lower < root < upper}), upper]
         changes = [float(derivative((a + b) / 2)) for a, b in pairwise(knots)]
     if not (all(value > 0 for value in changes) or all(value < 0 for value in changes)):
         raise ValueError("calibration must be strictly monotonic over the RF operating interval")

@@ -1,3 +1,5 @@
+from typing import Any
+
 import pytest
 from pydantic import BaseModel, ValidationError
 from vxlib.vector import IVec2D, UIVec3D, Vec2D, Vec3D
@@ -44,8 +46,9 @@ def test_integer_vectors_reject_fractions() -> None:
 
 
 def test_vectors_are_built_with_named_components() -> None:
+    untyped: Any = Vec2D
     with pytest.raises(TypeError):
-        Vec2D(1.0, 2.0)  # pyright: ignore[reportCallIssue]
+        untyped(1.0, 2.0)
     with pytest.raises(ValueError, match="non-negative"):
         UIVec3D(x=1, y=-1, z=0)
 

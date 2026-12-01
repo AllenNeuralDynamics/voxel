@@ -161,7 +161,7 @@
   </div>
 {/snippet}
 
-<div class="@container h-full page-body">
+<div class="@container page-body h-full">
   <!-- Wide pages have no name above the first box, so it gets more top room. -->
   <div class="flex flex-col gap-5 pt-3 @3xl:pt-5">
     {@render band('Appearance', appearance)}

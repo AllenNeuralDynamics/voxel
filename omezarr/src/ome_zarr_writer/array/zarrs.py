@@ -91,6 +91,8 @@ def _apply_s3_env(store: S3Store) -> None:
         if resolved is None:
             raise RuntimeError(f"could not resolve AWS credentials for profile {creds.name!r}")
         frozen = resolved.get_frozen_credentials()
+        if frozen.access_key is None or frozen.secret_key is None:
+            raise RuntimeError(f"AWS credentials for profile {creds.name!r} have no access key or secret key")
         os.environ["AWS_ACCESS_KEY_ID"] = frozen.access_key
         os.environ["AWS_SECRET_ACCESS_KEY"] = frozen.secret_key
         if frozen.token:

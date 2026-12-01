@@ -102,7 +102,7 @@
 </script>
 
 <div class="grid h-full min-w-0 grid-rows-[auto_minmax(0,1fr)_auto] bg-pane">
-  <div class="pr-inset app-bar min-w-0 gap-2">
+  <div class="app-bar min-w-0 gap-2 pr-inset">
     {@render start()}
     <span class="min-w-3 flex-1"></span>
     {@render controls?.()}
@@ -126,7 +126,7 @@
               {#snippet child({ props })}
                 <section
                   {...props}
-                  class="bg-image text-on-image relative h-full"
+                  class="relative h-full bg-image text-on-image"
                   aria-label="Live view"
                   inert={!connected}
                   bind:clientWidth={imageWidth}
@@ -142,7 +142,7 @@
                     {/each}
                   </div>
                   {#if liveView.error}
-                    <p class="text-on-image-muted absolute inset-0 grid place-items-center p-4 text-center text-sm">
+                    <p class="absolute inset-0 grid place-items-center p-4 text-center text-sm text-on-image-muted">
                       {liveView.error}
                     </p>
                   {/if}
@@ -209,7 +209,7 @@
       <button
         type="button"
         class={cn(
-          'px-inset flex h-full min-w-0 flex-1 cursor-pointer items-center gap-3 text-sm hover:bg-tint',
+          'flex h-full min-w-0 flex-1 cursor-pointer items-center gap-3 px-inset text-sm hover:bg-tint',
           streamOpen && 'bg-tint'
         )}
         aria-expanded={streamOpen}
@@ -264,7 +264,7 @@
           {/if}
         </span>
       </button>
-      <span class="pr-inset flex h-full items-center pl-1"><LasersOff /></span>
+      <span class="flex h-full items-center pr-inset pl-1"><LasersOff /></span>
     </div>
   </footer>
 </div>

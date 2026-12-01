@@ -111,11 +111,11 @@
 {/snippet}
 
 <section class="flex h-full min-h-0 flex-col" aria-label="Power">
-  <div class="px-inset mt-1.5 mb-1 flex h-ui-md shrink-0 items-center gap-2">
+  <div class="mt-1.5 mb-1 flex h-ui-md shrink-0 items-center gap-2 px-inset">
     <h3 class="flex-1 text-sm font-medium text-fg-muted">Power</h3>
     <Button variant="outline" size="xs" disabled={!session} onclick={() => session?.lightsOff()}>Lights off</Button>
   </div>
-  <div class="px-inset min-h-0 flex-1 overflow-y-auto pb-2">
+  <div class="min-h-0 flex-1 overflow-y-auto px-inset pb-2">
     <!-- `relative` anchors the sr-only header row, so a closed panel clips it. -->
     <div
       role="table"

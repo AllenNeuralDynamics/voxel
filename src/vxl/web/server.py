@@ -81,7 +81,7 @@ _LIST = (
     "WHERE archived_at_us IS NULL AND created_at_us >= ? AND created_at_us < ? AND (created_at_us, id) < (?, ?)"
 )
 _NEWEST_FIRST = " ORDER BY created_at_us DESC, id DESC LIMIT ?"
-_ACQUISITIONS = {
+_ACQUISITIONS: dict[tuple[str, ...], str] = {
     (): _LIST + _NEWEST_FIRST,
     ("status",): _LIST + " AND status = ?" + _NEWEST_FIRST,
     ("instrument",): _LIST + " AND instrument = ?" + _NEWEST_FIRST,

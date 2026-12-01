@@ -9,7 +9,7 @@ const VIA_KIT = { regex: '^(\\.\\./)+kit(/|$)', message: 'Import the kit through
 
 export default defineConfig({
   plugins: [tailwindcss(), kitIcons(), sveltekit()],
-  // Its own port, so it runs next to the station app (5273) and the legacy app (5274).
+  // Its own port, so it runs next to the station app (5273).
   server: { port: 5275 },
   lint: {
     ignorePatterns: ['static/**'],

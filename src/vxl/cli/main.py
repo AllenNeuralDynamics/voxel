@@ -4,7 +4,6 @@ import argparse
 import sys
 from collections.abc import Sequence
 from importlib import import_module
-from ipaddress import IPv4Address
 from pathlib import Path
 from types import ModuleType
 from typing import TextIO
@@ -15,8 +14,6 @@ from .node import serve as serve_node
 from .station import initialize
 from .station import run_check as check_station
 from .station import start as start_station
-
-_DEFAULT_HOST = str(IPv4Address(0))
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -47,19 +44,6 @@ def build_parser() -> argparse.ArgumentParser:
     shell.add_argument("devices", nargs="*", help="devices to open at start; the first becomes active")
     shell.add_argument("--log", type=Path, help="append a transcript to this file")
 
-    legacy = _group(products, "legacy", "the legacy applications, until they are removed")
-    web = legacy.add_parser("web", help="launch the legacy web application")
-    web.add_argument("--host", default=_DEFAULT_HOST, help="bind address (default: all interfaces)")
-    web.add_argument("--port", type=int, default=8001, help="web server port")
-    web.add_argument("--debug", action="store_true", help="enable debug logging")
-    qt = legacy.add_parser("qt", help="launch the legacy Qt application")
-    qt.add_argument("config", nargs="?", type=Path, help="instrument configuration path")
-    qt.add_argument("-v", "--verbose", action="store_true", help="enable verbose logging")
-    check = legacy.add_parser("check", help="statically validate legacy instrument configs")
-    check.add_argument("paths", nargs="*", type=Path, help="config files, instrument directories, or collections")
-    check.add_argument("--json", action="store_true", dest="as_json", help="emit machine-readable JSON")
-    _identity(legacy.add_parser("init", help="create the legacy station's station.yaml"))
-    legacy.add_parser("import-catalog", help="import the legacy file catalog into the legacy records")
     return parser
 
 
@@ -98,19 +82,6 @@ def _start_station(*, headless: bool, output: TextIO, errors: TextIO) -> int:
     return start_station(service.StationService, headless=headless, output=output, errors=errors)
 
 
-def _legacy_web(args: argparse.Namespace, errors: TextIO) -> int:
-    web_app = _load_optional("vxl._legacy.web.app", "web", errors)
-    if web_app is None:
-        return 2
-    web_app.serve(host=args.host, port=args.port, debug=args.debug)
-    return 0
-
-
-def _legacy() -> ModuleType:
-    """The legacy commands, loaded only when one runs, so the other commands never import the legacy app."""
-    return import_module("vxl.cli.legacy")
-
-
 def run(
     argv: Sequence[str] | None = None,
     *,
@@ -137,19 +108,6 @@ def run(
             return 0
         case "devices", "shell":
             return run_devices(args.config, args.devices, log=args.log)
-        case "legacy", "web":
-            return _legacy_web(args, errors)
-        case "legacy", "qt":
-            qt_app = _load_optional("vxl._legacy.qt.app", "qt", errors)
-            if qt_app is None:
-                return 2
-            return qt_app.launch(args.config, verbose=args.verbose)
-        case "legacy", "check":
-            return _legacy().run_check(args.paths, as_json=args.as_json, output=output)
-        case "legacy", "init":
-            return _legacy().initialize_legacy(args.name, station_id=args.station_id, output=output, errors=errors)
-        case "legacy", "import-catalog":
-            return _legacy().import_catalog(output=output, errors=errors)
         case product, action:
             raise AssertionError(f"Unhandled command: {product} {action}")
 

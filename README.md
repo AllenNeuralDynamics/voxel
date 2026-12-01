@@ -7,21 +7,21 @@
 
 Voxel is an application-first microscopy platform built from reusable Python components. It brings local and
 distributed hardware under one control model, coordinates preview and acquisition workflows, streams datasets into
-storage, and records operational history through web and desktop interfaces.
+storage, and records operational history through a web interface.
 
 > [!WARNING]
 > Voxel is under active development. APIs and configuration schemas may change before the first stable release.
 
 ## Highlights
 
-- **One microscope application** — operate a station through the Svelte web interface, with an early PySide desktop
-  interface for native workflows; use the unified CLI to configure and launch the application and its device nodes.
+- **One microscope application** — operate a station through the Svelte web interface; use the unified CLI to
+  configure and launch the station and its device nodes.
 - **Local or distributed hardware** — [rigup](rigup/) presents in-process devices and devices hosted on remote nodes
   through the same typed asynchronous API.
 - **Acquisition-aware state** — configure imaging profiles, optical routing, specimen metadata, traversal, and
   acquisition tasks as validated instrument state.
 - **Streaming data and preview** — deliver live preview frames while writing multiscale OME-Zarr acquisitions.
-- **Durable records** — retain acquisition manifests, reusable presets, and structured operational logs in SQLite.
+- **Durable records** — retain acquisition manifests and structured operational logs in SQLite.
 - **Hardware-free exploration** — run a complete simulated microscope before connecting physical devices.
 
 ## Try the simulated microscope
@@ -35,14 +35,15 @@ cd voxel
 
 uv sync --all-packages --extra web
 vp -C web install --frozen-lockfile
-vp -C web/legacy build
+vp -C web/station build
 
-uv run vxl legacy init --name my-microscope
-uv run vxl legacy web
+uv run vxl station init --name my-microscope
+uv run vxl station start
 ```
 
-Open [http://localhost:8001](http://localhost:8001), create an instrument from the `simulated-local` template, and
-open it. The simulated configuration exercises the application without requiring microscope hardware.
+Open [http://localhost:8000](http://localhost:8000). Instruments are folders under `~/.voxel/instruments/`; starter
+templates, including simulated ones, ship in
+[`instruments/src/vxl_instruments/spim/templates/`](instruments/src/vxl_instruments/spim/templates/).
 
 Station initialization is a one-time operation that writes `~/.voxel/station.yaml`. Remote device nodes do not need
 a station configuration; they use an optional `~/.voxel/system.yaml`, `VOXEL_*` environment variables, or defaults.
@@ -56,49 +57,20 @@ records, and by default image data is written there too.
 | `VOXEL_STORE` | Image data | `~/.voxel/store` |
 | `VOXEL_SCRATCH` | Data staged here before upload to an object store | `~/.voxel/scratch` |
 
-The Qt interface is an early implementation and does not yet cover the complete web workflow. To try it, install the
-Qt dependencies and launch the same station:
+## Instruments
 
-```bash
-uv sync --all-packages --extra qt
-uv run vxl legacy qt
-```
-
-## Use the instrument API
-
-The application is built around a reusable `Instrument` API. An instrument can be opened directly without creating
-a `Station`; callers provide persistent records and retain explicit control of hardware lifetime.
-
-```python
-from pathlib import Path
-
-from vxl._legacy.instrument import Instrument
-from vxl_records import SQLiteRecords
-
-records = SQLiteRecords(
-    Path("records.sqlite3"),
-    resolve_root=lambda spec: Path("data") / spec.path,
-)
-instrument = Instrument.from_path("my-microscope.voxel", records=records)
-
-await instrument.open()
-try:
-    await instrument.set_active_profile("single_gfp")
-    await instrument.start_preview()
-finally:
-    await instrument.close()
-```
-
-An instrument directory contains `config.yaml`, the hardware definition and configured defaults, and `state.json`,
-the current operator-editable acquisition state.
+The application is built around a reusable `Instrument` (`vxl.instrument`); instrument kinds such as SPIM
+(`vxl_instruments.spim`) subclass it. An instrument folder, `<name>.voxel`, holds `rig.yaml`, the hardware
+definition; `default.yaml`, the configured defaults; and `state.json`, the current operator-editable state. A
+`Station` opens 1 instrument at a time.
 
 ## How Voxel fits together
 
 ```mermaid
 flowchart TD
-    interfaces["Web · Qt · CLI"] --> station["Station<br/>application lifecycle and live state"]
+    interfaces["Web · CLI"] --> station["Station<br/>application lifecycle and live state"]
     station -->|opens and supervises| instrument["Instrument<br/>hardware and acquisition behavior"]
-    station -->|provides| records["VoxelRecords<br/>SQLite metadata, presets, and logs"]
+    station -->|provides| records["Records<br/>SQLite acquisitions and logs"]
     instrument -->|records lifecycle| records
     instrument -->|controls through| rigup["rigup device handles"]
     rigup --> local["local devices"]
@@ -109,7 +81,7 @@ flowchart TD
 - **Instrument** owns opened hardware, persisted acquisition state, preview, and acquisition behavior.
 - **Station** owns application lifecycle for at most one active instrument session and publishes complete state and
   preview streams to application interfaces.
-- **VoxelRecords** stores acquisition metadata, presets, and logs. Image data is written separately as OME-Zarr
+- **Records** (`vxl.records`) store acquisition metadata and logs. Image data is written separately as OME-Zarr
   datasets to configured storage.
 
 ## Workspace packages
@@ -119,13 +91,13 @@ interfaces; the other distributions have narrower library boundaries.
 
 | Package | Responsibility |
 | --- | --- |
-| [`vxl`](src/vxl/) | Instrument and station runtimes, device abstractions, CLI, and web and Qt interfaces |
+| [`vxl`](src/vxl/) | Instrument and station runtimes, records, device abstractions, CLI, and the web server |
+| [`vxl-instruments`](instruments/) | Instrument kinds, such as SPIM, and their starter templates |
 | [`rigup`](rigup/) | Typed local and network-transparent device control |
 | [`vxl-drivers`](drivers/) | Implementations for supported cameras, stages, lasers, and related hardware |
-| [`vxl-records`](records/) | SQLite-backed acquisition, preset, and log records |
 | [`ome-zarr-writer`](omezarr/) | Streaming multiscale OME-Zarr writing |
 | [`vxlib`](vxlib/) | Shared reactive primitives, schemas, and utilities |
-| [`web/legacy`](web/legacy/) | SvelteKit frontend compiled into `vxl._legacy.web` package data |
+| [`web/station`](web/station/) | The station's SvelteKit app, compiled into `vxl.web.station` package data |
 | [`web/kit`](web/kit/) | Shared Svelte UI kit used by the web apps |
 
 The non-published [`bench`](bench/) workspace contains OME-Zarr performance and behavior benchmarks.
@@ -150,7 +122,7 @@ uv run pytest
 vp -C web run -r check
 ```
 
-For frontend development, run `vp -C web/legacy dev` beside `uv run vxl legacy web`. Build the frontend and Python
+For frontend development, run `vp -C web/station dev` beside `uv run vxl station start`. Build the frontend and Python
 release artifacts together with `uv run scripts/build.py`.
 
 Package-specific boundaries and workflows are documented in their respective READMEs. Types and docstrings remain

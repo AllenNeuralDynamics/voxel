@@ -341,11 +341,11 @@
 >
   <!-- Heading backgrounds reach into the gutters to hide card shadows scrolling under them. The top gap sits
   outside the scroll area so nothing scrolls through it. -->
-  <div class="px-inset mt-2 flex min-h-0 flex-col overflow-y-auto">
+  <div class="mt-2 flex min-h-0 flex-col overflow-y-auto px-inset">
     {#if layout && session}
       {#each groups as group, index (group.key)}
         <div
-          class="-mx-inset px-inset sticky z-10 flex h-ui-sm shrink-0 items-center gap-2 bg-pane"
+          class="sticky z-10 -mx-inset flex h-ui-sm shrink-0 items-center gap-2 bg-pane px-inset"
           style:top="calc({index} * var(--ui-sm))"
           style:bottom="calc({groups.length - 1 - index} * var(--ui-sm))"
         >
@@ -394,7 +394,7 @@
     {/if}
   </div>
   {#if wanted}
-    <footer class="px-inset flex items-center justify-end gap-2 border-t border-line-muted bg-shell py-2">
+    <footer class="flex items-center justify-end gap-2 border-t border-line-muted bg-shell px-inset py-2">
       <Button variant="secondary" onclick={() => (waiting = null)}>Discard</Button>
       <Button onclick={apply}>Apply</Button>
     </footer>

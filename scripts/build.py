@@ -8,7 +8,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 WEB = ROOT / "web"
-APPS = (WEB / "station", WEB / "legacy")
+APPS = (WEB / "station",)
 
 
 def _run(command: list[str], *, cwd: Path) -> None:

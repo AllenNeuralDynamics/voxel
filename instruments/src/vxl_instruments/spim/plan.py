@@ -33,6 +33,8 @@ type Stop = tuple[int, int, int]
 type _Setup = tuple[tuple[DeviceId, AxisPosition], ...]
 
 _COUNT_TOLERANCE = 1e-9
+_AREA_TOLERANCE = 1e-12
+_FIT_TOLERANCE = 1e-9
 _ZERO = Vec3D(z=0.0, y=0.0, x=0.0)
 
 
@@ -402,7 +404,7 @@ class Planner:
     @staticmethod
     def _shared(frames: Iterable[Transform], axes: Sequence[SpecimenAxis]) -> dict[SpecimenAxis, Span]:
         """The span on each of ``axes`` that every frame sees. Raise ``ValueError`` when they share none."""
-        bounds = [frame.bounds() for frame in frames]
+        bounds = [Planner._inside(frame, axes) for frame in frames]
         shared: dict[SpecimenAxis, Span] = {
             axis: Span(max(b[axis].low for b in bounds), min(b[axis].high for b in bounds)) for axis in axes
         }
@@ -411,10 +413,44 @@ class Planner:
         return shared
 
     @staticmethod
+    def _inside(frame: Transform, axes: Sequence[SpecimenAxis]) -> dict[SpecimenAxis, Span]:
+        """The largest box on the 2 tiled ``axes`` that ``frame`` images in full, around the middle of its shadow on
+        them: the frame's bounds when its edges lie along the axes, and less when it is turned. Raise ``ValueError``
+        when the shadow has no area."""
+        a, b = axes
+        _, rows, columns = frame.shape
+        middle = frame.position((0, (rows - 1) / 2, (columns - 1) / 2))
+        # The shadow is the middle plus s * u + t * v, with s and t from -1 to 1.
+        u = (getattr(frame.steps[1], a) * rows / 2, getattr(frame.steps[1], b) * rows / 2)
+        v = (getattr(frame.steps[2], a) * columns / 2, getattr(frame.steps[2], b) * columns / 2)
+        area = abs(u[0] * v[1] - v[0] * u[1])
+        if area < _AREA_TOLERANCE:
+            raise ValueError(f"A camera frame sees no area on {a} and {b}.")
+        # A box of half sizes (da, db) fits when p * da + q * db <= 1 and r * da + w * db <= 1.
+        p, q, r, w = abs(v[1]) / area, abs(v[0]) / area, abs(u[1]) / area, abs(u[0]) / area
+        candidates: list[tuple[float, float]] = []
+        if p and q:
+            candidates.append((1 / (2 * p), 1 / (2 * q)))
+        if r and w:
+            candidates.append((1 / (2 * r), 1 / (2 * w)))
+        if determinant := p * w - q * r:
+            candidates.append(((w - q) / determinant, (p - r) / determinant))
+        fits = [
+            (da, db)
+            for da, db in candidates
+            if da > 0 and db > 0 and p * da + q * db <= 1 + _FIT_TOLERANCE and r * da + w * db <= 1 + _FIT_TOLERANCE
+        ]
+        da, db = max(fits, key=lambda half: half[0] * half[1])
+        return {
+            a: Span(getattr(middle, a) - da, getattr(middle, a) + da),
+            b: Span(getattr(middle, b) - db, getattr(middle, b) + db),
+        }
+
+    @staticmethod
     def _overlap(footprint: Footprint, values: Mapping[SpecimenAxis, list[float]]) -> dict[SpecimenAxis, float]:
         """How much of ``footprint`` the nearest neighboring stop sees again on each tiled axis, as a fraction. It is
         below 0 when there is a gap."""
-        bounds = footprint.frame.bounds()
+        bounds = Planner._inside(footprint.frame, tuple(values))
         overlap: dict[SpecimenAxis, float] = {}
         for axis, line in values.items():
             if len(line) > 1:

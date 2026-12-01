@@ -115,10 +115,10 @@
 </div>
 {#if session && blocks.length > 0}
   {#if refused}
-    <p class="px-inset shrink-0 bg-danger-tint py-2 text-sm text-danger-fg" role="alert">{refused}</p>
+    <p class="shrink-0 bg-danger-tint px-inset py-2 text-sm text-danger-fg" role="alert">{refused}</p>
   {/if}
   <div
-    class="px-inset box-content flex min-h-ui-sm shrink-0 items-center gap-2 border-t border-line-muted bg-shell py-2 text-sm"
+    class="box-content flex min-h-ui-sm shrink-0 items-center gap-2 border-t border-line-muted bg-shell px-inset py-2 text-sm"
   >
     <label class="flex cursor-pointer items-center gap-2.5">
       <Checkbox

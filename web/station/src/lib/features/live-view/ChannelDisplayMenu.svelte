@@ -144,7 +144,7 @@
           aria-label="Range high"
         />
       </div>
-      <div class="bg-image rounded-sm px-1.5 pt-1.5 pb-1" style:--plot-h="60px">
+      <div class="rounded-sm bg-image px-1.5 pt-1.5 pb-1" style:--plot-h="60px">
         <LevelsPlot {camera} />
       </div>
       <div class="grid grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)] items-center gap-1.5">

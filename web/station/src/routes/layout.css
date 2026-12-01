@@ -66,13 +66,13 @@
 
 /* The bar at the foot of a pane: the page's Log and Issues tabs, and the Live profile's status. */
 @utility status-bar {
-  @apply h-status-bar flex shrink-0 items-center border-t border-line-muted bg-shell;
+  @apply flex h-status-bar shrink-0 items-center border-t border-line-muted bg-shell;
 }
 
 /* The part of a page that scrolls. It is a placed box, so an absolutely placed part inside it with no placed ancestor
  * of its own, such as `sr-only` text, is placed from it and scrolls with it. */
 @utility page-body {
-  @apply px-inset relative overflow-y-auto pb-5;
+  @apply relative overflow-y-auto px-inset pb-5;
 }
 
 /* The dotted strip at the left of a card that drags it. */

@@ -310,7 +310,7 @@
 {/snippet}
 
 {#if task}
-  <div class="flex h-full page-body flex-col gap-4 pt-4">
+  <div class="page-body flex h-full flex-col gap-4 pt-4">
     {#if otherAlerts.length > 0 && !disabled}
       <ul class="flex flex-col gap-0.5 text-sm">
         {#each otherAlerts as alert, at (at)}

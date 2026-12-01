@@ -67,7 +67,7 @@
   >
     <div class="flex min-h-0 flex-col overflow-y-auto @[72rem]/run:contents">
       <div
-        class="px-inset relative pt-2.5 pb-5 @[72rem]/run:row-span-3 @[72rem]/run:min-h-0 @[72rem]/run:overflow-y-auto @[72rem]/run:border-r @[72rem]/run:border-line-faint"
+        class="relative px-inset pt-2.5 pb-5 @[72rem]/run:row-span-3 @[72rem]/run:min-h-0 @[72rem]/run:overflow-y-auto @[72rem]/run:border-r @[72rem]/run:border-line-faint"
       >
         <Section heading="Tasks">
           {#if tasks.length > 0}
@@ -87,7 +87,7 @@
                   <Sortable.Handle
                     item={task}
                     disabled={!session || acquisition !== undefined}
-                    class="grip mr-2 w-3 shrink-0 cursor-grab touch-none rounded-l-lg text-line-faint hover:bg-tint hover:text-fg-faint active:cursor-grabbing"
+                    class="mr-2 w-3 shrink-0 cursor-grab touch-none rounded-l-lg grip text-line-faint hover:bg-tint hover:text-fg-faint active:cursor-grabbing"
                   >
                     <span class="sr-only">Move {task.id}</span>
                   </Sortable.Handle>
@@ -128,7 +128,7 @@
     </div>
 
     <div
-      class="px-inset min-h-0 overflow-y-auto border-t border-line-faint pt-2.5 pb-3 @[72rem]/run:col-start-2 @[72rem]/run:row-span-3 @[72rem]/run:row-start-1 @[72rem]/run:border-t-0"
+      class="min-h-0 overflow-y-auto border-t border-line-faint px-inset pt-2.5 pb-3 @[72rem]/run:col-start-2 @[72rem]/run:row-span-3 @[72rem]/run:row-start-1 @[72rem]/run:border-t-0"
     >
       <RunCard />
     </div>

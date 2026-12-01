@@ -139,7 +139,7 @@
   {/if}
 {/snippet}
 
-<div class="h-full page-body pt-3">
+<div class="page-body h-full pt-3">
   <Section heading="Colormaps" class="max-w-240">
     <Sortable.Root
       items={colormaps.groups}

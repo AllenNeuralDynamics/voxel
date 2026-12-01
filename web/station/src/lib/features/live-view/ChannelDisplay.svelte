@@ -13,7 +13,7 @@
   const name = $derived(displayName(channel));
 </script>
 
-<div class={['card bg-image-card min-w-0 rounded-[2px] px-1.5 pt-1.5 pb-1', !liveView.inPreview(camera) && 'off']}>
+<div class={['card min-w-0 rounded-[2px] bg-image-card px-1.5 pt-1.5 pb-1', !liveView.inPreview(camera) && 'off']}>
   {#if liveView.profileId}
     <ChannelDisplayMenu
       profileId={liveView.profileId}

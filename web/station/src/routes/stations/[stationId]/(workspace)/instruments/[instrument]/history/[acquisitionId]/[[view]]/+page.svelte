@@ -131,7 +131,7 @@
 {/snippet}
 
 {#if record}
-  <div class="flex page-body flex-col gap-4 pt-4">
+  <div class="page-body flex flex-col gap-4 pt-4">
     <div class="flex items-baseline gap-3">
       <h1 class="min-w-0 flex-1 truncate text-xl">{created ? `${date(created)}, ${time(created)}` : ''}</h1>
       <span class="text-fg-muted">{@render status(record.status)}</span>

@@ -1,3 +1,13 @@
+<script module lang="ts">
+  import { SvelteMap } from 'svelte/reactivity';
+
+  import type { Viewport } from './geometry';
+
+  // Each instrument's zoom and pan while the tab is open, so they outlast a page change; a reload fits home again.
+  const viewports = new SvelteMap<string, Viewport | null>();
+  const strips = new SvelteMap<string, [number, number] | null>();
+</script>
+
 <script lang="ts">
   import type { Snippet } from 'svelte';
 
@@ -21,7 +31,7 @@
   import AxesMark from './AxesMark.svelte';
   import AxisStrip from './AxisStrip.svelte';
   import type { MenuSelection, NavigationTarget } from './context';
-  import { type Bounds, Geometry, type Point, type Viewport } from './geometry';
+  import { type Bounds, Geometry, type Point } from './geometry';
   import LastRun from './LastRun.svelte';
   import Position from './Position.svelte';
   import { StagePlan, type Tile } from './stage-plan.svelte';
@@ -95,7 +105,6 @@
     return Geometry.union(parts);
   });
 
-  let viewport = $state<Viewport | null>(null);
   let marquee = $state<Bounds | null>(null);
   let hovered = $state<Tile | null>(null);
   let tip = $state(false);
@@ -308,6 +317,7 @@
         target={target[axes.w] ?? null}
         {unit}
         disabled={running}
+        bind:zoomed={() => strips.get(name) ?? null, (next) => strips.set(name, next)}
         onmove={(value) => move({ [axes.w]: value })}
       />
       <div class="relative min-h-0 min-w-0 flex-1">
@@ -317,7 +327,7 @@
           reach={frame ? { width: frame.width / 2, height: frame.height / 2 } : undefined}
           {specimen}
           {home}
-          bind:viewport
+          bind:viewport={() => viewports.get(name) ?? null, (next) => viewports.set(name, next)}
           bind:marquee
           {menu}
           onclick={(_, names, screen) => {

@@ -7,9 +7,8 @@ processing and composition.
 
 "Live" names the frames; "preview" names the instrument's mode of exploring by hand. Frames also flow during a run.
 
-The new core (`vxl.station`) implements the path from the camera to the feed's frame topics, the planes, and the
-viewport. The web layer and the Qt app still use the old instrument (`vxl._legacy.instrument`,
-`vxl._legacy.station`); they move to the new core later.
+The core (`vxl.station`) implements the path from the camera to the feed's frame topics, the planes, and the
+viewport.
 
 ## Ownership and routing
 
@@ -130,9 +129,6 @@ topics. A message usually holds 1 topic, and more only when frames waited for a 
 publisher's state cursor when it took the frame. The message `seq` increases across messages; gaps are expected,
 since only the newest frame of each topic waits for a reader. Camera-owned fields such as `layer` are not duplicated
 in the header; the topic name ends with the layer. VXFP carries camera frames only.
-
-The legacy apps have their own packet, `VXLP` (`VoxelLivePacket` in `vxl._legacy.live`), which holds 1 source frame
-under a `channel_id`. A reader of 1 packet refuses the other by its magic.
 
 Each topic's nullable `position_um: {x, y, z}` is the stage position that the stage last reported when the
 relay first saw that frame number. This is not synchronized exposure-time positioning. The relay keeps the latest
