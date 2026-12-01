@@ -1,6 +1,6 @@
 """Store a made-up run of an instrument's plan in the station's records, to build the Last run views against.
 
-Run from the repo root while the instrument is not open: ``uv run -m prototypes.seed_run <name>``. The run is the
+Run from the repo root while the instrument is not open: ``uv run python scripts/seed_run.py <name>``. The run is the
 plan as it is now: the first two thirds of its visits completed, the next one failed with part of its frames, and
 the rest skipped. No ``acquisition.json`` is written. A station that runs at the same time shows the run once it
 restarts, since the records tell only the process that saved it."""

@@ -1,6 +1,6 @@
 """Add a few tasks to instruments of the station, to build the Run page against.
 
-Run from the repo root while those instruments are not open: ``uv run -m prototypes.seed_tasks [name ...]``. With no
+Run from the repo root while those instruments are not open: ``uv run python scripts/seed_tasks.py [name ...]``. With no
 names it seeds every instrument; ``--replace`` first removes the tasks it made before. An instrument that has other
 tasks, that is not SPIM, or that does not open, is left as it is. It never calls ``Station.open()``, so a station that
 runs at the same time keeps its records."""

@@ -5,7 +5,7 @@ description = "Prototypes tried next to the app before they move into it (intern
 requires-python = ">=3.13"
 dependencies = ["vxl", "vxlib", "rigup"]
 
-# Virtual member, as bench: run it as a module from the repo root, e.g. `uv run -m prototypes.seed_tasks`.
+# Virtual member, as bench: run it as a module from the repo root, e.g. `uv run -m prototypes.planned_visits.check`.
 [tool.uv]
 package = false
 
