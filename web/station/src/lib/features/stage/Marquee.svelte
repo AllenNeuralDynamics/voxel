@@ -1,65 +1,35 @@
-<script module lang="ts">
-  export type MarqueeEdge = 'minX' | 'maxX' | 'minY' | 'maxY';
-</script>
-
 <script lang="ts">
   import type Konva from 'konva';
   import { Group, Line, Rect } from 'svelte-konva';
 
-  import { watchTheme } from '@voxel/kit/style';
+  import { Plane } from './context';
+  import { type Bounds, Geometry } from './geometry';
 
-  import { getStageContext } from './context';
-  import { type Bounds, screenRect, screenTransform } from './geometry';
+  type Edge = 'minX' | 'maxX' | 'minY' | 'maxY';
 
   let { bounds = $bindable() }: { bounds: Bounds } = $props();
 
-  const context = getStageContext();
-  let group = $state<Group>();
-  let color = $state('#e5e7eb');
-  let hovered = $state<MarqueeEdge | null>(null);
-  let resizing = $state<MarqueeEdge | null>(null);
+  const plane = Plane.get();
+  let hovered = $state<Edge | null>(null);
+  let resizing = $state<Edge | null>(null);
   let pointerId: number | null = null;
-  const rect = $derived(screenRect(bounds, context.view, context.orientation));
+  const rect = $derived(Geometry.screenRect(bounds, plane.view));
   const edges = $derived([
+    { edge: 'minX' as const, cursor: 'ew-resize', points: [rect.x, rect.y, rect.x, rect.y + rect.height] },
     {
-      edge: context.orientation.x > 0 ? ('minX' as const) : ('maxX' as const),
-      cursor: 'ew-resize',
-      points: [rect.x, rect.y, rect.x, rect.y + rect.height]
-    },
-    {
-      edge: context.orientation.x > 0 ? ('maxX' as const) : ('minX' as const),
+      edge: 'maxX' as const,
       cursor: 'ew-resize',
       points: [rect.x + rect.width, rect.y, rect.x + rect.width, rect.y + rect.height]
     },
+    { edge: 'maxY' as const, cursor: 'ns-resize', points: [rect.x, rect.y, rect.x + rect.width, rect.y] },
     {
-      edge: context.orientation.y > 0 ? ('maxY' as const) : ('minY' as const),
-      cursor: 'ns-resize',
-      points: [rect.x, rect.y, rect.x + rect.width, rect.y]
-    },
-    {
-      edge: context.orientation.y > 0 ? ('minY' as const) : ('maxY' as const),
+      edge: 'minY' as const,
       cursor: 'ns-resize',
       points: [rect.x, rect.y + rect.height, rect.x + rect.width, rect.y + rect.height]
     }
   ]);
 
-  function setCursor(cursor: string) {
-    const container = group?.node.getStage()?.container();
-    if (container) container.style.cursor = cursor;
-  }
-
-  function enter(edge: MarqueeEdge, cursor: string) {
-    hovered = edge;
-    setCursor(cursor);
-  }
-
-  function leave() {
-    if (resizing) return;
-    hovered = null;
-    setCursor(context.altHeld ? 'crosshair' : 'grab');
-  }
-
-  function start(edge: MarqueeEdge, event: Konva.KonvaEventObject<PointerEvent>) {
+  function start(edge: Edge, event: Konva.KonvaEventObject<PointerEvent>) {
     if (event.evt.button !== 0) return;
     event.cancelBubble = true;
     event.evt.preventDefault();
@@ -69,11 +39,9 @@
 
   function move(event: PointerEvent) {
     const edge = resizing;
-    const container = group?.node.getStage()?.container();
-    if (!edge || event.pointerId !== pointerId || !container) return;
-    const frame = container.getBoundingClientRect();
-    const point = context.unproject({ x: event.clientX - frame.left, y: event.clientY - frame.top });
-    const limits = context.bounds;
+    if (!edge || event.pointerId !== pointerId) return;
+    const point = plane.fromClient(event.clientX, event.clientY);
+    const limits = plane.bounds;
     const value =
       edge === 'minX'
         ? Math.max(limits.minX, Math.min(point.x, bounds.maxX))
@@ -90,29 +58,31 @@
     resizing = null;
     pointerId = null;
     hovered = null;
-    setCursor(context.altHeld ? 'crosshair' : 'grab');
+    plane.setCursor(plane.altHeld ? 'crosshair' : 'grab');
   }
-
-  watchTheme(() => {
-    const container = group?.node.getStage()?.container();
-    if (container) color = getComputedStyle(container).getPropertyValue('--color-fg').trim() || color;
-  });
 </script>
 
 <svelte:window onblur={() => finish()} onpointermove={move} onpointerup={finish} onpointercancel={finish} />
 
-<Group bind:this={group} {...screenTransform(context.view)}>
-  <Rect {...rect} fill={color} opacity={0.08} listening={false} />
+<Group {...Geometry.screen(plane.view)}>
+  <Rect {...rect} fill={plane.colors.accent} opacity={0.08} listening={false} />
   {#each edges as { edge, cursor, points } (edge)}
     <Line
       {points}
-      stroke={color}
-      strokeWidth={hovered === edge ? 1.5 : 1}
+      stroke={plane.colors.accent}
+      strokeWidth={hovered === edge ? 2 : 1.5}
       dash={[4, 3]}
       hitStrokeWidth={10}
       perfectDrawEnabled={false}
-      onpointerenter={() => enter(edge, cursor)}
-      onpointerleave={leave}
+      onpointerenter={() => {
+        hovered = edge;
+        plane.setCursor(cursor);
+      }}
+      onpointerleave={() => {
+        if (resizing) return;
+        hovered = null;
+        plane.setCursor(plane.altHeld ? 'crosshair' : 'grab');
+      }}
       onpointerdown={(event) => start(edge, event)}
       onpointerclick={(event) => (event.cancelBubble = true)}
     />

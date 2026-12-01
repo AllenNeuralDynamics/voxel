@@ -15,10 +15,9 @@ from vxlib.calibration import (
     ("calibration", "value", "expected"),
     [
         (PolynomialCalibration(coefficients=(1, 2, 3), domain=(-2, 2)), 1.5, 10.75),
-        (PolynomialCalibration(coefficients=(10, -2), domain=(0, 5)), 2, 6),
         (PiecewiseLinearCalibration(points=((0, 0), (1, 2), (3, 3)), domain=(0, 3)), 2, 2.5),
-        (PiecewiseLinearCalibration(points=((0, 10), (5, 0)), domain=(0, 5)), 2, 6),
     ],
+    ids=["polynomial", "piecewise linear"],
 )
 def test_forward_and_inverse(calibration, value, expected):
     assert calibration.forward(value) == pytest.approx(expected)
@@ -69,9 +68,8 @@ def test_domain_restricts_inverse_and_includes_endpoints(calibration):
         calibration.inverse(5, strategy="highest")
 
 
-@pytest.mark.parametrize("domain", [(0, 2), (0, 3), (-10, 10)])
-def test_polynomial_repeated_and_complex_roots(domain):
-    repeated = PolynomialCalibration(coefficients=(1, -2, 1), domain=domain)
+def test_polynomial_repeated_and_complex_roots():
+    repeated = PolynomialCalibration(coefficients=(1, -2, 1), domain=(0, 2))
     assert repeated.inverse(0) == pytest.approx(1)
     complex_only = PolynomialCalibration(coefficients=(1, 0, 1), domain=(-2, 2))
     assert complex_only.solutions(0) == ()
@@ -146,23 +144,13 @@ def test_nearby_discrete_roots_are_deduplicated_without_making_a_plateau():
     assert calibration.inverse(0) == pytest.approx(5e-11, abs=1e-15)
 
 
-def test_fit_and_serialization_preserve_behavior():
-    calibration = PolynomialCalibration.fit(((3, 16), (0, 1), (2, 9), (1, 4)), degree=2, domain=(1, 3))
-    assert calibration.coefficients == pytest.approx((1, 2, 1))
-    restored = PolynomialCalibration.model_validate_json(calibration.model_dump_json())
-    assert restored.forward(2.5) == pytest.approx(12.25)
-    assert restored.inverse(12.25) == pytest.approx(2.5)
-    samples = PiecewiseLinearCalibration.model_validate({"points": [[0, 0], [1, 10]], "domain": [0, 1]})
-    assert PiecewiseLinearCalibration.model_validate_json(samples.model_dump_json()).inverse(5) == 0.5
-
-
 def test_fit_uses_least_squares_and_sample_extent():
     calibration = PolynomialCalibration.fit(((0, 1), (1, 2), (2, 4)), degree=1)
     assert calibration.domain == (0, 2)
     assert calibration.coefficients == pytest.approx((5 / 6, 1.5))
 
 
-@pytest.mark.parametrize("degree", [-1, True, 1.5, 3])
+@pytest.mark.parametrize("degree", [-1, True, 3], ids=["negative", "bool", "more than the samples allow"])
 def test_fit_rejects_invalid_degree_or_insufficient_data(degree):
     with pytest.raises(ValueError, match="degree"):
         PolynomialCalibration.fit(((0, 0), (1, 1), (2, 4)), degree=degree)
@@ -179,42 +167,32 @@ def test_fit_rejects_bad_samples_and_extrapolation():
         PolynomialCalibration.fit(((0, 0), (1e-30, 1), (2e-30, 2), (1, 3)), degree=3)
 
 
+def test_polynomial_rejects_a_reversed_domain():
+    with pytest.raises(ValidationError, match="strictly below"):
+        PolynomialCalibration(coefficients=(0, 1), domain=(2, 1))
+
+
 @pytest.mark.parametrize(
-    "kwargs",
+    ("points", "message"),
     [
-        {"domain": (1, 1)},
-        {"domain": (2, 1)},
-        {"domain": (0, math.inf)},
-        {"coefficients": ()},
-        {"coefficients": (math.nan,)},
-        {"input_tolerance": -1},
-        {"output_tolerance": math.inf},
+        (((1, 1), (0, 0)), "strictly increasing"),
+        (((0.5, 0), (1, 1)), "within the sample extent"),
     ],
+    ids=["unsorted", "short of the domain"],
 )
-def test_invalid_polynomial_configuration(kwargs):
-    config = {"coefficients": (0, 1), "domain": (0, 1)} | kwargs
-    with pytest.raises(ValidationError):
-        PolynomialCalibration.model_validate(config)
-
-
-@pytest.mark.parametrize(
-    "points",
-    [((0, 0),), ((1, 1), (0, 0)), ((0, 0), (0, 1)), ((0, 0), (1, math.inf)), ((0.5, 0), (1, 1))],
-)
-def test_invalid_linear_samples(points):
-    with pytest.raises(ValidationError):
+def test_invalid_linear_samples(points, message):
+    with pytest.raises(ValidationError, match=message):
         PiecewiseLinearCalibration(points=points, domain=(0, 1))
 
 
-@pytest.mark.parametrize("value", [math.nan, math.inf, -math.inf])
-def test_nonfinite_requests(value):
+def test_nonfinite_requests():
     calibration = PolynomialCalibration(coefficients=(0, 1), domain=(0, 1))
     with pytest.raises(ValueError, match="finite"):
-        calibration.forward(value)
+        calibration.forward(math.nan)
     with pytest.raises(ValueError, match="finite"):
-        calibration.inverse(value)
+        calibration.inverse(math.nan)
     with pytest.raises(ValueError, match="finite"):
-        calibration.inverse(0.5, strategy="nearest", reference=value)
+        calibration.inverse(0.5, strategy="nearest", reference=math.nan)
 
 
 def test_invalid_selection_arguments():

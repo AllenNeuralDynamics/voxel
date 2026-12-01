@@ -1,256 +1,114 @@
 <script lang="ts">
   import { getVoxelStation } from '$lib/context.svelte';
-  import {
-    type InstrumentInspection,
-    type StationDiscovery,
-    type StationFeedView,
-    type StationInfo
-  } from '$lib/core/model';
-  import { DropdownMenu } from '@voxel/kit';
+  import { LEVEL_ICONS } from '$lib/ui/levels';
+  import { Button, DropdownMenu } from '@voxel/kit';
   import { cn } from '@voxel/kit/cn';
-  import { errorMessage } from '@voxel/kit/failures';
+  import { reportFailure } from '@voxel/kit/failures';
   import { displayName } from '@voxel/kit/format';
-  import { Check, ChevronDown, LayoutDashboard, TriangleAlert } from '@voxel/kit/icons';
-  import { ModeSwitch } from '@voxel/kit/style';
+  import { Check } from '@voxel/kit/icons';
 
-  interface StationDetails {
-    discovery: StationDiscovery;
-    snapshot: StationFeedView;
-  }
+  import type { InstrumentSelection } from './selection.svelte';
 
-  interface Props {
-    stationId: string;
-    stationName: string;
-    selectedInstrumentId: string | null;
-    disabled?: boolean;
-    /** Whether the menu is open. The logo in the rail opens it too, so the layout can bind it. */
-    open?: boolean;
-    onselectinstrument: (stationId: string, instrumentId: string) => void;
-    onclose: () => void;
-    ondashboard: () => void;
-  }
+  let { selection, disabled = false }: { selection: InstrumentSelection; disabled?: boolean } = $props();
 
-  let {
-    stationId,
-    stationName,
-    selectedInstrumentId,
-    disabled = false,
-    open = $bindable(false),
-    onselectinstrument,
-    onclose,
-    ondashboard
-  }: Props = $props();
-  const app = getVoxelStation();
+  const station = getVoxelStation();
 
-  let stations = $state.raw<StationInfo[]>([]);
-  let details = $state.raw<Record<string, StationDetails>>({});
-  let stationErrors = $state.raw<Record<string, string>>({});
-  let loading = $state(false);
-  let loadError = $state<string | null>(null);
   let names = $state<HTMLElement | null>(null);
+  let open = $state(false);
 
-  const visibleStations = $derived(
-    stations.length > 0
-      ? [...stations].sort((left, right) => left.name.localeCompare(right.name))
-      : [{ id: stationId, name: stationName }]
+  const openName = $derived(station.session?.instrument.name ?? null);
+  const selected = $derived(selection.selected);
+  const changing = $derived(station.status === 'opening' || station.status === 'closing');
+  const instruments = $derived(
+    Object.entries(station.instruments).sort(([left], [right]) => left.localeCompare(right))
   );
-  const showExpandedStations = $derived(visibleStations.length < 3);
-  const selectedInstrumentLabel = $derived(
-    selectedInstrumentId ? displayName(selectedInstrumentId) : 'Select instrument…'
-  );
-  const selectedInstrumentOpen = $derived(Boolean(selectedInstrumentId && app.activeName === selectedInstrumentId));
-
-  function instrumentsFor(targetStationId: string): [string, InstrumentInspection][] {
-    const instruments =
-      targetStationId === stationId
-        ? app.discovery.instruments
-        : (details[targetStationId]?.discovery.instruments ?? {});
-    return Object.entries(instruments).sort(([left], [right]) => left.localeCompare(right));
-  }
-
-  function activeInstrumentFor(targetStationId: string): string | null {
-    return targetStationId === stationId
-      ? app.activeName
-      : (details[targetStationId]?.snapshot.session?.info.instrument_name ?? null);
-  }
-
-  function hasIssue(inspection: InstrumentInspection): boolean {
-    return inspection.config.status !== 'loaded' || inspection.violations.length > 0;
-  }
-
-  async function load(): Promise<void> {
-    if (loading) return;
-    loading = true;
-    loadError = null;
-    try {
-      stations = await app.client.get<StationInfo[]>('/stations');
-      await Promise.all(
-        stations
-          .filter((station) => station.id !== stationId)
-          .map(async (station) => {
-            const base = `/stations/${encodeURIComponent(station.id)}`;
-            try {
-              const [discovery, snapshot] = await Promise.all([
-                app.client.get<StationDiscovery>(`${base}/discovery`),
-                app.client.get<StationFeedView>(`${base}/snapshot`)
-              ]);
-              details = { ...details, [station.id]: { discovery, snapshot } };
-            } catch (error) {
-              stationErrors = { ...stationErrors, [station.id]: errorMessage(error) };
-            }
-          })
-      );
-    } catch (error) {
-      loadError = errorMessage(error);
-    } finally {
-      loading = false;
-    }
-  }
 </script>
 
-{#snippet statusDot(open: boolean)}
-  <span
-    class="flex size-4 shrink-0 items-center justify-center"
-    role="img"
-    aria-label={open ? 'Open' : 'Closed'}
-    title={open ? 'Open' : 'Closed'}
-  >
-    <span
-      class={cn(
-        'size-1.5 rounded-full border',
-        open ? 'border-success-fg bg-success-fg' : 'border-fg-faint bg-transparent'
-      )}
-    ></span>
-  </span>
-{/snippet}
-
-{#snippet instrumentItems(station: StationInfo)}
-  {@const instruments = instrumentsFor(station.id)}
-  {@const activeInstrument = activeInstrumentFor(station.id)}
-  {#each instruments as [name, inspection] (name)}
-    {@const active = name === activeInstrument}
-    {@const selected = station.id === stationId && name === selectedInstrumentId}
-    {@const unavailable = Boolean(activeInstrument) && !active}
-    {@const issue = hasIssue(inspection)}
-    {#snippet instrumentItem()}
-      <DropdownMenu.Item
-        disabled={disabled || unavailable}
-        class={cn(
-          'min-w-0 flex-1 data-highlighted:bg-element-hover',
-          selected && 'bg-element-selected data-highlighted:bg-element-selected',
-          unavailable && 'text-fg-faint'
-        )}
-        aria-label={`${displayName(name)}, ${active ? 'open' : 'closed'}${selected ? ', selected' : ''}${issue ? ', configuration issues' : ''}`}
-        onclick={() => onselectinstrument(station.id, name)}
-      >
-        {@render statusDot(active)}
-        <span class="min-w-0 flex-1 truncate" title={displayName(name)}>{displayName(name)}</span>
-        {#if issue}
-          <span class="shrink-0" role="img" aria-label="Configuration issues" title="Configuration issues">
-            <TriangleAlert class="size-3.5 text-warning-fg" aria-hidden="true" />
-          </span>
-        {/if}
-      </DropdownMenu.Item>
-    {/snippet}
-    {#if active && station.id === stationId}
-      <div role="none" class="flex items-center gap-1">
-        {@render instrumentItem()}
-        <DropdownMenu.Item
-          variant="destructive"
-          class="shrink-0 text-sm"
-          aria-label={`Close ${displayName(name)}`}
-          onclick={onclose}
-        >
-          Close
-        </DropdownMenu.Item>
-      </div>
-    {:else}
-      {@render instrumentItem()}
-    {/if}
-  {:else}
-    <DropdownMenu.Item disabled>
-      {stationErrors[station.id] ? 'Unable to load instruments' : loading ? 'Loading instruments…' : 'No instruments'}
-    </DropdownMenu.Item>
-  {/each}
-{/snippet}
-
-<DropdownMenu.Root bind:open onOpenChange={(next) => next && void load()}>
+<DropdownMenu.Root
+  bind:open
+  onOpenChange={(next) => (next ? reportFailure(station.loadInstruments()) : selection.cancel())}
+>
   <DropdownMenu.Trigger
     {disabled}
-    class="group flex min-w-0 cursor-pointer items-center self-stretch text-base focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-40"
-    aria-label={selectedInstrumentId
-      ? `Station and instrument menu: ${stationName}, ${selectedInstrumentLabel}, ${selectedInstrumentOpen ? 'open' : 'closed'}`
-      : `Station and instrument menu: ${stationName}, no instrument selected`}
+    class="group -ml-2 flex min-w-0 cursor-pointer items-center self-stretch focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-40"
+    aria-label={`Station and instrument menu: ${station.name}, ${selected ? displayName(selected) : 'no instrument'}${selected && selected === openName ? ', open' : ''}`}
   >
     <span
       bind:this={names}
-      class="ml-2 flex h-ui-sm min-w-0 items-center gap-1.5 rounded-md px-2 transition-colors group-hover:bg-element-hover group-data-[state=open]:bg-element-hover"
+      class="flex h-ui-sm min-w-0 items-center gap-1.5 rounded-md px-2 transition-colors group-hover:bg-element-hover group-data-[state=open]:bg-element-hover"
     >
-      <span class="min-w-0 truncate text-fg-muted" title={`Station: ${stationName}`}>{stationName}</span>
+      <span class="min-w-0 truncate text-fg-muted">{station.name}</span>
       <span class="shrink-0 text-fg-faint" aria-hidden="true">/</span>
-      <span
-        class={cn('min-w-0 truncate', selectedInstrumentId ? 'font-medium text-fg' : 'text-fg-muted')}
-        title={`Instrument: ${selectedInstrumentLabel}`}>{selectedInstrumentLabel}</span
+      <span class="min-w-0 truncate font-medium text-fg">{selected ? displayName(selected) : 'Select instrument…'}</span
       >
-      <ChevronDown class="size-3.5 shrink-0 text-fg-muted" />
     </span>
   </DropdownMenu.Trigger>
 
-  <!-- A press on the logo toggles the menu itself, so it does not count as a press outside. -->
-  <DropdownMenu.Content
-    customAnchor={names}
-    side="bottom"
-    align="start"
-    sideOffset={6}
-    class="w-72"
-    onInteractOutside={(event) => {
-      if ((event.target as Element | null)?.closest('[data-opens-station-menu]')) event.preventDefault();
-    }}
-  >
-    {#if showExpandedStations}
-      {#each visibleStations as station, index (station.id)}
-        {#if index > 0}
-          <DropdownMenu.Separator />
+  <DropdownMenu.Content customAnchor={names} side="bottom" align="start" sideOffset={6} class="w-72">
+    {#each instruments as [name, folder] (name)}
+      {@const open = name === openName}
+      {@const problems = folder.problems.length}
+      {@const worst = folder.problems.some((p) => p.level === 'fatal')
+        ? 'fatal'
+        : folder.problems.some((p) => p.level === 'error')
+          ? 'error'
+          : 'warning'}
+      {@const Icon = LEVEL_ICONS[worst]}
+      <DropdownMenu.Item
+        class={cn(name === selected && 'bg-element-selected data-highlighted:bg-element-selected')}
+        aria-label={`${displayName(name)}${open ? ', open' : ''}${problems ? `, ${problems} ${problems === 1 ? 'problem' : 'problems'}` : ''}`}
+        onclick={() => selection.select(name)}
+      >
+        <span class="min-w-0 flex-1 truncate">{displayName(name)}</span>
+        {#if open}<span class="shrink-0 text-sm text-fg-muted">Open</span>{/if}
+        {#if problems}
+          <span
+            class={cn(
+              'flex shrink-0 items-center gap-1 text-sm',
+              worst === 'warning' ? 'text-warning-fg' : 'text-danger-fg'
+            )}
+          >
+            <Icon class="size-3.5" aria-hidden="true" />
+            {problems}
+            {problems === 1 ? 'problem' : 'problems'}
+          </span>
         {/if}
-        <DropdownMenu.Group>
-          <DropdownMenu.GroupHeading class="flex items-center gap-2 text-fg-muted">
-            <span class="min-w-0 flex-1 truncate" title={station.name}>{station.name}</span>
-            {#if station.id === stationId}
-              <span class="text-xs text-fg-faint">Current</span>
-            {/if}
-          </DropdownMenu.GroupHeading>
-          {@render instrumentItems(station)}
-        </DropdownMenu.Group>
-      {/each}
+        {#if name === selected}<Check class="size-4 shrink-0" aria-hidden="true" />{/if}
+      </DropdownMenu.Item>
     {:else}
-      <DropdownMenu.Group>
-        <DropdownMenu.GroupHeading class="text-fg-muted">Stations</DropdownMenu.GroupHeading>
-        {#each visibleStations as station (station.id)}
-          <DropdownMenu.Sub>
-            <DropdownMenu.SubTrigger class="data-highlighted:bg-element-active data-[state=open]:bg-element-active">
-              <span class="min-w-0 flex-1 truncate" title={station.name}>{station.name}</span>
-              {#if station.id === stationId}
-                <Check class="size-4 text-fg" aria-label="Current station" />
-              {/if}
-            </DropdownMenu.SubTrigger>
-            <DropdownMenu.SubContent class="w-64">
-              {@render instrumentItems(station)}
-            </DropdownMenu.SubContent>
-          </DropdownMenu.Sub>
-        {/each}
-      </DropdownMenu.Group>
-    {/if}
-
-    {#if loadError}
+      <DropdownMenu.Item disabled>No instruments</DropdownMenu.Item>
+    {/each}
+    {#if !changing && openName}
       <DropdownMenu.Separator />
-      <DropdownMenu.Item disabled class="text-sm text-danger-fg">Unable to load stations</DropdownMenu.Item>
+      {#if selection.asking}
+        <div class="grid gap-2 rounded-sm bg-tint p-2">
+          <p class="text-sm">Close {displayName(openName)}?</p>
+          <div class="flex justify-end gap-1">
+            <Button size="sm" variant="ghost" disabled={selection.closing} onclick={() => selection.cancel()}
+              >Cancel</Button
+            >
+            <Button
+              size="sm"
+              variant="danger"
+              disabled={selection.closing}
+              onclick={async () => {
+                await selection.close();
+                open = false;
+              }}>Close</Button
+            >
+          </div>
+        </div>
+      {:else}
+        <DropdownMenu.Item
+          variant="destructive"
+          closeOnSelect={false}
+          disabled={selection.running}
+          onclick={() => selection.askToClose()}
+        >
+          <span class="min-w-0 flex-1 truncate">Close {displayName(openName)}</span>
+          {#if selection.running}<span class="shrink-0 text-sm">Stop the acquisition first</span>{/if}
+        </DropdownMenu.Item>
+      {/if}
     {/if}
-    <DropdownMenu.Separator />
-    <DropdownMenu.Item onclick={ondashboard}>
-      <LayoutDashboard class="size-4" aria-hidden="true" />
-      Go to dashboard
-    </DropdownMenu.Item>
-    <DropdownMenu.Separator />
-    <ModeSwitch />
   </DropdownMenu.Content>
 </DropdownMenu.Root>

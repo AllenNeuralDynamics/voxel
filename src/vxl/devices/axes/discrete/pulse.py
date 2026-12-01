@@ -1,9 +1,8 @@
 import time
 from collections.abc import Mapping
 
-from vxl.devices.daq.on_demand import OnDemandAO, OnDemandDO
-
-from .base import DiscreteAxis, DiscreteAxisState
+from vxl.devices.axes.discrete.base import DiscreteAxis, DiscreteAxisState, SlotContent
+from vxl.devices.signals.on_demand import OnDemandAO, OnDemandDO
 
 _DEFAULT_ACTIVE_VOLTAGE = 5.0
 _DEFAULT_INACTIVE_VOLTAGE = 0.0
@@ -18,7 +17,7 @@ class PulseDiscreteAxis(DiscreteAxis):
     active level for ``_PULSE_DURATION_S`` while forcing every other line to the
     inactive level, then returns all lines to inactive — one batch write per phase,
     so exactly one line is ever asserted. The wheel controller reads the pulse as a
-    position select. Feedback is unavailable: ``state.position`` remains ``None``;
+    position select. Feedback is unavailable: ``state.slot`` remains ``None``;
     ``state.target`` records the last issued selection. Movement status covers pulse
     execution, with physical settling unobserved.
 
@@ -35,10 +34,10 @@ class PulseDiscreteAxis(DiscreteAxis):
 
     def __init__(
         self,
-        uid: str,
+        device_id: str,
         *,
         generator: OnDemandAO | OnDemandDO,
-        slots: Mapping[int | str, str | None],
+        slots: Mapping[int | str, SlotContent],
         slot_count: int | None = None,
         active: bool | float | None = None,
         inactive: bool | float | None = None,
@@ -46,7 +45,7 @@ class PulseDiscreteAxis(DiscreteAxis):
         """Initialize a pulse-driven discrete axis.
 
         Args:
-            uid: Unique identifier for this device.
+            device_id: Unique identifier for this device.
             generator: On-demand output with one channel per slot, keyed by slot index.
             slots: Slot index to label, e.g. ``{0: "GFP", 1: "RFP"}``.
             slot_count: Total slots; inferred from ``slots`` when None.
@@ -56,7 +55,7 @@ class PulseDiscreteAxis(DiscreteAxis):
         Raises:
             ValueError: If ``generator`` lacks a port for any slot index.
         """
-        super().__init__(uid=uid, slots=slots, slot_count=slot_count)
+        super().__init__(device_id=device_id, slots=slots, slot_count=slot_count)
         self._generator = generator
         if (active is None) != (inactive is None):
             raise ValueError("active and inactive must be provided together or both omitted")
@@ -96,18 +95,18 @@ class PulseDiscreteAxis(DiscreteAxis):
 
         missing = [i for i in range(self.slot_count) if str(i) not in available]
         if missing:
-            raise ValueError(f"{generator.uid} has no output for slot(s) {missing}; outputs: {sorted(available)}")
+            raise ValueError(f"{generator.id} has no output for slot(s) {missing}; outputs: {sorted(available)}")
 
         self._target: int | None = None
         self._is_moving = False
-        self.move(0)
+        self.move_to_slot(0)
 
     @property
     def state(self) -> DiscreteAxisState:
-        return DiscreteAxisState(position=None, target=self._target, is_moving=self._is_moving)
+        return self._state_at(None, target=self._target, is_moving=self._is_moving)
 
-    def move(self, slot: int, *, wait: bool = False, timeout: float | None = None) -> None:
-        del wait, timeout  # the pulse is synchronous and fixed-duration; nothing to wait on
+    def move_to_slot(self, slot: int, *, wait: bool = False, timeout_s: float | None = None) -> None:
+        del wait, timeout_s  # the pulse is synchronous and fixed-duration; nothing to wait on
         if not (0 <= slot < self.slot_count):
             raise ValueError(f"Invalid slot {slot}; valid range is 0..{self.slot_count - 1}")
 
@@ -122,8 +121,8 @@ class PulseDiscreteAxis(DiscreteAxis):
         finally:
             self._is_moving = False
 
-    def home(self, *, wait: bool = False, timeout: float | None = None) -> None:
-        self.move(0, wait=wait, timeout=timeout)
+    def home(self, *, wait: bool = False, timeout_s: float | None = None) -> None:
+        self.move_to_slot(0, wait=wait, timeout_s=timeout_s)
 
     def halt(self) -> None:
         try:
@@ -143,16 +142,16 @@ class PulseDiscreteAxis(DiscreteAxis):
                 states[str(active_slot)] = bool(self._active)
             self._generator.set_states(states)
 
-    def close(self) -> None:
+    def dispose(self) -> None:
         """Reset the owned generator and release its resources."""
         try:
             self._generator.reset()
         finally:
             self._is_moving = False
 
-    def await_movement(self, timeout: float | None = None) -> None:
+    def await_movement(self, timeout_s: float | None = None) -> None:
         start = time.monotonic()
         while self._is_moving:
-            if timeout is not None and (time.monotonic() - start) >= timeout:
+            if timeout_s is not None and (time.monotonic() - start) >= timeout_s:
                 raise TimeoutError("Movement did not complete within timeout")
             time.sleep(0.01)

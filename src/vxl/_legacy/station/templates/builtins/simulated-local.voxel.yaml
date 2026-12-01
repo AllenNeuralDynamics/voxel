@@ -1,0 +1,154 @@
+# Simulated Local — all devices in-process (no ZMQ). Launches with no hardware attached.
+# A .voxel.yaml template: `hal` (the hardware blueprint) + `default` (the baseline acquisition state).
+# Instantiation writes <name>.voxel/config.yaml; state.json is created after the first state change.
+
+hal:
+  devices:
+    daq_hub:
+      target: vxl.devices.signals.cards.simulated.SimulatedDaqmx
+      init: { device_name: "MockDev1" }
+    daq:
+      target: vxl._legacy.devices.daq.SimulatedSignalGenerator
+      init:
+        hub: daq_hub
+        ports:
+          laser_488: ao0
+          laser_561: ao1
+          camera_1: ao2
+    camera_1:
+      target: vxl.devices.camera.simulated.SimulatedCamera
+      autosave: [exposure_time_ms, binning, pixel_format]
+      init:
+        frame_source:
+          sensor_size_px: {x: 14192, y: 10640}
+          pixel_size_um: {x: 3.76, y: 3.76}
+    laser_488:
+      target: &laser_target vxl._legacy.devices.laser.simulated.SimulatedLaser
+      autosave: [source_power_setpoint_mw, output_level_percent]
+      init:
+        wavelength: 488
+        source_enable_delay_s: 1
+    laser_561:
+      target: *laser_target
+      autosave: [source_power_setpoint_mw, output_level_percent]
+      init:
+        wavelength: 561
+        source_enable_delay_s: 1
+    fw_emission:
+      target: vxl.devices.axes.simulated.SimulatedDiscreteAxis
+      init:
+        slots: { 0: "BP525", 1: "BP600", 2: "BP700" }
+    illumination_side_selector:
+      target: vxl.devices.axes.simulated.SimulatedDiscreteAxis
+      init:
+        slots: { 0: "left", 1: "right" }
+    x_axis:
+      target: &axis_target vxl._legacy.devices.axes.simulated.SimulatedContinuousAxis
+      init: { lower_limit: 0, upper_limit: 36700 }
+    y_axis:
+      target: *axis_target
+      init: { lower_limit: 0, upper_limit: 23000 }
+    z_axis:
+      target: *axis_target
+      init: { lower_limit: 0, upper_limit: 50000 }
+
+  stage:
+    x: x_axis
+    y: y_axis
+    z: z_axis
+
+  detection:
+    camera_1:
+      filter_wheels: [fw_emission]
+      magnification: 8.0
+
+  illumination:
+    laser_488:
+      routing: [excitation_side]
+    laser_561:
+      routing: [excitation_side]
+
+  optical_routing:
+    excitation_side:
+      type: select
+      routes:
+        left:
+          selectors:
+            illumination_side_selector: left
+        right:
+          selectors:
+            illumination_side_selector: right
+
+default:
+  routing:
+    excitation_side:
+      selected: left
+
+  imaging:
+    channels:
+      gfp:
+        detection: camera_1
+        illumination: laser_488
+        filters:
+          fw_emission: "BP525"
+        desc: "GFP channel"
+        label: GFP
+        emission: 510
+      rfp:
+        detection: camera_1
+        illumination: laser_561
+        filters:
+          fw_emission: "BP600"
+        desc: "RFP channel"
+        label: RFP
+        emission: 600
+
+    profiles:
+      single_gfp:
+        channels: ["gfp"]
+        props:
+          laser_488:
+            source_power_setpoint_mw: 100
+            output_level_percent: 10
+          camera_1: {pixel_format: MONO16, binning: 1, exposure_time_ms: 10}
+        z_step: 1.0
+        sync:
+          daq:
+            sample_rate: "100 kHz"
+            duration: "0.2 s"
+            rest_time: "0.05 s"
+            waveforms:
+              camera_1: &camera_waveform
+                type: pulse
+                voltage: { min: 0.0, max: 5.0 }
+                window: { min: 0.0, max: 0.95 }
+              laser_488:
+                type: pulse
+                voltage: { min: 0.0, max: 5.0 }
+                window: { min: 0.1, max: 0.9 }
+        desc: "Single GFP channel"
+      single_rfp:
+        channels: ["rfp"]
+        props:
+          laser_561:
+            source_power_setpoint_mw: 100
+            output_level_percent: 10
+          camera_1: {pixel_format: MONO16, binning: 1, exposure_time_ms: 10}
+        z_step: 1.0
+        sync:
+          daq:
+            sample_rate: "100 kHz"
+            duration: "0.2 s"
+            rest_time: "0.05 s"
+            waveforms:
+              camera_1: *camera_waveform
+              laser_561:
+                type: pulse
+                voltage: { min: 0.0, max: 5.0 }
+                window: { min: 0.1, max: 0.9 }
+        desc: "Single RFP channel"
+
+
+  output:
+    max_level: 3
+    compression: blosc.lz4

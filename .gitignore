@@ -18,5 +18,8 @@ notes
 .obsidian
 .old
 
+# web/legacy build
+src/vxl/_legacy/web/static/
+
 # web/station build
-src/vxl/web/static/
+src/vxl/web/station/static/

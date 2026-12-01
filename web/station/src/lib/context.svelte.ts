@@ -1,141 +1,103 @@
-/**
- * Svelte contexts of the station window. Station-scoped contexts are provided once by the station layout;
- * instrument-scoped contexts are provided by the instrument layouts. Each getter throws if no ancestor provided it.
- */
-import { useEventListener } from 'runed';
-import { createContext, onDestroy, untrack } from 'svelte';
+/** Svelte contexts of the station window. Each getter throws if no ancestor provided it. */
+import { createContext } from 'svelte';
 
-import { type Instrument, resolveInstrumentView, Station } from '$lib/core/model';
-import { issues } from '$lib/features/issues';
-import { PreviewSession } from '$lib/features/preview/session.svelte';
-import { RegionSelection } from '$lib/features/stage/region.svelte';
-
-// Station
-
-/** Preview session of the open instrument, or null when none is open. */
-export interface PreviewContext {
-  current: PreviewSession | null;
-}
+import type { SpimSession } from '$lib/core/spim.svelte';
+import { Station } from '$lib/core/station.svelte';
+import { ChannelPrefs } from '$lib/features/live-view/channel-prefs.svelte';
+import { Colormaps } from '$lib/features/live-view/colormaps.svelte';
+import { LiveView } from '$lib/features/live-view/live-view.svelte';
+import { ShownProfile } from '$lib/features/profiles/shown-profile.svelte';
+import { NextRun } from '$lib/features/run/next-run.svelte';
+import { Marks } from '$lib/features/stage/marks.svelte';
+import { OutlineFocus } from '$lib/features/stage/outline-focus.svelte';
+import { AppBar, type AppBarContent } from '$lib/shell/app-bar.svelte';
+import { InstrumentSelection } from '$lib/shell/selection.svelte';
+import { FailureList } from '$lib/ui/failures.svelte';
 
 const [getVoxelStation, setVoxelStation] = createContext<Station>();
-const [getPreviewContext, setPreviewContext] = createContext<PreviewContext>();
-const [getRegionSelection, setRegionSelection] = createContext<RegionSelection>();
+const [getInstrumentSelection, setInstrumentSelection] = createContext<InstrumentSelection>();
+const [getAppBar, setAppBar] = createContext<AppBar>();
+const [getChannelPrefs, setChannelPrefs] = createContext<ChannelPrefs>();
+const [getColormaps, setColormaps] = createContext<Colormaps>();
+const [getMarks, setMarks] = createContext<Marks>();
+const [getShownProfile, setShownProfile] = createContext<ShownProfile>();
+const [getLiveView, setLiveView] = createContext<LiveView>();
+const [getFailures, setFailures] = createContext<FailureList>();
+const [getOutlineFocus, setOutlineFocus] = createContext<OutlineFocus>();
+const [getNextRun, setNextRun] = createContext<NextRun>();
 
-export { getPreviewContext, getRegionSelection, getVoxelStation };
+export {
+  getChannelPrefs,
+  getColormaps,
+  getFailures,
+  getInstrumentSelection,
+  getLiveView,
+  getMarks,
+  getNextRun,
+  getOutlineFocus,
+  getShownProfile,
+  getVoxelStation
+};
 
-/**
- * Creates the station with its preview session and stage region, and provides them to descendants. The preview
- * session follows the open instrument. The caller starts the station with `initialize()`.
- */
+/** The caller starts the station with `initialize()`. */
 export function provideStationContext(): Station {
-  const app = setVoxelStation(new Station());
-  const previews = $state<PreviewContext>({ current: null });
-  setPreviewContext(previews);
-  const region = setRegionSelection(new RegionSelection());
-  issues.connect(app, () => previews.current);
+  return setVoxelStation(new Station());
+}
 
-  $effect(() => {
-    const scope = app.instrument?.sessionId ?? null;
-    untrack(() => region.setScope(scope));
-  });
+export function provideInstrumentSelection(
+  station: Station,
+  params: () => { stationId: string; instrument?: string }
+): InstrumentSelection {
+  return setInstrumentSelection(new InstrumentSelection(station, params));
+}
 
+export function provideFailures(station: Station): FailureList {
+  return setFailures(new FailureList(station));
+}
+
+export function provideMarks(): Marks {
+  return setMarks(new Marks());
+}
+
+/** The caller disposes it when its page goes. */
+export function provideNextRun(station: Station, session: () => SpimSession | undefined): NextRun {
+  return setNextRun(new NextRun(station, session));
+}
+
+export function provideOutlineFocus(): OutlineFocus {
+  return setOutlineFocus(new OutlineFocus());
+}
+
+export function provideColormaps(): Colormaps {
+  return setColormaps(new Colormaps());
+}
+
+export function provideChannelPrefs(station: Station, colormaps: Colormaps): ChannelPrefs {
+  return setChannelPrefs(new ChannelPrefs(station, colormaps));
+}
+
+/** The caller disposes it when its page goes. */
+export function provideLiveView(station: Station, stationId: string, prefs: ChannelPrefs): LiveView {
+  return setLiveView(new LiveView(station, stationId, prefs));
+}
+
+export function provideShownProfile(station: Station): ShownProfile {
+  return setShownProfile(new ShownProfile(station));
+}
+
+export function provideAppBar(): AppBar {
+  return setAppBar(new AppBar());
+}
+
+/** Sets the app bar while the page is shown. `content` is reactive. */
+export function useAppBar(content: () => AppBarContent): void {
+  const bar = getAppBar();
+  // The next page may set its content before this one unmounts, so clear only our own.
   $effect(() => {
-    const instrument = app.instrument;
-    if (!instrument) {
-      previews.current = null;
-      return;
-    }
-    const session = untrack(
-      () =>
-        new PreviewSession({
-          client: app.client,
-          instrumentId: instrument.id,
-          stationId: instrument.stationId,
-          sessionId: instrument.sessionId,
-          websocketUrl: app.discovery.realtime.preview_websocket_url,
-          protocolVersion: app.discovery.realtime.preview_protocol_version,
-          detection: instrument.hal.detection,
-          initialStatus: instrument.status,
-          initialStateCursor: app.stateCursor,
-          catalog: app.discovery.colormaps
-        })
-    );
-    previews.current = session;
+    const mine = content();
+    bar.content = mine;
     return () => {
-      if (previews.current === session) previews.current = null;
-      session.dispose();
+      if (bar.content === mine) bar.content = { crumbs: [] };
     };
-  });
-
-  $effect(() => {
-    const instrument = app.instrument;
-    const session = previews.current;
-    if (!instrument || !session) return;
-    const status = instrument.status;
-    const cursor = app.stateCursor;
-    untrack(() => session.applyInstrumentStatus(status, cursor));
-  });
-
-  function dispose(): void {
-    previews.current?.dispose();
-    app.dispose();
-  }
-  onDestroy(dispose);
-  useEventListener(window, 'beforeunload', dispose);
-
-  return app;
-}
-
-// Instrument
-
-export interface InstrumentParams {
-  stationId: string;
-  instrumentId: string;
-}
-
-function createPageInstrument(app: Station, params: () => InstrumentParams) {
-  const ids = $derived({ stationId: params().stationId, instrumentId: params().instrumentId });
-  const open = $derived(app.activeName === ids.instrumentId ? app.instrument : null);
-  const saved = $derived(resolveInstrumentView(app.discovery, { kind: 'instrument', name: ids.instrumentId }));
-  return {
-    get params() {
-      return ids;
-    },
-    get open() {
-      return open;
-    },
-    get saved() {
-      return saved;
-    },
-    get hal() {
-      return open?.hal ?? saved?.config?.hal ?? null;
-    },
-    get imaging() {
-      return open?.state.imaging ?? saved?.state?.imaging ?? null;
-    }
-  };
-}
-
-export type PageInstrument = ReturnType<typeof createPageInstrument>;
-
-const [getPageInstrument, setPageInstrument] = createContext<PageInstrument>();
-const [getOpenInstrument, setOpenInstrument] = createContext<() => Instrument>();
-
-export { getOpenInstrument, getPageInstrument };
-
-/** Provides the routed instrument to the instrument pages. */
-export function providePageInstrument(params: () => InstrumentParams): PageInstrument {
-  return setPageInstrument(createPageInstrument(getVoxelStation(), params));
-}
-
-/** Provides the open instrument to pages under `(open)`, which render only while it is open. */
-export function provideOpenInstrument(): () => Instrument {
-  const selected = getPageInstrument();
-  // Keep the last instrument so pages unmounting after a close can still read it.
-  let last: Instrument | null = null;
-  return setOpenInstrument(() => {
-    last = selected.open ?? last;
-    if (!last) throw new Error('The instrument is not open');
-    return last;
   });
 }

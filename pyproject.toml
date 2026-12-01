@@ -34,6 +34,9 @@ dependencies = [
     "python-dotenv>=1.2.2",
     "nidaqmx>=1.3.0",
     "ruamel.yaml>=0.19.1,<0.20",
+    "scipy>=1.16",
+    # vxl devices: Tab completion and history on Windows
+    "pyreadline3>=3.5.6; sys_platform == 'win32'",
 ]
 
 [project.optional-dependencies]
@@ -52,13 +55,11 @@ qt = [
 [project.scripts]
 vxl = "vxl.cli:main"
 voxel = "vxl.cli:main"
+vxl-server = "vxl.web.server:main"
 
 [project.urls]
 Repository = "https://github.com/AllenNeuralDynamics/voxel"
 Issues = "https://github.com/AllenNeuralDynamics/voxel/issues"
-
-[project.entry-points."vxl.instrument.metadata"]
-exaspim = "vxl.instrument.metadata.ExaspimMetadata"
 
 [build-system]
 requires = ["uv_build>=0.12.5,<0.13"]
@@ -68,10 +69,12 @@ build-backend = "uv_build"
 members = [
     "rigup",
     "drivers",
+    "instruments",
     "vxlib",
     "omezarr",
     "bench",
     "records",
+    "prototypes",
 ]
 
 [tool.uv.sources]
@@ -79,23 +82,29 @@ ome-zarr-writer = { workspace = true }
 rigup = { workspace = true }
 vxlib = { workspace = true }
 vxl-records = { workspace = true }
+vxl-instruments = { workspace = true }
 
 [dependency-groups]
 dev = [
     "basedpyright>=1.20.0",
+    "pyrefly>=1.5.0",
     "pytest>=9.0.0",
     "pytest-asyncio>=0.24.0",
     "ruff>=0.8.0",
+    "scipy-stubs>=1.18.1.1",
+    "types-psutil>=7.0",
 ]
 
 [tool.pytest.ini_options]
+pythonpath = ["rigup/tests"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
-addopts = "--strict-markers"
+addopts = "--strict-markers --import-mode=importlib"
 norecursedirs = ["notes"]
 testpaths = [
     "tests",
     "drivers/tests",
+    "instruments/tests",
     "omezarr/tests",
     "records/tests",
     "rigup/tests",
@@ -104,6 +113,11 @@ testpaths = [
 markers = [
     "slow: integration-flavored tests (ZMQ networking, zarr I/O); excluded from pre-push, run in CI",
 ]
+
+[tool.pyrefly]
+# The folders pytest adds to the import path, so test helpers such as rigup_fakes resolve.
+search-path = ["src", ".", "rigup/tests"]
+project-excludes = ["**/sdk/**", "**/vendor/**", "**/bench/**/analysis.py", "**/node_modules/**", "**/.venv/**"]
 
 [tool.pyright]
 typeCheckingMode = "standard"

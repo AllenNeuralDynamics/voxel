@@ -1,484 +1,422 @@
 <script lang="ts">
-  import type Konva from 'konva';
-  import { untrack } from 'svelte';
-  import { Group } from 'svelte-konva';
+  import type { Snippet } from 'svelte';
 
-  import { getPreviewContext, getRegionSelection, getVoxelStation } from '$lib/context.svelte';
-  import { createAreaTask, createPositionTask, NumericModel, type PlannedVolume, planningFov } from '$lib/core/model';
-  import { planOverlap, prefs } from '$lib/core/prefs';
-  import { formatSpatialDistance, formatSpatialValue } from '$lib/core/spatial-units';
+  import { goto } from '$app/navigation';
+  import { page } from '$app/state';
+  import { getInstrumentSelection, getVoxelStation } from '$lib/context.svelte';
+  import { LinearAxis } from '$lib/core/device.svelte';
+  import {
+    type OutlineKind,
+    type Point as TaskPoint,
+    SpimInstrument,
+    SpimSession,
+    type SpimTask
+  } from '$lib/core/spim.svelte';
+  import type { SpecimenAxis } from '$lib/core/types';
+  import { SPATIAL_UNITS } from '$lib/features/run/StageNumericField.svelte';
+  import { Prefs } from '$lib/ui/prefs';
   import { ContextMenu } from '@voxel/kit';
   import { reportFailure } from '@voxel/kit/failures';
-  import { displayName } from '@voxel/kit/format';
-  import { Brush, Crosshair, Focus, Fullscreen, Plus, Square } from '@voxel/kit/icons';
-  import { watchTheme } from '@voxel/kit/style';
 
-  import Fov from './Fov.svelte';
-  import type { Bounds, Point, Viewport } from './geometry';
-  import { Tasks } from './plan';
+  import AxesMark from './AxesMark.svelte';
+  import AxisStrip from './AxisStrip.svelte';
+  import type { MenuSelection, NavigationTarget } from './context';
+  import { type Bounds, Geometry, type Point, type Viewport } from './geometry';
+  import LastRun from './LastRun.svelte';
   import Position from './Position.svelte';
-  import Routing from './Routing.svelte';
-  import RoutingRegions from './RoutingRegions.svelte';
-  import StageCanvas from './StageCanvas.svelte';
+  import { StagePlan, type Tile } from './stage-plan.svelte';
+  import StageInputs from './StageInputs.svelte';
+  import StagePlane, { type MenuTargets, type PlaneActions } from './StagePlane.svelte';
+  import Tasks from './Tasks.svelte';
+  import VolumeTooltip from './VolumeTooltip.svelte';
+  import Zones from './Zones.svelte';
 
-  let { viewport = $bindable(null) }: { viewport?: Viewport | null } = $props();
+  // A new task's depth on the scan axis when no other task gives one.
+  const DEPTH_UM = 100;
+  const SCALE_STEPS = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000];
 
-  const app = getVoxelStation();
-  const regionSelection = getRegionSelection();
-  const routingRegionsVisible = prefs.stage.routingRegionsVisible;
-  let tasksLayer = $state<Tasks>();
-  let taskChooser = $state.raw<{ screen: Point; tasks: { id: string; order: number }[] } | null>(null);
-  let editingTaskId = $state<string | null>(null);
-  let editingSessionId: string | null = null;
-  const previews = getPreviewContext();
-  const routingVisibility = prefs.stage.routingVisible;
-  const taskColors = prefs.stage.taskColors;
-  const preview = $derived(previews.current);
-  const instrument = $derived(app.instrument);
-  const stage = $derived(instrument?.stage);
-  const stageBounds = $derived(stage?.bounds(true));
-  const travelBounds = $derived(stage?.bounds(false));
-  const NICE_STEPS = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000];
-  const position = $derived.by(() => {
-    const x = stage?.x.position?.value;
-    const y = stage?.y.position?.value;
-    return x == null || y == null ? null : { x, y };
+  const station = getVoxelStation();
+  const selection = getInstrumentSelection();
+  const name = $derived(page.params.instrument ?? '');
+  const selected = $derived(page.params.taskId);
+  const spim = $derived(selection.instrument instanceof SpimInstrument ? selection.instrument : undefined);
+  const session = $derived(selection.session instanceof SpimSession ? selection.session : undefined);
+  const plan = $derived(session ? new StagePlan(session) : undefined);
+  const tasks = $derived(spim?.state.get('plan') ?? []);
+  const unit = $derived(SPATIAL_UNITS[Prefs.spatialUnit.get()]);
+  const running = $derived(session?.acquisition !== undefined);
+
+  const axes = $derived(plan?.axes ?? { h: 'x' as const, v: 'y' as const, w: 'z' as const, scan: 'z' as const });
+  const devices = $derived.by(() => {
+    const config = spim?.config;
+    return Object.fromEntries(
+      StagePlan.AXES.map((axis) => [axis, config ? session?.device(config.stage[axis].device, LinearAxis) : undefined])
+    ) as Record<SpecimenAxis, LinearAxis | undefined>;
   });
-  const areaProfile = $derived(
-    instrument?.activeProfileId ?? Object.keys(instrument?.imaging.profiles ?? {})[0] ?? null
+  const position = $derived(
+    Object.fromEntries(StagePlan.AXES.map((axis) => [axis, devices[axis]?.position])) as Partial<
+      Record<SpecimenAxis, number>
+    >
   );
-  const areaFov = $derived(areaProfile && instrument ? planningFov(instrument.profileFovs, [areaProfile]) : null);
-  const areaZRange = $derived.by(() => {
-    if (!instrument) return null;
-    const key = `${instrument.stationId}/${instrument.id}`;
-    const saved = prefs.plan.defaults.get()[key]?.zRange;
-    if (saved) return saved;
-    const z = instrument.stage.z.position?.value;
-    return z != null && Number.isFinite(z) ? { start: z, end: z } : null;
-  });
-  const editingTask = $derived.by(() => {
-    if (!editingTaskId) return null;
-    return instrument?.plan.find(({ id }) => id === editingTaskId) ?? null;
-  });
-  function taskTargets(volumes: ReturnType<Tasks['destinations']>): { id: string; order: number }[] {
-    const result: { id: string; order: number }[] = [];
-    for (const volume of volumes) {
-      if (result.some(({ id }) => id === volume.task)) continue;
-      const order = volume.taskOrder ?? (instrument?.plan.findIndex(({ id }) => id === volume.task) ?? -1) + 1;
-      if (order > 0) result.push({ id: volume.task, order });
-    }
-    return result;
-  }
-  const commandedTarget = $derived.by(() => {
-    const target = stage?.target;
-    if (!target || !position) return null;
-    const x = target.x ?? position.x;
-    const y = target.y ?? position.y;
-    // Match Stage's arrival tolerance, considering only the displayed axes.
-    return Math.abs(x - position.x) > 0.5 || Math.abs(y - position.y) > 0.5 ? { x, y } : null;
-  });
-  const fov = $derived(stage?.fov ? { width: stage.fov[0], height: stage.fov[1] } : null);
-
-  let seriesColors = $state<string[]>([]);
-  watchTheme(() => {
-    const styles = getComputedStyle(document.documentElement);
-    seriesColors = [1, 2, 3, 4].map((n) => styles.getPropertyValue(`--series-${n}`).trim());
-  });
-
-  type RoutingSide = 'lower' | 'upper';
-
-  /** Map selected routing sides to two colors for one axis or four for both. */
-  export function routingColor(x?: RoutingSide, y?: RoutingSide): string | undefined {
-    if (x === undefined && y === undefined) return;
-    const index = (x === 'upper' ? 1 : 0) + (y === 'upper' ? (x === undefined ? 1 : 2) : 0);
-    return seriesColors[index];
-  }
-  const routingSplits = $derived(
-    Array.from(instrument?.routingDimensions.values() ?? []).flatMap((dimension) =>
-      dimension.axis && dimension.model instanceof NumericModel && Number.isFinite(dimension.model.value)
-        ? [
-            {
-              model: dimension.model,
-              threshold: dimension.model.value,
-              axis: dimension.axis,
-              id: dimension.id,
-              label: displayName(dimension.id),
-              lower: dimension.routeLabel('lower'),
-              upper: dimension.routeLabel('upper')
-            }
-          ]
-        : []
-    )
+  const moving = $derived(StagePlan.AXES.some((axis) => devices[axis]?.isMoving));
+  const limits = $derived(
+    Object.fromEntries(StagePlan.AXES.map((axis) => [axis, devices[axis]?.limits])) as Partial<
+      Record<SpecimenAxis, [number, number]>
+    >
   );
-  const colorGroups = $derived(
-    (['x', 'y'] as const)
-      .map((axis) => ({
-        axis,
-        dimensions: Array.from(instrument?.routingDimensions.values() ?? []).filter(
-          (dimension) => dimension.axis === axis
-        )
-      }))
-      .filter(({ dimensions }) => dimensions.length > 0)
+  const ranges = $derived(
+    Object.fromEntries(
+      StagePlan.AXES.map((axis) => {
+        const specimen = spim?.config?.stage[axis].specimen;
+        const range = specimen ? ([Math.min(...specimen), Math.max(...specimen)] as [number, number]) : limits[axis];
+        return [axis, range];
+      })
+    ) as Partial<Record<SpecimenAxis, [number, number]>>
   );
-  const colorSplits = $derived.by(() => {
-    const selected = instrument ? taskColors.get()[`${instrument.stationId}/${instrument.id}`] : undefined;
-    return {
-      x: routingSplits.find((split) => split.axis === 'x' && split.id === selected?.x),
-      y: routingSplits.find((split) => split.axis === 'y' && split.id === selected?.y)
-    };
+  const travel = $derived(boundsOf(limits));
+  const specimen = $derived(boundsOf(ranges));
+  const stageAt = $derived(
+    position[axes.h] !== undefined && position[axes.v] !== undefined
+      ? { x: position[axes.h]!, y: position[axes.v]! }
+      : null
+  );
+  // 1 capture of the active profile: its span on each tiled axis; it is a line along the scan axis.
+  const frame = $derived.by(() => {
+    const tile = session?.newTaskTile;
+    const size = (axis: SpecimenAxis) => (tile?.[axis] ? tile[axis]![1] - tile[axis]![0] : 0);
+    return tile ? { width: size(axes.h), height: size(axes.v) } : null;
   });
-  const routingRegions = $derived.by(() => {
-    if (!stageBounds) return [];
-    const { x, y } = colorSplits;
-    if (!x && !y) return [];
-    const edges = (min: number, max: number, threshold?: number) =>
-      threshold === undefined ? [min, max] : [min, Math.max(min, Math.min(max, threshold)), max];
-    const xs = edges(stageBounds.minX, stageBounds.maxX, x?.threshold);
-    const ys = edges(stageBounds.minY, stageBounds.maxY, y?.threshold);
-    const regions = [];
-    for (let j = 0; j < ys.length - 1; j++) {
-      for (let i = 0; i < xs.length - 1; i++) {
-        if (xs[i + 1] <= xs[i] || ys[j + 1] <= ys[j]) continue;
-        const color = routingColor(
-          x ? (i === 0 ? 'lower' : 'upper') : undefined,
-          y ? (j === 0 ? 'lower' : 'upper') : undefined
-        );
-        if (!color) continue;
-        regions.push({
-          bounds: { minX: xs[i], maxX: xs[i + 1], minY: ys[j], maxY: ys[j + 1] },
-          color
-        });
-      }
-    }
-    return regions;
+  const home = $derived.by(() => {
+    if (!specimen) return null;
+    const parts: Bounds[] = [specimen];
+    const tasksBox = plan?.taskBounds();
+    if (tasksBox) parts.push(tasksBox);
+    if (stageAt) parts.push(Geometry.box(stageAt, stageAt));
+    return Geometry.union(parts);
   });
 
-  function taskColor(volume: PlannedVolume): string | undefined {
-    const x = colorSplits.x && volume.routes[colorSplits.x.id];
-    const y = colorSplits.y && volume.routes[colorSplits.y.id];
-    if (colorSplits.x && x !== 'lower' && x !== 'upper') return;
-    if (colorSplits.y && y !== 'lower' && y !== 'upper') return;
-    return routingColor(x === 'lower' || x === 'upper' ? x : undefined, y === 'lower' || y === 'upper' ? y : undefined);
+  let viewport = $state<Viewport | null>(null);
+  let marquee = $state<Bounds | null>(null);
+  let hovered = $state<Tile | null>(null);
+  let tip = $state(false);
+  let chooser = $state.raw<{ screen: Point; tasks: string[] } | null>(null);
+  let target = $state<Partial<Record<SpecimenAxis, number>>>({});
+  let planeLayer = $state<StagePlane>();
+
+  $effect(() => {
+    if (!moving) target = {};
+  });
+  $effect(() => {
+    tip = false;
+    if (!hovered) return;
+    const timer = setTimeout(() => (tip = true), 1000);
+    return () => clearTimeout(timer);
+  });
+
+  function boundsOf(spans: Partial<Record<SpecimenAxis, [number, number]>>): Bounds | null {
+    const a = spans[axes.h];
+    const b = spans[axes.v];
+    return a && b ? { minX: a[0], maxX: a[1], minY: b[0], maxY: b[1] } : null;
   }
 
-  function clampPosition(point: Point): Point {
-    if (!travelBounds) return point;
-    return {
-      x: Math.max(travelBounds.minX, Math.min(travelBounds.maxX, point.x)),
-      y: Math.max(travelBounds.minY, Math.min(travelBounds.maxY, point.y))
-    };
+  function taskHref(id: string): string {
+    return selection.href(name, `run/${encodeURIComponent(id)}`);
   }
 
-  function withinTravelBounds(point: Point): boolean {
-    return (
-      !travelBounds ||
-      (point.x >= travelBounds.minX &&
-        point.x <= travelBounds.maxX &&
-        point.y >= travelBounds.minY &&
-        point.y <= travelBounds.maxY)
+  function tasksAt(names: string[]): string[] {
+    return [...new Set(names.filter((n) => n.startsWith('task:')).map((n) => n.slice('task:'.length)))];
+  }
+
+  function move(point: Partial<Record<SpecimenAxis, number>>): void {
+    if (!session) return;
+    target = { ...target, ...point };
+    reportFailure(session.moveStage(point));
+  }
+
+  async function add(kind: OutlineKind, points: TaskPoint[]): Promise<void> {
+    if (!session) return;
+    const last = tasks.at(-1)?.region.bounds;
+    const depth = last ? Math.abs(last[1] - last[0]) : DEPTH_UM;
+    const start = position[axes.scan] ?? 0;
+    const task = session.draftTask(kind, points, [start, start + depth]);
+    if (!task) return;
+    await session.addTask(task);
+    await goto(taskHref(task.id));
+  }
+
+  /** A point on the map with the stage's value on the third axis, as a position on the 2 tiled axes. */
+  function tiledPoint(point: Point): TaskPoint {
+    const at = { ...position, [axes.h]: point.x, [axes.v]: point.y };
+    const tiled = StagePlan.AXES.filter((axis) => axis !== axes.scan);
+    return Object.fromEntries(tiled.map((axis) => [axis, at[axis] ?? 0]));
+  }
+
+  function boxPoints(box: Bounds): TaskPoint[] {
+    return [
+      { [axes.h]: box.minX, [axes.v]: box.minY },
+      { [axes.h]: box.maxX, [axes.v]: box.maxY }
+    ];
+  }
+
+  function updateOutline(task: SpimTask, points: TaskPoint[]): void {
+    reportFailure(
+      session?.updateTask(task.id, {
+        region: { ...task.region, outline: { ...task.region.outline, points } }
+      })
     );
   }
 
-  function goToPosition(point: Point) {
-    if (!stage || !travelBounds) return;
-    reportFailure(stage.moveTo(clampPosition(point)));
-  }
-
-  function handleStageClick(hits: readonly Konva.Shape[], screen: Point): void {
-    if (hits.some((hit) => hit.hasName('task-geometry'))) return;
-    const tasks = taskTargets(tasksLayer?.destinations(hits) ?? []);
-    if (tasks.length === 1) {
-      taskChooser = null;
-      editingTaskId = tasks[0].id;
-    } else if (tasks.length > 1) {
-      taskChooser = { screen, tasks };
-    } else {
-      taskChooser = null;
-      editingTaskId = null;
-      regionSelection.clear();
-    }
-  }
-
-  function chooseTask(taskId: string): void {
-    taskChooser = null;
-    editingTaskId = taskId;
-  }
-
-  function stopEditing(): void {
-    taskChooser = null;
-    editingTaskId = null;
-  }
-
-  async function createTaskInRegion(bounds: Bounds) {
-    const inst = instrument;
-    const profile = areaProfile;
-    const fov = areaFov;
-    const z = areaZRange;
-    if (!inst || !profile || !fov || !z || inst.busy || inst.edits.pending) return;
-
-    const preferenceKey = `${inst.stationId}/${inst.id}`;
-    const overlap = planOverlap(prefs.plan.defaults.get()[preferenceKey]?.overlap);
-    const task = createAreaTask(bounds, overlap, profile, z);
-    await inst.addTask(task);
-    prefs.plan.defaults.set({
-      ...prefs.plan.defaults.get(),
-      [preferenceKey]: { region: { ...bounds }, zRange: z, overlap }
-    });
-    regionSelection.clear();
-    if (instrument !== inst) return;
-    editingTaskId = task.id;
-  }
-
-  async function createTaskAtPosition(point: Point) {
-    const inst = instrument;
-    const profile = areaProfile;
-    const z = areaZRange;
-    if (!inst || !profile || !z || inst.busy || inst.edits.pending) return;
-
-    const task = createPositionTask([point], profile, z);
-    await inst.addTask(task);
-    const preferenceKey = `${inst.stationId}/${inst.id}`;
-    const defaults = prefs.plan.defaults.get();
-    if (!defaults[preferenceKey]) {
-      prefs.plan.defaults.set({
-        ...defaults,
-        [preferenceKey]: { zRange: z, overlap: { x: 0.1, y: 0.1 } }
-      });
-    }
-    if (instrument === inst) editingTaskId = task.id;
-  }
-
-  $effect(() => {
-    const sessionId = instrument?.sessionId ?? null;
-    if (sessionId === editingSessionId) return;
-    editingSessionId = sessionId;
-    editingTaskId = null;
-    taskChooser = null;
-  });
-
-  $effect(() => {
-    const taskId = editingTaskId;
-    const taskExists = !taskId || !!instrument?.plan.some(({ id }) => id === taskId);
-    if (!taskExists) untrack(stopEditing);
-  });
-
   function scaleBar(scale: number, width: number) {
-    const targetUm = (width * 0.2) / scale;
-    const barUm = NICE_STEPS.findLast((step) => step <= targetUm) ?? NICE_STEPS[0];
-    return { barPx: barUm * scale, label: barUm >= 1000 ? `${barUm / 1000} mm` : `${barUm} µm` };
+    const um = SCALE_STEPS.findLast((step) => step * scale <= width * 0.2) ?? SCALE_STEPS[0];
+    return { px: um * scale, label: um >= 1000 ? `${um / 1000} mm` : `${um} µm` };
+  }
+
+  function shown(value: number): string {
+    return (value / unit.scale).toFixed(unit.decimals);
   }
 </script>
 
-{#snippet movementAction(label: string, target: Point, preview: (point: Point | null) => void)}
+{#snippet places(verb: string, list: NavigationTarget[], item: Snippet<[NavigationTarget, string]>)}
+  {#each list.filter((target) => !target.group) as target (target.id)}
+    {@render item(target, `${verb} ${target.label}`)}
+  {/each}
+  {#each [...new Set(list.flatMap((target) => target.group ?? []))] as group (group)}
+    <ContextMenu.Sub>
+      <ContextMenu.SubTrigger disabled={running}>{verb} {group}</ContextMenu.SubTrigger>
+      <ContextMenu.SubContent class="max-h-72 min-w-56 overflow-y-auto">
+        {#each list.filter((target) => target.group === group) as target (target.id)}
+          {@render item(target, target.label)}
+        {/each}
+      </ContextMenu.SubContent>
+    </ContextMenu.Sub>
+  {/each}
+{/snippet}
+
+{#snippet addAt(target: NavigationTarget, label: string)}
+  {@const size = plan?.outlinesShown ? target.size : undefined}
   <ContextMenu.Item
-    onpointerenter={() => preview(target)}
-    onpointerleave={() => preview(null)}
-    onfocus={() => preview(target)}
-    onblur={() => preview(null)}
-    onSelect={() => goToPosition(target)}
+    disabled={running}
+    onSelect={() =>
+      reportFailure(
+        size
+          ? add(
+              'bounding_box',
+              boxPoints({
+                minX: target.point.x - size.width / 2,
+                maxX: target.point.x + size.width / 2,
+                minY: target.point.y - size.height / 2,
+                maxY: target.point.y + size.height / 2
+              })
+            )
+          : add('explicit_points', [tiledPoint(target.point)])
+      )}
   >
     {label}
   </ContextMenu.Item>
 {/snippet}
 
-{#if instrument && stageBounds && stage}
-  <StageCanvas
-    bounds={stageBounds}
-    orientation={stage.orientation}
-    bind:viewport
-    bind:marquee={() => regionSelection.bounds, (bounds) => regionSelection.setBounds(bounds)}
-    onstageclick={(_, hits, screen) => handleStageClick(hits, screen)}
-    onescape={stopEditing}
-    onmenuopen={() => (taskChooser = null)}
-  >
-    {#snippet overlay(view, width, height, cursor)}
-      {#if taskChooser}
-        {@const chooserHeight = 29 + taskChooser.tasks.length * 30}
-        <div
-          class="absolute z-20 w-32 overflow-hidden frame-floating py-1"
-          style:left={`${Math.max(8, Math.min(taskChooser.screen.x + 8, width - 136))}px`}
-          style:top={`${Math.max(8, Math.min(taskChooser.screen.y + 8, height - chooserHeight - 8))}px`}
-          role="menu"
-          aria-label="Edit task"
-        >
-          <div class="px-2 py-1 text-sm text-fg-muted">Edit task</div>
-          {#each taskChooser.tasks as task (task.id)}
-            <button
-              type="button"
-              class="flex h-7 w-full items-center px-2 text-left text-base text-fg hover:bg-element-hover"
-              role="menuitem"
-              onclick={() => chooseTask(task.id)}
-            >
-              Task {task.order}
-            </button>
-          {/each}
-        </div>
+{#snippet menu(selection: MenuSelection, targets: MenuTargets, actions: PlaneActions)}
+  {@const region = selection.region}
+  {@const clicked = { id: 'clicked', label: 'clicked position', point: selection.point }}
+  {@const current = stageAt ? [{ id: 'stage', label: 'current position', point: stageAt }] : []}
+  {#snippet go(target: NavigationTarget, label: string)}
+    <ContextMenu.Item
+      disabled={running}
+      onpointerenter={() => actions.preview(target.point)}
+      onpointerleave={() => actions.preview(null)}
+      onSelect={() => move({ [axes.h]: target.point.x, [axes.v]: target.point.y })}
+    >
+      {label}
+    </ContextMenu.Item>
+  {/snippet}
+  <div class="px-2 py-1.5 font-mono text-sm text-fg-muted tabular-nums">
+    {axes.h.toUpperCase()}
+    {shown(selection.point.x)}, {axes.v.toUpperCase()}
+    {shown(selection.point.y)}
+    {unit.label}
+  </div>
+  {#if moving}
+    <ContextMenu.Item
+      variant="destructive"
+      onSelect={() => StagePlan.AXES.forEach((axis) => reportFailure(devices[axis]?.halt()))}
+    >
+      Halt
+    </ContextMenu.Item>
+  {:else}
+    {@render places('Go to', [...targets.goTo, clicked], go)}
+  {/if}
+  <ContextMenu.Separator />
+  {@render places('Add task at', [...current, clicked, ...targets.addTask], addAt)}
+  {#if region && plan?.outlinesShown}
+    <ContextMenu.Item
+      disabled={running}
+      onSelect={() => reportFailure(add('bounding_box', boxPoints(region)).then(() => (marquee = null)))}
+    >
+      Add task from region
+    </ContextMenu.Item>
+  {/if}
+  <ContextMenu.Separator />
+  <ContextMenu.Item disabled={!stageAt} onSelect={() => stageAt && actions.center(stageAt)}>
+    Pan to current position
+  </ContextMenu.Item>
+  <ContextMenu.Sub>
+    <ContextMenu.SubTrigger>Fit</ContextMenu.SubTrigger>
+    <ContextMenu.SubContent class="min-w-48">
+      {#if travel}
+        {@const all = {
+          minX: travel.minX - (frame?.width ?? 0) / 2,
+          maxX: travel.maxX + (frame?.width ?? 0) / 2,
+          minY: travel.minY - (frame?.height ?? 0) / 2,
+          maxY: travel.maxY + (frame?.height ?? 0) / 2
+        }}
+        <ContextMenu.Item onSelect={() => actions.fit(all)}>Stage travel</ContextMenu.Item>
       {/if}
-      {#if cursor}
-        {@const inBounds =
-          !travelBounds ||
-          (cursor.x >= travelBounds.minX &&
-            cursor.x <= travelBounds.maxX &&
-            cursor.y >= travelBounds.minY &&
-            cursor.y <= travelBounds.maxY)}
-        <div
-          class="pointer-events-none absolute bottom-4 left-4 z-10 flex gap-2 font-mono tabular-nums halo {inBounds
-            ? 'text-fg-muted'
-            : 'text-fg-faint'}"
-        >
-          <span>X {formatSpatialValue(cursor.x, prefs.spatialUnit.get())}</span>
-          <span>Y {formatSpatialDistance(cursor.y, prefs.spatialUnit.get())}</span>
-          {#if !inBounds}<span>· out of range</span>{/if}
-        </div>
+      {#if specimen}
+        {@const range = specimen}
+        <ContextMenu.Item onSelect={() => actions.fit(range)}>Specimen range</ContextMenu.Item>
       {/if}
-      {@const bar = scaleBar(view.scale, width)}
-      <div class="pointer-events-none absolute right-4 bottom-4 z-10 flex flex-col items-end gap-0.5 halo">
-        <span class="font-mono text-fg-muted">{bar.label}</span>
-        <div class="h-1 rounded-full bg-fg-muted" style:width="{bar.barPx}px"></div>
-      </div>
-    {/snippet}
-    {#snippet menu(selection, taskTargets, goToTargets, fitTargets, center, fitBounds, previewDestination)}
-      <ContextMenu.Sub>
-        <ContextMenu.SubTrigger><Plus width="14" height="14" />Add task</ContextMenu.SubTrigger>
-        <ContextMenu.SubContent class="min-w-44">
-          <ContextMenu.Item
-            disabled={instrument.busy ||
-              instrument.edits.pending ||
-              stage.anyMoving ||
-              !position ||
-              !areaProfile ||
-              !areaZRange}
-            onSelect={() => position && reportFailure(createTaskAtPosition(position))}
-          >
-            Current stage position
-          </ContextMenu.Item>
-          <ContextMenu.Item
-            disabled={instrument.busy ||
-              instrument.edits.pending ||
-              !areaProfile ||
-              !areaZRange ||
-              !withinTravelBounds(selection.point)}
-            onSelect={() => reportFailure(createTaskAtPosition(selection.point))}
-          >
-            Clicked position
-          </ContextMenu.Item>
-          {#each taskTargets as target (target.id)}
-            <ContextMenu.Item
-              disabled={instrument.busy ||
-                instrument.edits.pending ||
-                !areaProfile ||
-                !areaZRange ||
-                !withinTravelBounds(target.point)}
-              onSelect={() => reportFailure(createTaskAtPosition(target.point))}
-            >
-              {target.label}
-            </ContextMenu.Item>
-          {/each}
-          {#if selection.region}
-            {@const selectedRegion = selection.region}
-            <ContextMenu.Item
-              disabled={instrument.busy || instrument.edits.pending || !areaProfile || !areaFov || !areaZRange}
-              onSelect={() => reportFailure(createTaskInRegion(selectedRegion))}
-            >
-              Selected region
-            </ContextMenu.Item>
-          {/if}
-        </ContextMenu.SubContent>
-      </ContextMenu.Sub>
-      {#if stage.anyMoving}
-        <ContextMenu.Item variant="destructive" onSelect={() => reportFailure(stage.halt())}>
-          <Square width="14" height="14" />
-          Halt
-        </ContextMenu.Item>
-      {:else}
-        <ContextMenu.Sub>
-          <ContextMenu.SubTrigger><Crosshair width="14" height="14" />Go to</ContextMenu.SubTrigger>
-          <ContextMenu.SubContent class="min-w-44">
-            {@render movementAction('Clicked position', clampPosition(selection.point), previewDestination)}
-            {#each goToTargets as target (target.id)}
-              {@render movementAction(target.label, clampPosition(target.point), previewDestination)}
-            {/each}
-          </ContextMenu.SubContent>
-        </ContextMenu.Sub>
-      {/if}
-      <ContextMenu.Sub>
-        <ContextMenu.SubTrigger><Fullscreen width="14" height="14" />Fit</ContextMenu.SubTrigger>
-        <ContextMenu.SubContent class="min-w-44">
-          <ContextMenu.Item onSelect={() => fitBounds(stageBounds)}>Stage</ContextMenu.Item>
-          {#each fitTargets as target (target.id)}
-            <ContextMenu.Item onSelect={() => fitBounds(target.bounds)}>{target.label}</ContextMenu.Item>
-          {/each}
-          {#if selection.region}
-            {@const selectedRegion = selection.region}
-            <ContextMenu.Item onSelect={() => fitBounds(selectedRegion)}>Selected region</ContextMenu.Item>
-          {/if}
-        </ContextMenu.SubContent>
-      </ContextMenu.Sub>
-      {#if position && fov}
-        <ContextMenu.Item onSelect={() => center(position)}>
-          <Focus width="14" height="14" />
-          Recenter on live
-        </ContextMenu.Item>
-      {/if}
-      {#if colorGroups.length}
-        {@const key = `${instrument.stationId}/${instrument.id}`}
-        <ContextMenu.Sub>
-          <ContextMenu.SubTrigger><Brush width="14" height="14" />Task colors</ContextMenu.SubTrigger>
-          <ContextMenu.SubContent class="min-w-44">
-            {#each colorGroups as { axis, dimensions }, index (axis)}
-              {@const selected = taskColors.get()[key]?.[axis] ?? ''}
-              {#if index}<ContextMenu.Separator />{/if}
-              <ContextMenu.RadioGroup
-                aria-label={`${axis.toUpperCase()} split`}
-                value={dimensions.some((dimension) => dimension.id === selected) ? selected : ''}
-                onValueChange={(value) =>
-                  taskColors.set({
-                    ...taskColors.get(),
-                    [key]: { ...taskColors.get()[key], [axis]: value }
-                  })}
-              >
-                <ContextMenu.GroupHeading>{axis.toUpperCase()} split</ContextMenu.GroupHeading>
-                <ContextMenu.RadioItem value="" closeOnSelect={false}>None</ContextMenu.RadioItem>
-                {#each dimensions as dimension (dimension.id)}
-                  <ContextMenu.RadioItem value={dimension.id} closeOnSelect={false}>
-                    {displayName(dimension.id)}
-                  </ContextMenu.RadioItem>
-                {/each}
-              </ContextMenu.RadioGroup>
-            {/each}
-          </ContextMenu.SubContent>
-        </ContextMenu.Sub>
-      {/if}
-    {/snippet}
-    <RoutingRegions
-      regions={routingRegions}
-      bind:visible={() => routingRegionsVisible.get(), (value) => routingRegionsVisible.set(value)}
-    />
-    <Fov {preview} bind:visible={() => prefs.stage.liveVisible.get(), (value) => prefs.stage.liveVisible.set(value)} />
-    <Tasks bind:this={tasksLayer} {instrument} editingTask={editingTask?.id ?? null} fill={taskColor} />
-    <Group>
-      {#each routingSplits as rule, index (rule.model)}
-        {@const visibilityKey = `${instrument.stationId}/${instrument.id}/${rule.id}`}
-        <Routing
-          {rule}
-          {index}
-          disabled={rule.model.disabled}
-          resolveThreshold={(value) => rule.model.resolve(value)}
-          onedit={({ phase, threshold }) => {
-            if (phase === 'start') rule.model.beginEdit();
-            else if (phase === 'move') rule.model.patch(threshold, { throttled: true });
-            else rule.model.endEdit(threshold);
-          }}
-          bind:visible={
-            () => routingVisibility.get()[visibilityKey] ?? true,
-            (visible) => routingVisibility.set({ ...routingVisibility.get(), [visibilityKey]: visible })
-          }
-          formatDistance={(value) => formatSpatialDistance(value, prefs.spatialUnit.get())}
-        />
+      {#each targets.fit.filter((target) => !target.group) as target (target.id)}
+        <ContextMenu.Item onSelect={() => actions.fit(target.bounds)}>{target.label}</ContextMenu.Item>
       {/each}
-    </Group>
-    <Position {position} {fov} target={commandedTarget} constrain={clampPosition} />
-  </StageCanvas>
-{:else}
-  <div class="flex h-full items-center justify-center text-fg-muted">Waiting for stage limits…</div>
-{/if}
+      {#if region}
+        <ContextMenu.Item onSelect={() => actions.fit(region)}>Selected region</ContextMenu.Item>
+      {/if}
+      {#each [...new Set(targets.fit.flatMap((target) => target.group ?? []))] as group (group)}
+        <ContextMenu.Separator />
+        <ContextMenu.Group>
+          <ContextMenu.GroupHeading class="text-fg-muted">{group}</ContextMenu.GroupHeading>
+          {#each targets.fit.filter((target) => target.group === group) as target (target.id)}
+            <ContextMenu.Item onSelect={() => actions.fit(target.bounds)}>
+              <span class={target.id.startsWith('task:') ? 'font-mono' : ''}>{target.label}</span>
+            </ContextMenu.Item>
+          {/each}
+        </ContextMenu.Group>
+      {/each}
+    </ContextMenu.SubContent>
+  </ContextMenu.Sub>
+{/snippet}
+
+<div class="flex h-full min-h-0 flex-col bg-pane">
+  {#if plan && travel && specimen && home && limits[axes.w] && ranges[axes.w]}
+    <div class="flex min-h-0 flex-1 overflow-hidden">
+      <AxisStrip
+        axis={axes.w}
+        travel={limits[axes.w]!}
+        specimen={ranges[axes.w]!}
+        spans={selected ? plan.spans(selected) : []}
+        stage={position[axes.w]}
+        target={target[axes.w] ?? null}
+        {unit}
+        disabled={running}
+        onmove={(value) => move({ [axes.w]: value })}
+      />
+      <div class="relative min-h-0 min-w-0 flex-1">
+        <StagePlane
+          bind:this={planeLayer}
+          {travel}
+          reach={frame ? { width: frame.width / 2, height: frame.height / 2 } : undefined}
+          {specimen}
+          {home}
+          bind:viewport
+          bind:marquee
+          {menu}
+          onclick={(_, names, screen) => {
+            const found = tasksAt(names);
+            if (found.length === 1) void goto(taskHref(found[0]));
+            chooser = found.length > 1 ? { screen, tasks: found } : null;
+          }}
+          onescape={() => {
+            chooser = null;
+            if (selected !== undefined) void goto(selection.href(name, 'run'));
+          }}
+        >
+          {#snippet overlay(view, width, height, cursor)}
+            {@const bar = scaleBar(view.scale, width)}
+            {#if chooser}
+              <div
+                class="absolute z-20 w-40 overflow-hidden frame-floating py-1"
+                style:left="{Math.min(chooser.screen.x + 8, width - 168)}px"
+                style:top="{Math.min(chooser.screen.y + 8, height - 40 - chooser.tasks.length * 30)}px"
+                role="menu"
+                aria-label="Open task"
+              >
+                <div class="px-2 py-1 text-sm text-fg-muted">Open task</div>
+                {#each chooser.tasks as id (id)}
+                  <button
+                    type="button"
+                    role="menuitem"
+                    class="flex h-7 w-full items-center px-2 text-left font-mono hover:bg-element-hover"
+                    onclick={() => {
+                      chooser = null;
+                      void goto(taskHref(id));
+                    }}
+                  >
+                    {id}
+                  </button>
+                {/each}
+              </div>
+            {/if}
+            {#if tip && hovered}
+              {@const at = cursor ? Geometry.project(cursor, view) : { x: 0, y: 0 }}
+              <VolumeTooltip
+                tile={hovered}
+                {plan}
+                visit={session?.acquisition?.visit ?? null}
+                x={at.x}
+                y={at.y}
+                {width}
+                {height}
+              />
+            {/if}
+            <AxesMark right={axes.h} up={axes.v} class="pointer-events-none absolute top-4 right-4" />
+            <div
+              class="pointer-events-none absolute right-4 bottom-4 flex flex-col items-end gap-2 font-mono text-xs text-fg-muted tabular-nums"
+            >
+              {#if cursor}
+                <span class="flex gap-2.5">
+                  <span><span class="mr-1 opacity-70">{axes.h.toUpperCase()}</span>{shown(cursor.x)}</span>
+                  <span><span class="mr-1 opacity-70">{axes.v.toUpperCase()}</span>{shown(cursor.y)}</span>
+                  {#if !Geometry.contains(travel, cursor)}<span class="text-warning-fg">Out of range</span>{/if}
+                </span>
+              {/if}
+              <span>{bar.label}</span>
+              <span class="block h-0.75 rounded-xs bg-fg-muted" style:width="{bar.px}px"></span>
+            </div>
+            <StageInputs
+              third={axes.w}
+              plane={[axes.h, axes.v]}
+              {position}
+              {unit}
+              right={Math.max(bar.px, 48) + 32}
+              disabled={running || !session}
+              onmove={(axis, value) => move({ [axis]: value })}
+            />
+          {/snippet}
+          <Zones {plan} {unit} editable={!running} onrule={(device, rule) => session?.setPositionRule(device, rule)} />
+          <LastRun run={station.lastRun} h={axes.h} v={axes.v} hidden={running} />
+          <Tasks
+            {plan}
+            {tasks}
+            {selected}
+            progress={session?.acquisition ? { visit: session.acquisition.visit } : null}
+            editable={!running}
+            bind:hovered
+            onoutline={updateOutline}
+          />
+          <Position
+            position={stageAt}
+            {frame}
+            target={target[axes.h] !== undefined || target[axes.v] !== undefined
+              ? { x: target[axes.h] ?? stageAt?.x ?? 0, y: target[axes.v] ?? stageAt?.y ?? 0 }
+              : null}
+            oncenter={() => stageAt && planeLayer?.center(stageAt)}
+          />
+        </StagePlane>
+      </div>
+    </div>
+  {:else}
+    <div class="grid flex-1 place-items-center text-sm text-fg-muted">
+      {session ? 'Waiting for the stage limits' : 'Open the instrument to see the stage'}
+    </div>
+  {/if}
+</div>

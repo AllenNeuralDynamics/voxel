@@ -6,15 +6,6 @@
 :root {
   --control-line: var(--line-muted);
   --control-line-hover: var(--line);
-
-  /* X, Y and Z are red, green and blue, as in 3D tools, so they start from danger, success and accent. */
-
-  --axis-x: var(--danger-fg);
-  --axis-y: var(--success-fg);
-  --axis-z: var(--accent-fg);
-  --axis-x-tint: var(--danger-tint);
-  --axis-y-tint: var(--success-tint);
-  --axis-z-tint: var(--accent-tint);
 }
 
 /* Each frame sets the corners, edge and background of 1 box, so a part with a frame adds none of its own: no padding
@@ -62,6 +53,24 @@
 /* It groups content, also inside a raised box, where a second raised box looks heavy. */
 @utility frame-bordered {
   @apply rounded-lg ring-1 ring-line-muted;
+}
+
+/* A table with a faint line between rows and under a header row. Put it in a tinted frame to set it apart. */
+@utility table-lined {
+  @apply w-full border-collapse text-sm tabular-nums;
+
+  & th {
+    @apply px-3 pt-2 pb-1 text-left font-normal whitespace-nowrap text-fg-muted;
+  }
+
+  & td {
+    @apply px-3 py-1.5 align-top;
+  }
+
+  & tr + tr > td,
+  & thead + tbody > tr:first-child > td {
+    @apply border-t border-line-faint;
+  }
 }
 
 /* A well in the canvas color, for logs, lists and code. */

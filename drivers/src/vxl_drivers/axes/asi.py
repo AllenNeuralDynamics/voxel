@@ -1,281 +1,291 @@
+"""1 linear axis of an ASI Tiger controller, on the new axis API.
+
+Facts from ASI's docs (docs.asiimaging.com): positions are in 0.1 µm steps; ``S`` is the speed in mm/s; ``AC`` is
+the ramp time in ms to full speed and back; ``<card>HALT`` stops 1 card; ``SCAN`` with no slow axis (id 9) runs a
+single-axis line whose pulses start as the stage crosses the start and come every N encoder counts; the status byte
+gives the limit switches. What only the real stage can confirm is listed in the drivers README.
+"""
+
 import logging
-from types import TracebackType
-from typing import TYPE_CHECKING, Self
+from dataclasses import dataclass
+from typing import Literal
 
-from vxl_drivers.tigerhub.model.axis_state import AxisState
-from vxl_drivers.tigerhub.model.models import ASIAxisInfo
+from vxl_drivers.tigerhub.hub import TigerHub
 from vxl_drivers.tigerhub.ops.params import TigerParam, TigerParams
-from vxl_drivers.tigerhub.ops.step_shoot import (
-    RingBufferMode,
-    StepShootConfig,
-    TTLIn0Mode,
-    TTLOut0Mode,
-)
-from vxl_drivers.tigerhub.protocol.errors import ASIProtocolError
+from vxl_drivers.tigerhub.ops.scan import ScanRConfig
+from vxl_drivers.tigerhub.ops.step_shoot import RingBufferMode, StepShootConfig, TTLIn0Mode, TTLOut0Mode
+from vxlib.vector import Span
 
-from vxl.devices.axes.continuous.base import (
-    ContinuousAxis,
-    StepMode,
-    TriggerMode,
-    TTLStepper,
-    TTLStepperConfig,
-)
+from vxl.devices.axes.continuous.base import AxisResolution, Pulses, ScanAbility, ScanState, Sweep
+from vxl.devices.axes.continuous.linear import LinearAxis
+from vxl.devices.base import Pin
 
-if TYPE_CHECKING:
-    from vxl_drivers.tigerhub.hub import TigerHub
+log = logging.getLogger(__name__)
 
+STEPS_PER_UM = 10
+"""Tiger positions are in 0.1 µm."""
 
-class TigerTTLStepper(TTLStepper):
-    def __init__(self, axis: "TigerLinearAxis"):
-        self._axis = axis
-        self._box = axis.hub.box
+UM_PER_MM = 1000.0
 
-    def configure(self, cfg: TTLStepperConfig) -> None:
-        """Configure the hardware for a step-and-shoot operation for this axis."""
-        # Convert standard config to ASI-specific StepShootConfig
-        in0_mode = (
-            TTLIn0Mode.MOVE_TO_NEXT_ABS_POSITION
-            if cfg.step_mode == StepMode.ABSOLUTE
-            else TTLIn0Mode.MOVE_TO_NEXT_REL_POSITION
-        )
-        out0_mode = TTLOut0Mode.PULSE_AFTER_MOVING if cfg.pulse_after_move else TTLOut0Mode.ALWAYS_LOW
-        ring_mode_map = {
-            TriggerMode.TTL: RingBufferMode.TTL_TRIGGERED,
-            TriggerMode.ONE_SHOT: RingBufferMode.ONE_SHOT_AUTOPLAY,
-            TriggerMode.REPEATING: RingBufferMode.REPEAT_AUTOPLAY,
-        }
-        ring_mode = ring_mode_map[cfg.trigger_mode]
+SPEED_RANGE_UM_S = Span(1.0, 7_680.0)
+"""The speeds a standard Tiger axis (6.35 mm pitch leadscrew) can do; ASI gives about 7.68 mm/s as the most. The
+lowest it holds steady is not documented: 1 µm/s is a guess to check on the stage."""
 
-        asi_cfg = StepShootConfig(
-            axes=[self._axis.asi_label],
-            in0_mode=in0_mode,
-            out0_mode=out0_mode,
-            ring_mode=ring_mode,
-        )
-        self._box.configure_step_shoot(asi_cfg)
+RAMP_RANGE_MS = Span(1.0, 1_000.0)
+"""The ramp times (``AC``) the driver accepts."""
 
-    def queue_absolute_move(self, position: float) -> None:
-        """Queue an absolute move to the ring buffer for this axis."""
-        pos_steps = position * self._axis.POS_MULT
-        self._box.queue_step_shoot_abs({self._axis.asi_label: pos_steps})
+SCAN_OVERSHOOT_MS = 50.0
+"""``SCANV F``, the settling time beyond the ramp before a scan's start: ASI's default."""
 
-    def queue_relative_move(self, delta: float) -> None:
-        """Queue a relative move to the ring buffer for this axis."""
-        delta_steps = delta * self._axis.POS_MULT
-        self._box.queue_step_shoot_rel({self._axis.asi_label: delta_steps})
+SCAN_BACKLASH_UM = 20.0
+"""``SCANV T``, the backlash overshoot of a scan: ASI's default of 0.02 mm with the SCAN_OPTIMIZED firmware."""
 
-    def reset(self) -> None:
-        """Resets the step-and-shoot configuration on the card."""
-        self._box.reset_step_shoot()
+RUN_UP_SAFETY = 1.5
+"""How much more run-up the driver asks for than its estimate: the real run-up is not documented."""
+
+STEP_SPACING_TOLERANCE_UM = 0.2
+"""How close the axis must be to its last step for the driver to count the steps as done."""
+
+_UPPER_LIMIT_BIT, _LOWER_LIMIT_BIT, _MOTOR_ON_BIT = 6, 7, 2
+
+_IN_PIN, _OUT_PIN = "ttl_in", "ttl_out"
 
 
-class TigerLinearAxis(ContinuousAxis):
-    # ASI Tiger uses 1/10000 mm steps internally.
-    # POS_MULT converts from our unit (µm) to hardware steps: 1 µm = 10 steps.
-    POS_MULT = 10
-    _MM_TO_UM = 1000.0
+@dataclass(frozen=True)
+class _ArmedSteps:
+    """Steps armed on the ring buffer: done once the axis rests at ``last``."""
 
-    def __init__(self, *, hub: "TigerHub", axis_label: str, uid: str, units: str = "um") -> None:
-        super().__init__(uid=uid, units=units)
-        self.hub = hub
-        self._axis_label = axis_label.upper()
-        self._info = self.hub.reserve_axis(axis_label)
-        self._ttl_stepper = TigerTTLStepper(self)
-        # TODO: Determine if we will need to cache limits. Does tigerbox enforce them or do we need to do it here?
+    last: float
 
-    @property
-    def info(self) -> ASIAxisInfo:
-        return self._info
 
-    @property
-    def asi_label(self) -> str:
-        return self._axis_label
+@dataclass(frozen=True)
+class _RunningSweep:
+    """A sweep the card runs: the speed to restore once it ends."""
+
+    speed_mm_s: float
+
+
+class TigerLinearAxis(LinearAxis):
+    """1 linear axis of a Tiger controller, in µm, through its ``hub``. ``axis_label`` is the controller's letter for
+    it, such as ``X``.
+
+    - :meth:`halt` stops the axis's whole card: ASI has no per-axis halt, so on a 2-axis card the other axis stops
+      too. It is a failsafe, so stopping more is the safe side.
+    - :meth:`arm_steps` loads 1 relative move on the card's ring buffer, repeated on every pulse at ``ttl_in`` (the
+      setup that works on the stage; loading 1 entry per step ran past the 50-entry buffer). The card cannot count,
+      so the driver disarms it once the axis rests at its last step; a pulse that comes before then steps once more.
+    - :meth:`sweep` runs a single-axis scan with its pulses on ``ttl_out``, at the sweep's speed, and puts the
+      axis's speed back once it ends. Its pulses come every whole number of encoder counts, so it sends none when the
+      controller does not report its encoder counts per mm.
+    - Faults are the limit switches and a motor that is off, from the status byte.
+    """
+
+    def __init__(self, device_id: str, *, hub: TigerHub, axis_label: str) -> None:
+        super().__init__(device_id=device_id)
+        self._hub = hub
+        self._label = axis_label.upper()
+        self._info = hub.reserve_axis(self._label)
+        if self._info.card_hex is None:
+            hub.release_axis(self._label)
+            raise ValueError(f"Tiger axis {self._label} has no card address")
+        self._card: int = self._info.card_hex
+        self._steps: _ArmedSteps | None = None
+        self._sweep: _RunningSweep | None = None
+        self._disarm()  # nothing left from before may step the axis
+
+    # -- reads ------------------------------------------------------------------------------------------------------
 
     @property
-    def tiger_axis_state(self) -> AxisState:
-        return self.hub.box.get_axis_state(self._axis_label)
+    def label(self) -> str:
+        """The controller's letter for this axis, such as ``X``."""
+        return self._label
 
-    def _get_cached_param[T: (int | float)](self, cache_key: str, param: TigerParam[T]) -> T | None:
-        """Get a parameter from cache with fallback to direct query.
-
-        Args:
-            cache_key: The key in the state cache.
-            param: The TigerParam instance to query if not in cache.
-
-        Returns:
-            The parameter value, or None if not available.
-        """
-        cached = self.hub.get_axis_state_cached(self._axis_label).get(cache_key)
-        if cached is not None:
-            return cached
-        # Fallback to a direct query if the poller has not populated the cache yet. These feed
-        # streamed display properties, so an unreachable box should read as "unknown" rather than
-        # raise on every stream tick.
-        try:
-            return self.hub.box.get_param(param, [self._axis_label]).get(self._axis_label)
-        except ASIProtocolError:
-            self.log.debug("Could not read %s for axis %s", param.name, self._axis_label)
-            return None
-
-    # Unit specification _____________________________________________________________________________________________
-
-    # ---- motion ----
-    def move_abs(self, position: float, *, wait: bool = False, timeout_s: float | None = None) -> None:
-        self.hub.box.move_abs(
-            {self._axis_label: float(position * self.POS_MULT)},
-            wait=wait,
-            timeout_s=timeout_s,
-        )
-        self.log.debug("Moving axis %s to absolute position %.1f um", self._axis_label, position)
-
-    def move_rel(self, delta: float, *, wait: bool = False, timeout_s: float | None = None) -> None:
-        self.hub.box.move_rel(
-            {self._axis_label: float(delta * self.POS_MULT)},
-            wait=wait,
-            timeout_s=timeout_s,
-        )
-        self.log.debug("Moving axis %s by relative distance %.1f um", self._axis_label, delta)
-
-    def go_home(self, *, wait: bool = False, timeout_s: float | None = None) -> None:
-        self.hub.box.home_axes([self._axis_label], wait=wait, timeout_s=timeout_s)
-        self.log.debug("Homing axis %s", self._axis_label)
-
-    def halt(self) -> None:
-        self.hub.box.halt()
-        self.log.debug("Halting axis %s", self._axis_label)
-
-    def await_movement(self, timeout_s: float | None = None) -> None:
-        return self.hub.box.wait_until_idle(axes=self._axis_label, timeout_s=timeout_s)
+    @property
+    def hub(self) -> TigerHub:
+        """The hub of the controller this axis is on."""
+        return self._hub
 
     def _get_position(self) -> float:
-        cached_steps = self.hub.get_axis_state_cached(self._axis_label).get("position_steps", 0.0)
-        return cached_steps / self.POS_MULT
+        steps = self._cached("position_steps")
+        if steps is None:
+            steps = self._hub.box.get_position([self._label])[self._label]
+        return float(steps) / STEPS_PER_UM
 
     @property
     def is_moving(self) -> bool:
-        return self.hub.get_axis_state_cached(self._axis_label).get("is_moving", False)
-
-    # ---- configuration / metadata ----
-    def set_zero_here(self) -> None:
-        self.hub.box.zero_axes([self._axis_label])
-
-    def set_logical_position(self, position: float) -> None:
-        self.hub.box.set_logical_position({self._axis_label: float(position * self.POS_MULT)})
-        self.log.debug("Logical position set to %s um", position)
+        moving = self._cached("is_moving")
+        if moving is None:
+            return self._hub.box.is_axis_moving([self._label])[self._label]
+        return bool(moving)
 
     @property
-    def upper_limit(self) -> float:
-        mm = self._get_cached_param("upper_limit", TigerParams.LIMIT_HIGH) or 0.0
-        return mm * self._MM_TO_UM
-
-    @upper_limit.setter
-    def upper_limit(self, value: float) -> None:
-        self.log.debug("Setting upper limit to %s um", value)
-        self.hub.box.set_param(TigerParams.LIMIT_HIGH, {self._axis_label: float(value / self._MM_TO_UM)})
-
-    @property
-    def lower_limit(self) -> float:
-        mm = self._get_cached_param("lower_limit", TigerParams.LIMIT_LOW) or 0.0
-        return mm * self._MM_TO_UM
-
-    @lower_limit.setter
-    def lower_limit(self, value: float) -> None:
-        self.log.debug("Setting lower limit to %s um", value)
-        self.hub.box.set_param(TigerParams.LIMIT_LOW, {self._axis_label: float(value / self._MM_TO_UM)})
+    def scan_state(self) -> ScanState:
+        if self._steps is not None:
+            if not self.is_moving and abs(self.position - self._steps.last) <= STEP_SPACING_TOLERANCE_UM:
+                self._disarm()
+                return "idle"
+            return "stepping"
+        if self._sweep is not None:
+            if not self.is_moving:
+                self._end_sweep()
+                return "idle"
+            return "sweeping"
+        return "idle"
 
     @property
-    def speed(self) -> float | None:
-        mm_s = self._get_cached_param("speed", TigerParams.SPEED)
-        return mm_s * self._MM_TO_UM if mm_s is not None else None
-
-    @speed.setter
-    def speed(self, value: float) -> None:
-        self.hub.box.set_param(TigerParams.SPEED, {self._axis_label: float(value / self._MM_TO_UM)})
-        self.log.debug("Speed set to %s um/s", value)
-
-    @property
-    def acceleration(self) -> float | None:
-        mm_s2 = self._get_cached_param("acceleration", TigerParams.ACCEL)
-        return mm_s2 * self._MM_TO_UM if mm_s2 is not None else None
-
-    @acceleration.setter
-    def acceleration(self, value: float) -> None:
-        self.hub.box.set_param(TigerParams.ACCEL, {self._axis_label: float(value / self._MM_TO_UM)})
-        self.log.debug("Acceleration set to %s um/s²", value)
+    def fault(self) -> str | None:
+        status = self._hub.box.status_byte(self._label)
+        if status & (1 << _UPPER_LIMIT_BIT):
+            return "upper limit switch closed"
+        if status & (1 << _LOWER_LIMIT_BIT):
+            return "lower limit switch closed"
+        if not status & (1 << _MOTOR_ON_BIT):
+            return "motor off"
+        return None
 
     @property
-    def backlash(self) -> float | None:
-        mm = self._get_cached_param("backlash", TigerParams.BACKLASH)
-        return mm * self._MM_TO_UM if mm is not None else None
-
-    @backlash.setter
-    def backlash(self, value: float) -> None:
-        self.hub.box.set_param(TigerParams.BACKLASH, {self._axis_label: float(value / self._MM_TO_UM)})
-        self.log.debug("Backlash set to %s um", value)
+    def limits(self) -> Span:
+        low = self._param("lower_limit", TigerParams.LIMIT_LOW)
+        high = self._param("upper_limit", TigerParams.LIMIT_HIGH)
+        return Span(low * UM_PER_MM, high * UM_PER_MM)
 
     @property
-    def home(self) -> float | None:
-        mm = self._get_cached_param("home", TigerParams.HOME_POS)
-        return mm * self._MM_TO_UM if mm is not None else None
+    def abilities(self) -> list[ScanAbility]:
+        return ["steps", "sweep"] if self._info.enc_cnts_per_mm is None else ["steps", "sweep", "pulses"]
 
-    @home.setter
-    def home(self, position: float) -> None:
-        self.hub.box.set_param(TigerParams.HOME_POS, {self._axis_label: float(position / self._MM_TO_UM)})
-        self.log.debug("Home position set to %s um", position)
+    @property
+    def resolution(self) -> AxisResolution:
+        counts = self._info.enc_cnts_per_mm
+        step = 1 / STEPS_PER_UM
+        return AxisResolution(move=step, steps=step, pulses=None if counts is None else UM_PER_MM / counts)
 
-    def close(self) -> None:
-        # Cleanly give back the axis to the hub
-        self.hub.release_axis(self._axis_label)
+    @property
+    def pins(self) -> list[Pin]:
+        return [Pin(name=_IN_PIN, direction="in", kind="digital"), Pin(name=_OUT_PIN, direction="out", kind="digital")]
 
-    # Optional context-manager UX
-    def __enter__(self) -> Self:
-        return self
+    # -- speed and acceleration -------------------------------------------------------------------------------------
 
-    def __exit__(
-        self,
-        exc_tp: type[BaseException] | None,
-        exc: BaseException | None,
-        tb: TracebackType | None,
-    ) -> None:
-        self.close()
+    def _get_speed(self) -> float:
+        return self._param("speed", TigerParams.SPEED) * UM_PER_MM
 
-    # -- Capabilities --
-    def get_ttl_stepper(self) -> TTLStepper | None:
-        # For now, we assume any Tiger axis can be a TTL stepper.
-        # A more robust implementation could check for the RING buffer module on the card.
-        return self._ttl_stepper
+    def _set_speed(self, value: float) -> None:
+        self._hub.box.set_param(TigerParams.SPEED, {self._label: value / UM_PER_MM})
+
+    def _get_speed_range(self) -> Span:
+        return SPEED_RANGE_UM_S
+
+    def _ramp_ms(self) -> float:
+        return self._param("acceleration", TigerParams.ACCEL)
+
+    def _get_acceleration(self) -> float:
+        """The acceleration that ``AC``, a ramp time, gives at the axis's speed."""
+        return self._get_speed() / (self._ramp_ms() / 1000.0)
+
+    def _set_acceleration(self, value: float) -> None:
+        self._hub.box.set_param(TigerParams.ACCEL, {self._label: self._get_speed() / value * 1000.0})
+
+    def _get_acceleration_range(self) -> Span:
+        speed = self._get_speed()
+        return Span(speed / (RAMP_RANGE_MS.high / 1000.0), speed / (RAMP_RANGE_MS.low / 1000.0))
+
+    # -- motion -----------------------------------------------------------------------------------------------------
+
+    def move_to(self, position: float) -> None:
+        self._hub.box.move_abs({self._label: position * STEPS_PER_UM})
+
+    def halt(self) -> None:
+        try:
+            if self._sweep is not None:
+                self._hub.box.stop_card_scan(self._card)
+            self._disarm()
+        finally:
+            self._hub.box.halt_card(self._card)
+            if self._sweep is not None:
+                self._end_sweep()
+
+    def arm_steps(self, spacing: float, count: int, pin: str) -> float:
+        if pin != _IN_PIN:
+            raise ValueError(f"{self.id} steps on pulses at '{_IN_PIN}', not '{pin}'")
+        real = round(spacing * STEPS_PER_UM) / STEPS_PER_UM
+        if real == 0:
+            raise ValueError(f"{self.id} cannot step {spacing} µm: its resolution is {1 / STEPS_PER_UM} µm")
+        box = self._hub.box
+        box.configure_step_shoot(
+            StepShootConfig(
+                axes=[self._label],
+                in0_mode=TTLIn0Mode.MOVE_TO_NEXT_REL_POSITION,
+                out0_mode=TTLOut0Mode.ALWAYS_LOW,
+                ring_mode=RingBufferMode.TTL_TRIGGERED,
+            )
+        )
+        box.queue_step_shoot_rel({self._label: real * STEPS_PER_UM})
+        self._steps = _ArmedSteps(last=self.position + real * count)
+        return real
+
+    def sweep(self, sweep: Sweep) -> Sweep:
+        if sweep.pulses is not None and sweep.pulses.pin != _OUT_PIN:
+            raise ValueError(f"{self.id} sends a sweep's pulses on '{_OUT_PIN}', not '{sweep.pulses.pin}'")
+        span = abs(sweep.last - sweep.first)
+        count = sweep.pulses.count if sweep.pulses is not None else 2  # without pulses, 1 at each end is harmless
+        box = self._hub.box
+        interval = box.configure_single_axis_scan(
+            self._label,
+            ScanRConfig(
+                start_mm=sweep.first / UM_PER_MM, pulse_interval_um=span / (count - 1), stop_mm=sweep.last / UM_PER_MM
+            ),
+        )
+        restore = self._param("speed", TigerParams.SPEED)
+        self._set_speed(sweep.speed)
+        self._sweep = _RunningSweep(speed_mm_s=restore)
+        try:
+            box.start_card_scan(self._card)
+        except Exception:
+            self._end_sweep()
+            raise
+        last = sweep.first + sweep.direction * interval * (count - 1)
+        pulses = None if sweep.pulses is None else Pulses(count=count, pin=sweep.pulses.pin)
+        return Sweep(first=sweep.first, last=last, speed=sweep.speed, pulses=pulses)
+
+    def run_up(self, speed: float) -> float:
+        """An estimate, to check on the stage: the ramp at ``speed`` plus ASI's default settle time, with a safety
+        margin, plus the default backlash overshoot."""
+        ramp_s = self._ramp_ms() / 1000.0
+        return speed * (ramp_s / 2 + SCAN_OVERSHOOT_MS / 1000.0) * RUN_UP_SAFETY + SCAN_BACKLASH_UM
+
+    def step_time(self, spacing: float) -> float:
+        """An estimate: the travel at the axis's speed, plus a ramp up and a ramp down."""
+        return abs(spacing) / self._get_speed() + 2 * self._ramp_ms() / 1000.0
+
+    # -- lifecycle --------------------------------------------------------------------------------------------------
+
+    def dispose(self) -> None:
+        try:
+            self._disarm()
+        finally:
+            self._hub.release_axis(self._label)
+
+    # -- helpers ----------------------------------------------------------------------------------------------------
+
+    def _cached(self, key: Literal["position_steps", "is_moving"]) -> float | bool | None:
+        return self._hub.get_axis_state_cached(self._label).get(key)
+
+    def _param(self, key: str, param: TigerParam[float]) -> float:
+        """A setting from the hub's cache, or read now when the cache does not have it yet."""
+        cached = self._hub.get_axis_state_cached(self._label).get(key)
+        if cached is not None:
+            return float(cached)
+        return float(self._hub.box.get_param(param, [self._label])[self._label])
+
+    def _disarm(self) -> None:
+        """Make pulses at ``ttl_in`` move nothing, and forget armed steps."""
+        self._steps = None
+        self._hub.box.disarm_ttl(self._card)
+
+    def _end_sweep(self) -> None:
+        """Put back the speed the axis had before the sweep."""
+        sweep, self._sweep = self._sweep, None
+        if sweep is not None:
+            self._hub.box.set_param(TigerParams.SPEED, {self._label: sweep.speed_mm_s})
 
 
-if __name__ == "__main__":
-    import logging
-
-    from rich import print as rprint
-    from vxl_drivers.tigerhub.hub import TigerHub
-
-    logging.basicConfig(level=logging.DEBUG)
-
-    logger = logging.getLogger(__name__)
-
-    PORT = "COM3"
-
-    def log_axis_info(ax: ContinuousAxis) -> None:
-        logger.info("%s axis state:", ax.uid)
-        logger.info("\tposition: %s %s", ax.position, ax.units)
-        logger.info("\tvelocity: %s %s/s", ax.speed, ax.units)
-        logger.info("\tacceleration: %s %s/s²", ax.acceleration, ax.units)
-        logger.info("\tbacklash: %s %s", ax.backlash, ax.units)
-        logger.info("\tlimits: %s %s %s", ax.lower_limit, ax.upper_limit, ax.units)
-        logger.info("\tHome position: %s %s", ax.home, ax.units)
-
-    hub = TigerHub(PORT)
-    rprint("Connected axes: %s", hub.box.info().axes)
-
-    x_axis = TigerLinearAxis(hub=hub, uid="x_axis", axis_label="X")
-    logger.info("X axis initialized", extra=x_axis.info.to_dict())
-    y_axis = TigerLinearAxis(hub=hub, uid="y_axis", axis_label="V")
-    logger.info("Y axis initialized", extra=y_axis.info.to_dict())
-
-    log_axis_info(x_axis)
-    log_axis_info(y_axis)
-
-    hub.close()
+__all__ = ["TigerLinearAxis"]

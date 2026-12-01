@@ -1,160 +1,214 @@
-"""Tests for rigup.config — NodeConfig autofill, validation, RigConfig shape."""
-
 import pytest
-from pydantic import ValidationError
-from rigup.build import BuildConfig
-from rigup.config import DeviceConfig, NodeConfig, RigConfig
-from rigup.device import CommandRequest
-from rigup.protocol import BuildDevicesRequest
+from pydantic import BaseModel, ValidationError
+from rigup.build import BuildConfig, dependencies
+from rigup.config import NodeConfig, RigConfig
+from rigup.device import OperationRequest
+from rigup.node._protocol import BuildDevicesRequest
+from rigup_fakes import MockPart
 
+from rigup import Part
 
-def test_autosave_policy_survives_config_and_build_request_roundtrips():
-    cfg = RigConfig(
-        devices={"local": DeviceConfig(target="some.Device", autosave=["power"])},
-        nodes={
-            "remote": NodeConfig(
-                kind="remote",
-                address="tcp://10.0.0.2:5555",
-                devices={"camera": DeviceConfig(target="some.Camera", autosave="*")},
-            )
+MAIN = {
+    "parts": {"glass": {"kind": "filter"}},
+    "devices": {"camera": {"target": "some.Camera", "details": {"vendor": "ACME"}}},
+}
+NESTED = {
+    "parts": {"glass": {"target": "rigup_fakes.MockPart", "value": 1.5, "details": {"serial": "42"}}},
+    "devices": {"camera": {"target": "some.Camera"}},
+    "nodes": {
+        "detection": {
+            "address": "tcp://10.0.0.2:5555",
+            "devices": {"wheel": {"target": "some.Wheel", "init": {"slots": {"0": "glass"}}}},
         },
+    },
+}
+
+
+def test_a_rig_keeps_its_nodes() -> None:
+    config = RigConfig.model_validate(NESTED)
+
+    assert set(config.nodes) == {"detection"}
+    assert config.nodes["detection"].kind == "remote"
+    assert config.nodes["detection"].address == "tcp://10.0.0.2:5555"
+    assert set(config.devices) == {"camera"}
+    assert set(config.all_devices) == {"camera", "wheel"}
+
+
+def test_parts_survive_a_build_request_roundtrip() -> None:
+    config = RigConfig.model_validate_json(RigConfig.model_validate(NESTED).model_dump_json())
+    request = BuildDevicesRequest(devices=config.nodes["detection"].devices, parts=config.parts)
+
+    received = BuildDevicesRequest.model_validate_json(request.model_dump_json())
+
+    assert received.parts == config.parts
+    assert type(received.parts["glass"]).__name__ == "MockPart"
+    assert received.parts["glass"].details == {"serial": "42"}
+
+
+@pytest.mark.parametrize(
+    ("component_id", "location"),
+    [
+        ("glass", ("parts", "glass")),
+        ("camera", ("devices", "camera")),
+        ("wheel", ("nodes", "detection", "devices", "wheel")),
+    ],
+    ids=["part", "device", "node-device"],
+)
+def test_component_location_says_where_a_component_is_written(component_id: str, location: tuple[str, ...]) -> None:
+    config = RigConfig.model_validate(NESTED)
+
+    assert config.component_location(component_id) == location
+
+
+def test_a_part_with_a_target_is_made_from_that_class() -> None:
+    glass = RigConfig.model_validate(NESTED).parts["glass"]
+
+    assert (type(glass).__name__, glass.id, glass.kind) == ("MockPart", "glass", "mock_part")
+
+
+def test_a_part_without_a_target_is_a_plain_part() -> None:
+    glass = RigConfig.model_validate(MAIN).parts["glass"]
+
+    assert (type(glass), glass.id, glass.kind) == (Part, "glass", "filter")
+
+
+def test_a_plain_part_is_written_back_as_its_fields() -> None:
+    dumped = RigConfig.model_validate(MAIN).model_dump(mode="json")
+
+    assert dumped["parts"] == MAIN["parts"]
+
+
+def test_a_rig_survives_a_json_roundtrip_with_each_part_written_with_the_kind_of_its_class() -> None:
+    config = RigConfig.model_validate(NESTED)
+
+    dumped = config.model_dump(mode="json")
+
+    assert dumped["parts"] == {"glass": {**NESTED["parts"]["glass"], "kind": "mock_part"}}
+    assert RigConfig.model_validate(dumped) == config
+
+
+def test_a_part_class_gives_its_kind_to_its_subclasses_and_refuses_another() -> None:
+    class Tinted(MockPart, frozen=True):
+        pass
+
+    assert Tinted(id="glass").kind == "mock_part"
+    with pytest.raises(ValidationError, match="a MockPart is a 'mock_part', not a 'filter'"):
+        MockPart.model_validate({"id": "glass", "kind": "filter"})
+
+
+def test_each_bad_part_is_a_problem_at_its_field() -> None:
+    raw = {
+        "parts": {
+            "a": {"target": "rigup_fakes.MockPart", "value": "high"},
+            "b": {"kind": "filter", "band": [500, 550]},
+            "c": {"target": "rigup_fakes.NoSuchPart", "kind": "x"},
+        }
+    }
+
+    with pytest.raises(ValidationError) as caught:
+        RigConfig.model_validate(raw)
+
+    assert [error["loc"] for error in caught.value.errors()] == [
+        ("parts", "a", "value"),
+        ("parts", "b", "band"),
+        ("parts", "c"),
+    ]
+
+
+def test_each_rig_problem_has_its_code_and_its_place() -> None:
+    raw = {
+        "parts": {"camera": {"kind": "spot"}, "glass": {"kind": "filter"}},
+        "devices": {"camera": {"target": "some.Camera"}},
+        "nodes": {
+            "detection": {
+                "kind": "subprocess",
+                "devices": {"wheel": {"target": "some.Wheel", "init": {"hub": "hub", "slot": "glass"}}},
+            },
+            "motion": {"kind": "subprocess", "devices": {"hub": {"target": "some.Hub"}}},
+        },
+    }
+
+    with pytest.raises(ValidationError) as caught:
+        RigConfig.model_validate(raw)
+
+    assert [(error["type"], error["loc"]) for error in caught.value.errors()] == [
+        ("duplicate_id", ("devices", "camera")),
+        ("cross_node_reference", ("nodes", "detection", "devices", "wheel")),
+    ]
+
+
+def test_a_remote_node_without_an_address_is_a_problem_at_its_address() -> None:
+    raw = {"nodes": {"near": {"address": None, "kind": "remote"}, "far": {"kind": "remote"}}}
+
+    with pytest.raises(ValidationError) as caught:
+        RigConfig.model_validate(raw)
+
+    assert [(error["type"], error["loc"]) for error in caught.value.errors()] == [
+        ("remote_node_address", ("nodes", "near", "address")),
+        ("remote_node_address", ("nodes", "far", "address")),
+    ]
+
+
+def test_a_device_may_name_a_device_on_its_own_node() -> None:
+    raw = {
+        "nodes": {
+            "motion": {
+                "kind": "subprocess",
+                "devices": {"hub": {"target": "some.Hub"}, "axis": {"target": "some.Axis", "init": {"hub": "hub"}}},
+            }
+        }
+    }
+
+    config = RigConfig.model_validate(raw)
+
+    assert config.nodes["motion"].devices["axis"].init["hub"] == "hub"
+
+
+@pytest.mark.parametrize(
+    ("component_id", "expected"),
+    [("hub", set()), ("axis", {"hub"}), ("pair", {"axis", "hub"})],
+    ids=["none", "direct", "nested"],
+)
+def test_dependencies_are_the_devices_that_init_names(component_id: str, expected: set[str]) -> None:
+    config = RigConfig.model_validate(
+        {
+            "devices": {
+                "hub": {"target": "some.Hub", "init": {"port": "COM4"}},
+                "axis": {"target": "some.Axis", "init": {"hub": "hub", "label": "axis"}},
+                "pair": {"target": "some.Pair", "init": {"members": {"first": ["axis"], "second": "hub"}}},
+            }
+        }
     )
-    restored = RigConfig.model_validate_json(cfg.model_dump_json())
-    assert restored.devices["local"].autosave == ["power"]
-    request = BuildDevicesRequest(devices=restored.nodes["remote"].devices)
-    assert BuildDevicesRequest.model_validate_json(request.model_dump_json()).devices["camera"].autosave == "*"
+
+    assert dependencies(config.devices, component_id) == expected
 
 
-class TestNodeConfigKindAutofill:
-    def test_no_address_infers_subprocess(self):
-        cfg = NodeConfig.model_validate({"devices": {}})
-        assert cfg.kind == "subprocess"
-
-    def test_localhost_tcp_infers_subprocess(self):
-        cfg = NodeConfig.model_validate({"address": "tcp://localhost:5555"})
-        assert cfg.kind == "subprocess"
-
-    def test_loopback_tcp_infers_subprocess(self):
-        cfg = NodeConfig.model_validate({"address": "tcp://127.0.0.1:5555"})
-        assert cfg.kind == "subprocess"
-
-    def test_ipv6_loopback_infers_subprocess(self):
-        cfg = NodeConfig.model_validate({"address": "tcp://[::1]:5555"})
-        assert cfg.kind == "subprocess"
-
-    def test_bind_any_infers_subprocess(self):
-        cfg = NodeConfig.model_validate({"address": "tcp://*:5555"})
-        assert cfg.kind == "subprocess"
-
-    def test_ipc_infers_subprocess(self):
-        cfg = NodeConfig.model_validate({"address": "ipc:///tmp/test"})
-        assert cfg.kind == "subprocess"
-
-    def test_remote_host_infers_remote(self):
-        cfg = NodeConfig.model_validate({"address": "tcp://10.0.0.2:5555"})
-        assert cfg.kind == "remote"
-
-    def test_explicit_kind_overrides_autofill(self):
-        cfg = NodeConfig.model_validate({"kind": "remote", "address": "tcp://localhost:5555"})
-        assert cfg.kind == "remote"
+@pytest.mark.parametrize(
+    ("model", "raw"),
+    [
+        (RigConfig, {"name": "test"}),
+        (NodeConfig, {"kind": "subprocess", "adress": "tcp://localhost:5555"}),
+        (BuildConfig, {"target": "some.Module", "initial": {}}),
+        (OperationRequest, {"attr": "enable", "arguments": []}),
+    ],
+    ids=["rig", "node", "build", "operation-request"],
+)
+def test_an_unknown_field_is_refused(model: type[BaseModel], raw: dict[str, object]) -> None:
+    with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
+        model.model_validate(raw)
 
 
-class TestNodeConfigValidation:
-    def test_remote_without_address_raises(self):
-        with pytest.raises(ValidationError):
-            NodeConfig.model_validate({"kind": "remote"})
-
-    def test_subprocess_without_address_is_valid(self):
-        cfg = NodeConfig.model_validate({"kind": "subprocess"})
-        assert cfg.address is None
-
-    def test_subprocess_with_address_is_valid(self):
-        cfg = NodeConfig.model_validate({"kind": "subprocess", "address": "tcp://localhost:5555"})
-        assert cfg.address == "tcp://localhost:5555"
-
-    def test_unknown_field_is_rejected(self):
-        with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
-            NodeConfig.model_validate({"kind": "subprocess", "adress": "tcp://localhost:5555"})
-
-
-class TestRigConfig:
-    def test_minimal_config(self):
-        cfg = RigConfig.model_validate({})
-        assert cfg.devices == {}
-        assert cfg.nodes == {}
-
-    def test_devices_and_nodes(self):
-        cfg = RigConfig.model_validate(
-            {
-                "devices": {"stage": {"target": "some.Module", "init": {}}},
-                "nodes": {"cam_host": {"address": "tcp://10.0.0.2:5555", "devices": {}}},
-            }
-        )
-        assert "stage" in cfg.devices
-        assert cfg.nodes["cam_host"].kind == "remote"
-        assert cfg.nodes["cam_host"].address == "tcp://10.0.0.2:5555"
-
-    def test_unknown_field_is_rejected(self):
-        with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
-            RigConfig.model_validate({"name": "test"})
-
-    def test_unknown_device_build_field_is_rejected(self):
-        with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
-            BuildConfig.model_validate({"target": "some.Module", "initial": {}})
-
-    def test_unknown_command_request_field_is_rejected(self):
-        with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
-            CommandRequest.model_validate({"attr": "enable", "arguments": []})
-
-    def test_device_uids_must_be_unique_across_nodes(self):
-        with pytest.raises(ValidationError, match="Device UID 'camera' is duplicated"):
-            RigConfig.model_validate(
-                {
-                    "devices": {"camera": {"target": "some.Camera"}},
-                    "nodes": {
-                        "remote": {
-                            "kind": "subprocess",
-                            "devices": {"camera": {"target": "some.OtherCamera"}},
-                        }
-                    },
-                }
-            )
-
-    def test_same_node_device_reference_is_valid(self):
-        cfg = RigConfig.model_validate(
-            {
-                "nodes": {
-                    "motion": {
-                        "kind": "subprocess",
-                        "devices": {
-                            "hub": {"target": "some.Hub"},
-                            "axis": {"target": "some.Axis", "init": {"hub": "hub"}},
-                        },
-                    }
-                }
-            }
-        )
-
-        assert cfg.nodes["motion"].devices["axis"].init["hub"] == "hub"
-
-    def test_cross_node_device_reference_is_rejected(self):
-        with pytest.raises(ValidationError, match="constructor-injected device dependencies must be on the same node"):
-            RigConfig.model_validate(
-                {
-                    "nodes": {
-                        "motion": {
-                            "kind": "subprocess",
-                            "devices": {"hub": {"target": "some.Hub"}},
-                        },
-                        "camera": {
-                            "kind": "subprocess",
-                            "devices": {
-                                "camera": {
-                                    "target": "some.Camera",
-                                    "init": {"trigger_source": {"devices": ["hub"]}},
-                                }
-                            },
-                        },
-                    }
-                }
-            )
+@pytest.mark.parametrize(
+    ("raw", "kind"),
+    [
+        ({"devices": {}}, "subprocess"),
+        ({"address": "tcp://localhost:5555"}, "subprocess"),
+        ({"address": "tcp://[::1]:5555"}, "subprocess"),
+        ({"address": "ipc:///tmp/test"}, "subprocess"),
+        ({"address": "tcp://10.0.0.2:5555"}, "remote"),
+        ({"kind": "remote", "address": "tcp://localhost:5555"}, "remote"),
+    ],
+    ids=["no-address", "localhost", "ipv6-loopback", "ipc", "remote-host", "explicit-kind"],
+)
+def test_node_kind_follows_the_address(raw: dict[str, object], kind: str) -> None:
+    assert NodeConfig.model_validate(raw).kind == kind

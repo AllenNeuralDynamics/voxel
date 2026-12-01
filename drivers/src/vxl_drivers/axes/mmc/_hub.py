@@ -3,10 +3,9 @@
 import threading
 from collections.abc import Iterator
 
+from rigup.device import Device
 from vxl_drivers.axes.mmc._cmds import Cmd, format_number
 from vxl_drivers.serial import SerialTransport
-
-from rigup import Device
 
 DEFAULT_BAUD = 38400
 DEFAULT_TIMEOUT_S = 1.0
@@ -22,18 +21,18 @@ class MMCAxisAlreadyReservedError(ValueError):
     """An MMC axis address is already owned by another driver instance."""
 
 
-class MMCHub(Device):
+class MMCHub(Device, kind="generic"):
     """Own one serial bus shared by one or more addressed MMC axes."""
 
     def __init__(
         self,
         port: str,
         *,
-        uid: str = "mmc",
+        device_id: str = "mmc",
         baud: int = DEFAULT_BAUD,
         timeout_s: float = DEFAULT_TIMEOUT_S,
     ) -> None:
-        super().__init__(uid=uid)
+        super().__init__(device_id=device_id)
         if timeout_s <= 0:
             raise ValueError(f"MMC timeout_s must be positive, got {timeout_s}")
 
@@ -105,14 +104,14 @@ class MMCHub(Device):
         self._validate_axis_id(axis_id)
         with self._reservation_lock:
             if axis_id in self._reserved:
-                raise MMCAxisAlreadyReservedError(f"MMC axis {axis_id} is already reserved on {self.uid}")
+                raise MMCAxisAlreadyReservedError(f"MMC axis {axis_id} is already reserved on {self.id}")
             self._reserved.add(axis_id)
 
     def release_axis(self, axis_id: int) -> None:
         with self._reservation_lock:
             self._reserved.discard(axis_id)
 
-    def close(self) -> None:
+    def dispose(self) -> None:
         self._transport.close()
 
     @staticmethod

@@ -12,7 +12,7 @@ Example entry in a rig's devices mapping (replace the resource address)::
         resource: USB0::0x1313::0x8078::YOUR_SERIAL::INSTR
         timeout_s: 2.0
       defaults:
-        wavelength_nm: 561
+        wavelength: 561
         averaging_count: 10
         autorange: true
 
@@ -21,8 +21,8 @@ selects absolute power in watts and disables delta mode; other sensor correction
 are retained. Keep the sensor attached and avoid external reconfiguration during use.
 Property docstrings describe measurement and range settings.
 
-Transactions are serialized and check SCPI errors. Readings reject nonfinite values,
-overflow sentinels, and questionable status. Optical settling belongs to the caller;
+Transactions are serialized and check SCPI errors. A nonfinite value, an overflow
+sentinel, or a questionable status gives no reading. Optical settling belongs to the caller;
 increase timeout_s if instrument averaging requires it. Closing releases only this
 instrument, preserving PyVISA's shared manager and other devices' connections.
 
@@ -35,18 +35,20 @@ from typing import override
 
 import pyvisa
 from pyvisa.resources import MessageBasedResource
+from rigup.interface import fact, integer, number, stream
 
-from rigup import describe, numeric, numeric_int
-from vxl.devices.power_meter import PowerMeter
+from vxl.devices.light import PowerMeter
+
+_OVERFLOW = 1e30  # SCPI instruments may encode invalid or overflow results as large finite sentinels
 
 
 class ThorlabsPowerMeter(PowerMeter):
     """PM100-series meter; configure writable settings through rigup defaults."""
 
-    def __init__(self, uid: str, resource: str, *, timeout_s: float = 2.0, visa_library: str = "") -> None:
+    def __init__(self, device_id: str, resource: str, *, timeout_s: float = 2.0, visa_library: str = "") -> None:
         if not isfinite(timeout_s) or timeout_s <= 0:
             raise ValueError("timeout_s must be finite and positive")
-        super().__init__(uid=uid)
+        super().__init__(device_id=device_id)
         self._lock = RLock()
         self._inst: MessageBasedResource | None = None
         # PyVISA shares managers per backend. Closing it here could disconnect other devices.
@@ -63,7 +65,7 @@ class ThorlabsPowerMeter(PowerMeter):
             self._initialize()
         except Exception as error:
             try:
-                self.close()
+                self.dispose()
             except Exception as cleanup_error:
                 raise ExceptionGroup("Power meter initialization and cleanup failed", [error, cleanup_error]) from None
             raise
@@ -82,41 +84,42 @@ class ThorlabsPowerMeter(PowerMeter):
 
     @property
     @override
-    def power_mw(self) -> float:
-        """Acquire one reading with the configured averaging; reject questionable status."""
+    def power(self) -> float | None:
+        """Acquire one reading with the configured averaging. ``None`` for a nonfinite value, an overflow sentinel,
+        or a questionable measurement status."""
         with self._lock:
-            watts = self._number("READ?")
+            watts = float(self._query("READ?"))
             questionable = int(self._query("STAT:QUES:COND?"))
-            if questionable:
-                raise RuntimeError(f"meter reports questionable measurement status: 0x{questionable:04x}")
+            if questionable or not isfinite(watts) or abs(watts) >= _OVERFLOW:
+                return None
             return watts * 1000.0
 
-    @numeric(minimum=lambda self: self._min_wavelength_nm, maximum=lambda self: self._max_wavelength_nm)
+    @number(minimum=lambda self: self._min_wavelength_nm, maximum=lambda self: self._max_wavelength_nm)
     @override
-    def wavelength_nm(self) -> float:
+    def wavelength(self) -> float:
         return self._number("SENS:CORR:WAV?")
 
-    @wavelength_nm.setter
+    @wavelength.setter
     @override
-    def wavelength_nm(self, value: float) -> None:
+    def wavelength(self, value: float) -> None:
         if not isfinite(value):
             raise ValueError("wavelength must be finite")
         self._write(f"SENS:CORR:WAV {value}")
 
     @property
-    @describe(label="Meter Identification")
+    @fact(label="Meter Identification")
     def identification(self) -> str:
         """Manufacturer, model, serial number, and firmware returned by the meter."""
         return self._identity
 
     @property
-    @describe(label="Sensor Identification")
+    @stream("slow", label="Sensor Identification")
     def sensor_identification(self) -> str:
         """Identification of the attached sensor, as reported by the meter."""
         return self._query("SYST:SENS:IDN?")
 
-    @numeric_int(minimum=1)
-    @describe(label="Averaging Count")
+    @integer(minimum=1)
+    @stream(label="Averaging Count")
     def averaging_count(self) -> int:
         """Number of samples averaged per reading; hardware enforces its upper limit."""
         return int(self._query("SENS:AVER:COUN?"))
@@ -126,7 +129,7 @@ class ThorlabsPowerMeter(PowerMeter):
         self._write(f"SENS:AVER:COUN {value}")
 
     @property
-    @describe(label="Autorange")
+    @stream(label="Autorange")
     def autorange(self) -> bool:
         """Whether the meter selects its power range automatically."""
         return bool(int(self._query("SENS:POW:RANG:AUTO?")))
@@ -137,11 +140,11 @@ class ThorlabsPowerMeter(PowerMeter):
             raise TypeError("autorange must be a boolean")
         self._write(f"SENS:POW:RANG:AUTO {int(value)}")
 
-    @numeric(
+    @number(
         minimum=lambda self: self._number("SENS:POW:RANG:UPP? MIN") * 1000,
         maximum=lambda self: self._number("SENS:POW:RANG:UPP? MAX") * 1000,
     )
-    @describe(label="Power Range", units="mW")
+    @stream(label="Power Range", units="mW")
     def range_mw(self) -> float:
         """Current range upper bound; turn off autorange before selecting a manual range."""
         return self._number("SENS:POW:RANG:UPP?") * 1000
@@ -157,8 +160,7 @@ class ThorlabsPowerMeter(PowerMeter):
 
     def _number(self, command: str) -> float:
         value = float(self._query(command))
-        # SCPI instruments may encode invalid/overflow results as large finite sentinels.
-        if not isfinite(value) or abs(value) >= 1e30:
+        if not isfinite(value) or abs(value) >= _OVERFLOW:
             raise RuntimeError(f"invalid meter response to {command}: {value}")
         return value
 
@@ -190,7 +192,7 @@ class ThorlabsPowerMeter(PowerMeter):
         return self._inst
 
     @override
-    def close(self) -> None:
+    def dispose(self) -> None:
         """Close this instrument; leave PyVISA's shared resource manager available."""
         with self._lock:
             if self._inst is not None:

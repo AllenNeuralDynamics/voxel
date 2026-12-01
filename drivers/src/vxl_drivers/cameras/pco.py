@@ -1,23 +1,26 @@
 """PCO camera driver using pco SDK."""
 
+from collections.abc import Mapping
 from enum import StrEnum
 
 import numpy as np
 import pco  # pyright: ignore[reportMissingImports]
-from rigup.device.props import enumerated, numeric, numeric_int
+from rigup.interface import action, choice, failsafe, integer, number, stream
 from vxlib.vector import IVec2D, Vec2D
 
-from rigup import describe
-from vxl.devices.camera.base import (
-    Camera,
+from vxl.devices.camera import (
+    AreaCamera,
+    AreaROI,
+    CameraSensor,
     IntRange,
     PixelFormat,
     ROIGrid,
-    SensorROI,
     StreamInfo,
     TriggerMode,
     TriggerPolarity,
 )
+
+DEFAULT_PIXEL_SIZE_UM = Vec2D(y=6.5, x=6.5)
 
 # Buffer size in MB for frame storage
 BUFFER_SIZE_MB = 2400
@@ -48,7 +51,7 @@ _READOUT_MODE_MAP: dict[str, int] = {
 }
 
 
-class PCOCamera(Camera):
+class PCOCamera(AreaCamera):
     """PCO camera driver using pco SDK.
 
     Supports PCO sCMOS cameras including Edge series.
@@ -57,21 +60,21 @@ class PCOCamera(Camera):
 
     def __init__(
         self,
-        uid: str,
+        device_id: str,
         interface: str = "Camera Link Silicon Software",
-        pixel_size_um: Vec2D | tuple[float, float] | list[float] | str = (6.5, 6.5),
+        pixel_size_um: Vec2D | Mapping[str, float] = DEFAULT_PIXEL_SIZE_UM,
     ) -> None:
         """Initialize the PCO camera.
 
         Args:
-            uid: Unique identifier for this device.
+            device_id: Unique identifier for this device.
             interface: Camera interface name (e.g., "Camera Link Silicon Software").
-            pixel_size_um: Physical pixel size in microns (y, x). Default is 6.5µm for PCO Edge.
+            pixel_size_um: Physical pixel size in microns, as {x, y}. Default is 6.5µm for PCO Edge.
         """
-        super().__init__(uid=uid)
+        super().__init__(device_id=device_id)
 
         self._interface = interface
-        self._pixel_size_um = pixel_size_um if isinstance(pixel_size_um, Vec2D) else Vec2D.parse(pixel_size_um)
+        self._pixel_size_um = Vec2D.parse(pixel_size_um)
         self._buffer_size_frames = 0
 
         # Initialize camera
@@ -92,20 +95,12 @@ class PCOCamera(Camera):
     # ==================== Sensor Properties ====================
 
     @property
-    @describe(label="Sensor Size", units="px", desc="The size of the camera sensor in pixels.")
-    def sensor_size_px(self) -> IVec2D:
-        """Get the size of the camera sensor in pixels."""
-        return IVec2D(y=self._sensor_height, x=self._sensor_width)
-
-    @property
-    @describe(label="Pixel Size", units="µm", desc="The size of the camera pixel in microns.")
-    def pixel_size_um(self) -> Vec2D:
-        """Get the size of the camera pixel in microns."""
-        return self._pixel_size_um
+    def sensor(self) -> CameraSensor:
+        return CameraSensor(pixel_um=self._pixel_size_um, size_px=IVec2D(y=self._sensor_height, x=self._sensor_width))
 
     # ==================== Pixel Format ====================
 
-    @enumerated(options=["MONO16"])
+    @choice(options=["MONO16"])
     def pixel_format(self) -> PixelFormat:
         """Get the pixel format of the camera.
 
@@ -121,7 +116,7 @@ class PCOCamera(Camera):
 
     # ==================== Binning ====================
 
-    @numeric_int(options=PCO_BINNING_OPTIONS)
+    @integer(options=PCO_BINNING_OPTIONS)
     def binning(self) -> int:
         """Get the binning mode of the camera."""
         return self._pco.sdk.get_binning()["binning x"]
@@ -136,7 +131,7 @@ class PCOCamera(Camera):
 
     # ==================== Exposure & Frame Rate ====================
 
-    @numeric(minimum=0.001, maximum=10000.0, step=0.001)
+    @number(minimum=0.001, maximum=10000.0, step=0.001)
     def exposure_time_ms(self) -> float:
         """Get the exposure time of the camera in ms."""
         return self._pco.exposure_time * 1000  # s to ms
@@ -147,7 +142,7 @@ class PCOCamera(Camera):
         self._pco.exposure_time = exposure_time_ms / 1000  # ms to s
         self.log.debug(f"Exposure time set to {exposure_time_ms} ms")
 
-    @numeric(minimum=0.1, maximum=1000.0, step=0.1)
+    @number(minimum=0.1, maximum=1000.0, step=0.1)
     def frame_rate_hz(self) -> float:
         """Get the frame rate of the camera in Hz."""
         # Estimate from frame time
@@ -173,17 +168,17 @@ class PCOCamera(Camera):
 
     # ==================== Sensor ROI ====================
 
-    def _get_roi(self) -> SensorROI:
+    def _get_roi(self) -> AreaROI:
         # PCO ROI is in sensor coordinates with 1-based indexing
         roi_dict = self._pco.sdk.get_roi()
-        return SensorROI(
+        return AreaROI(
             x=roi_dict["x0"] - 1,
             y=roi_dict["y0"] - 1,
             w=roi_dict["x1"] - roi_dict["x0"] + 1,
             h=roi_dict["y1"] - roi_dict["y0"] + 1,
         )
 
-    def _set_roi(self, roi: SensorROI) -> None:
+    def _set_roi(self, roi: AreaROI) -> None:
         # PCO uses 1-based indexing: x0, y0, x1, y1
         self._pco.sdk.set_roi(roi.x + 1, roi.y + 1, roi.x + roi.w, roi.y + roi.h)
 
@@ -205,8 +200,8 @@ class PCOCamera(Camera):
 
     # ==================== Readout Mode ====================
 
-    @enumerated(options=list(ReadoutMode))
-    @describe(label="Readout Mode", desc="sCMOS readout direction mode.")
+    @choice(options=list(ReadoutMode))
+    @stream(label="Readout Mode", desc="sCMOS readout direction mode.")
     def readout_mode(self) -> str:
         """Get the readout mode."""
         return self._get_readout_mode()
@@ -230,7 +225,7 @@ class PCOCamera(Camera):
     # ==================== Stream Info ====================
 
     @property
-    @describe(label="Stream Info", desc="Acquisition state info or None if not streaming.", stream=True)
+    @stream("fast", label="Stream Info", desc="Acquisition state info or None if not streaming.")
     def stream_info(self) -> StreamInfo | None:
         """Return acquisition state or None if not acquiring."""
         try:
@@ -279,7 +274,7 @@ class PCOCamera(Camera):
         self._pco.record(number_of_images=self._buffer_size_frames, mode="fifo")
         self.log.debug(f"Buffer set to {self._buffer_size_frames} frames")
 
-    @describe(label="Start", desc="Start acquiring frames from the camera.")
+    @action(label="Start", desc="Start acquiring frames from the camera.")
     def _start(self, frame_count: int | None = None) -> None:
         """Start the camera to acquire frames.
 
@@ -298,7 +293,7 @@ class PCOCamera(Camera):
             raise RuntimeError("Failed to grab PCO frame") from exc
         np.copyto(out, image, casting="no")
 
-    @describe(label="Stop", desc="Stop the camera acquisition.")
+    @failsafe(label="Stop", desc="Stop the camera acquisition.")
     def stop(self) -> None:
         """Stop the camera."""
         self.log.info("Stopping camera acquisition")
@@ -307,21 +302,21 @@ class PCOCamera(Camera):
     # ==================== Temperature ====================
 
     @property
-    @describe(label="Camera Temperature", units="°C", desc="Temperature of the camera.")
+    @stream("slow", label="Camera Temperature", units="°C", desc="Temperature of the camera.")
     def camera_temperature_c(self) -> float:
         """Get the camera temperature in Celsius."""
         return self._pco.sdk.get_temperature()["camera temperature"]
 
     @property
-    @describe(label="Sensor Temperature", units="°C", desc="Temperature of the sensor.")
+    @stream("slow", label="Sensor Temperature", units="°C", desc="Temperature of the sensor.")
     def sensor_temperature_c(self) -> float:
         """Get the sensor temperature in Celsius."""
         return self._pco.sdk.get_temperature()["sensor temperature"]
 
     # ==================== Line Timing ====================
 
-    @numeric(minimum=1.0, maximum=1000.0, step=0.1)
-    @describe(label="Line Interval", units="µs", desc="Line interval for rolling shutter.")
+    @number(minimum=1.0, maximum=1000.0, step=0.1)
+    @stream(label="Line Interval", units="µs", desc="Line interval for rolling shutter.")
     def line_interval_us(self) -> float:
         """Get the line interval in microseconds."""
         return self._pco.sdk.get_cmos_line_timing()["line time"] * 1e6
@@ -334,7 +329,7 @@ class PCOCamera(Camera):
 
     # ==================== Lifecycle ====================
 
-    def close(self) -> None:
+    def dispose(self) -> None:
         """Close the camera connection."""
         self.log.info("Closing PCO camera")
         self._pco.close()

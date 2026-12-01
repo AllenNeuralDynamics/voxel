@@ -1,11 +1,25 @@
 import { tv } from 'tailwind-variants';
 
-/** TextBox, Select and RadioBar share this box, so they line up and look the same at each size. */
+/**
+ * The outline of a control that holds a wrong value: in the danger color when the control or a part of it has
+ * `aria-invalid="true"` or sits in a field with an error, in the warning color in a field with a warning. The
+ * controls with a box of their own use the same marks.
+ */
+export const problemRing = [
+  'aria-invalid:ring-danger-fg has-aria-invalid:ring-danger-fg',
+  'in-data-[problem=error]:ring-danger-fg in-data-[problem=warning]:ring-warning-fg'
+];
+
+/**
+ * TextBox, Select and RadioBar share this box, so they line up and look the same at each size. Looks: `filled` has a
+ * fill and an outline, `soft` only the fill, `plain` neither.
+ */
 export const box = tv({
-  base: 'rounded ring-1 ring-inset',
+  base: ['rounded-sm ring-1 ring-inset', problemRing],
   variants: {
     variant: {
       filled: 'bg-element-bg ring-control-line',
+      soft: 'bg-element-bg ring-transparent',
       plain: 'ring-transparent'
     },
     size: {
@@ -33,11 +47,11 @@ export const box = tv({
     { row: true, size: 'md', class: 'h-ui-md' },
     { row: true, size: 'lg', class: 'h-ui-lg' },
     {
-      variant: 'filled',
+      variant: ['filled', 'soft'],
       state: ['idle', 'busy'],
       class: 'focus-visible:ring-focus has-focus-visible:ring-focus'
     },
-    { variant: 'filled', state: 'idle', hover: true, class: 'hover:bg-element-hover' },
+    { variant: ['filled', 'soft'], state: 'idle', hover: true, class: 'hover:bg-element-hover' },
     {
       variant: 'plain',
       state: ['idle', 'busy'],

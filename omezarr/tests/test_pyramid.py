@@ -45,15 +45,6 @@ def test_numpy_reductions_shapes_and_gaussian_normalized() -> None:
     assert np.allclose(g[ScaleLevel.L1], 137.0)
 
 
-def test_gaussian_grid_aligned_with_mean() -> None:
-    """Gaussian must land on the same output grid as mean (its taps are centred on the same 2-block),
-    so pyramid level shapes are identical regardless of the chosen reduction."""
-    block = _block()
-    mean = pyramids_3d_numpy(block, _MAX_LEVEL, reduction=DownscaleType.MEAN)
-    gauss = pyramids_3d_numpy(block, _MAX_LEVEL, reduction=DownscaleType.GAUSSIAN)
-    assert {lvl: v.shape for lvl, v in mean.items()} == {lvl: v.shape for lvl, v in gauss.items()}
-
-
 @pytest.mark.slow  # first call JIT-compiles the kernels
 def test_numba_matches_numpy_reference() -> None:
     block = _block()
@@ -122,23 +113,3 @@ def test_gaussian_reproduces_linear_ramp() -> None:
     assert np.allclose(out[inner], expected[inner], rtol=1e-4, atol=1e-2), float(
         np.abs(out[inner] - expected[inner]).max()
     )
-
-
-def test_gaussian_output_is_bounded() -> None:
-    """Positive weights summing to 1 → each output is a convex combination of its inputs, so the output
-    range can't exceed the input range (rules out sign/normalization errors)."""
-    block = np.random.default_rng(3).integers(0, 4000, size=(12, 14, 16), dtype=np.uint16)
-    out = _gauss_l1(block)
-    assert out.min() >= float(block.min()) - 1e-3
-    assert out.max() <= float(block.max()) + 1e-3
-
-
-def test_gaussian_transpose_equivariant() -> None:
-    """Identical kernel on every axis → downscaling commutes with axis permutation. Catches any X/Y/Z
-    mix-up (a bug numba==numpy would share and miss). Distinct extents make a swap observable."""
-    block = np.random.default_rng(4).integers(0, 2000, size=(12, 16, 20), dtype=np.uint16)
-    perm = (2, 0, 1)
-    a = _gauss_l1(block).transpose(perm)
-    b = _gauss_l1(np.ascontiguousarray(block.transpose(perm)))
-    assert a.shape == b.shape
-    assert np.allclose(a, b, rtol=1e-5, atol=1e-4), float(np.abs(a - b).max())

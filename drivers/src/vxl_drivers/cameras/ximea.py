@@ -1,26 +1,29 @@
 """Ximea camera driver using xiapi SDK."""
 
 import re
+from collections.abc import Mapping
 from contextlib import suppress
 from typing import Any
 
 import numpy as np
-from rigup.device.props import enumerated, numeric, numeric_int
+from rigup.interface import action, choice, failsafe, integer, number, stream
 from vxlib.vector import IVec2D, Vec2D
 from ximea_python import xiapi
 from ximea_python.xidefs import XI_BIT_DEPTH, XI_DOWNSAMPLING_VALUE
 
-from rigup import describe
-from vxl.devices.camera.base import (
-    Camera,
+from vxl.devices.camera import (
+    AreaCamera,
+    AreaROI,
+    CameraSensor,
     IntRange,
     PixelFormat,
     ROIGrid,
-    SensorROI,
     StreamInfo,
     TriggerMode,
     TriggerPolarity,
 )
+
+DEFAULT_PIXEL_SIZE_UM = Vec2D(y=1.0, x=1.0)
 
 
 def _to_int(value: Any) -> int:
@@ -53,7 +56,7 @@ _XIMEA_TO_PIXEL_FMT: dict[str, PixelFormat] = {
 _PIXEL_FMT_TO_XIMEA: dict[PixelFormat, str] = {v: k for k, v in _XIMEA_TO_PIXEL_FMT.items()}
 
 
-class XimeaCamera(Camera):
+class XimeaCamera(AreaCamera):
     """Ximea camera driver using xiapi SDK.
 
     Supports Ximea cameras with various sensor types including Sony IMX sensors.
@@ -61,21 +64,21 @@ class XimeaCamera(Camera):
 
     def __init__(
         self,
-        uid: str,
+        device_id: str,
         serial: str,
-        pixel_size_um: Vec2D | tuple[float, float] | list[float] | str = (1.0, 1.0),
+        pixel_size_um: Vec2D | Mapping[str, float] = DEFAULT_PIXEL_SIZE_UM,
     ) -> None:
         """Initialize the Ximea camera.
 
         Args:
-            uid: Unique identifier for this device.
+            device_id: Unique identifier for this device.
             serial: Camera serial number.
-            pixel_size_um: Physical pixel size in microns (y, x).
+            pixel_size_um: Physical pixel size in microns, as {x, y}.
         """
-        super().__init__(uid=uid)
+        super().__init__(device_id=device_id)
 
         self._serial = str(serial)
-        self._pixel_size_um = pixel_size_um if isinstance(pixel_size_um, Vec2D) else Vec2D.parse(pixel_size_um)
+        self._pixel_size_um = Vec2D.parse(pixel_size_um)
         self._buffer_size_frames = 0
 
         # Initialize camera
@@ -99,20 +102,12 @@ class XimeaCamera(Camera):
     # ==================== Sensor Properties ====================
 
     @property
-    @describe(label="Sensor Size", units="px", desc="The size of the camera sensor in pixels.")
-    def sensor_size_px(self) -> IVec2D:
-        """Get the size of the camera sensor in pixels."""
-        return IVec2D(y=self._sensor_height, x=self._sensor_width)
-
-    @property
-    @describe(label="Pixel Size", units="µm", desc="The size of the camera pixel in microns.")
-    def pixel_size_um(self) -> Vec2D:
-        """Get the size of the camera pixel in microns."""
-        return self._pixel_size_um
+    def sensor(self) -> CameraSensor:
+        return CameraSensor(pixel_um=self._pixel_size_um, size_px=IVec2D(y=self._sensor_height, x=self._sensor_width))
 
     # ==================== Pixel Format ====================
 
-    @enumerated(options=list(_PIXEL_FMT_TO_XIMEA.keys()))
+    @choice(options=list(_PIXEL_FMT_TO_XIMEA.keys()))
     def pixel_format(self) -> PixelFormat:
         """Get the pixel format of the camera."""
         ximea_fmt: str = _to_str(self._camera.get_output_bit_depth())
@@ -138,7 +133,7 @@ class XimeaCamera(Camera):
 
     # ==================== Binning ====================
 
-    @numeric_int(options=lambda self: self._binning_options)
+    @integer(options=lambda self: self._binning_options)
     def binning(self) -> int:
         """Get the binning mode of the camera."""
         raw: str = _to_str(self._camera.get_downsampling())
@@ -156,7 +151,7 @@ class XimeaCamera(Camera):
 
     # ==================== Exposure & Frame Rate ====================
 
-    @numeric(
+    @number(
         minimum=lambda self: _to_float(self._camera.get_exposure_minimum()) / 1000,
         maximum=lambda self: _to_float(self._camera.get_exposure_maximum()) / 1000,
         step=0.001,
@@ -171,7 +166,7 @@ class XimeaCamera(Camera):
         self._camera.set_exposure(round(exposure_time_ms * 1000, 1))  # ms to us
         self.log.debug(f"Exposure time set to {exposure_time_ms} ms")
 
-    @numeric(minimum=0.1, maximum=1000.0, step=0.1)
+    @number(minimum=0.1, maximum=1000.0, step=0.1)
     def frame_rate_hz(self) -> float:
         """Get the frame rate of the camera in Hz."""
         return _to_float(self._camera.get_framerate())
@@ -184,17 +179,17 @@ class XimeaCamera(Camera):
 
     # ==================== Sensor ROI ====================
 
-    def _get_roi(self) -> SensorROI:
+    def _get_roi(self) -> AreaROI:
         # Ximea width/height/offset are post-downsampling; convert to sensor pixels
         b = self.binning
-        return SensorROI(
+        return AreaROI(
             x=_to_int(self._camera.get_offsetX()) * b,
             y=_to_int(self._camera.get_offsetY()) * b,
             w=_to_int(self._camera.get_width()) * b,
             h=_to_int(self._camera.get_height()) * b,
         )
 
-    def _set_roi(self, roi: SensorROI) -> None:
+    def _set_roi(self, roi: AreaROI) -> None:
         # Convert sensor pixels to post-downsampling coordinates
         b = self.binning
         # Reset offsets first to allow full size adjustment
@@ -224,7 +219,7 @@ class XimeaCamera(Camera):
     # ==================== Stream Info ====================
 
     @property
-    @describe(label="Stream Info", desc="Acquisition state info or None if not streaming.", stream=True)
+    @stream("fast", label="Stream Info", desc="Acquisition state info or None if not streaming.")
     def stream_info(self) -> StreamInfo | None:
         """Return acquisition state or None if not acquiring."""
         try:
@@ -275,7 +270,7 @@ class XimeaCamera(Camera):
         self._camera.set_acq_buffer_size(int(self._buffer_size_frames * self.frame_size_mb))
         self.log.debug(f"Buffer set to {self._buffer_size_frames} frames")
 
-    @describe(label="Start", desc="Start acquiring frames from the camera.")
+    @action(label="Start", desc="Start acquiring frames from the camera.")
     def _start(self, frame_count: int | None = None) -> None:
         """Start the camera to acquire frames."""
         del frame_count  # unused - continuous acquisition
@@ -291,7 +286,7 @@ class XimeaCamera(Camera):
             raise RuntimeError("Failed to grab Ximea frame") from exc
         np.copyto(out, image, casting="no")
 
-    @describe(label="Stop", desc="Stop the camera acquisition.")
+    @failsafe(label="Stop", desc="Stop the camera acquisition.")
     def stop(self) -> None:
         """Stop the camera."""
         self.log.info("Stopping camera acquisition")
@@ -300,14 +295,14 @@ class XimeaCamera(Camera):
     # ==================== Temperature ====================
 
     @property
-    @describe(label="Sensor Temperature", units="°C", desc="Temperature of the sensor board.")
+    @stream("slow", label="Sensor Temperature", units="°C", desc="Temperature of the sensor board.")
     def sensor_temperature_c(self) -> float:
         """Get the sensor temperature in Celsius."""
         self._camera.set_temp_selector("XI_TEMP_SENSOR_BOARD")
         return _to_float(self._camera.get_temp())
 
     @property
-    @describe(label="Interface Temperature", units="°C", desc="Temperature of the interface board.")
+    @stream("slow", label="Interface Temperature", units="°C", desc="Temperature of the interface board.")
     def interface_temperature_c(self) -> float:
         """Get the interface board temperature in Celsius."""
         self._camera.set_temp_selector("XI_TEMP_INTERFACE_BOARD")
@@ -315,7 +310,7 @@ class XimeaCamera(Camera):
 
     # ==================== Lifecycle ====================
 
-    def close(self) -> None:
+    def dispose(self) -> None:
         """Close the camera connection."""
         self.log.info("Closing Ximea camera")
         self._camera.close_device()

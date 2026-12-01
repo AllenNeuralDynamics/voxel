@@ -1,29 +1,44 @@
+<script module lang="ts">
+  import type { SpatialUnit } from '$lib/ui/prefs';
+
+  /** `scale` is µm per shown unit; values stay in µm. `step` and `bigStep` are in the shown unit. */
+  export interface UnitSteps {
+    label: string;
+    scale: number;
+    step: number;
+    bigStep: number;
+    decimals: number;
+  }
+
+  export const SPATIAL_UNITS: Record<SpatialUnit, UnitSteps> = {
+    mm: { label: 'mm', scale: 1000, step: 0.001, bigStep: 0.1, decimals: 3 },
+    um: { label: 'µm', scale: 1, step: 1, bigStep: 100, decimals: 1 }
+  };
+</script>
+
 <script lang="ts">
-  import type { EditContext, Stage } from '$lib/core/model';
-  import type { SpatialUnitDefinition } from '$lib/core/spatial-units';
   import { Button, NumberBox } from '@voxel/kit';
   import { Crosshair } from '@voxel/kit/icons';
 
   interface Props {
-    stage?: Stage | null;
-    axis: 'x' | 'y' | 'z';
-    unit: SpatialUnitDefinition;
+    /** Where the stage is on this field's axis, in µm. */
+    position: number | undefined;
+    unit: UnitSteps;
     value: number | null | undefined;
-    onChange: (value: number, edit: EditContext) => unknown;
+    onChange: (value: number) => unknown;
     onEditStart?: () => () => void;
     min?: number | null;
     max?: number | null;
     prefix?: string;
     disabled?: boolean;
+    'aria-label'?: string;
   }
 
-  let { stage, axis, unit, value, onChange, disabled = false, ...fieldProps }: Props = $props();
-
-  const position = $derived(stage?.axis(axis).position?.value ?? null);
+  let { position, unit, value, onChange, disabled = false, ...fieldProps }: Props = $props();
 
   function useStagePosition() {
-    if (disabled || position == null || Object.is(value, position)) return;
-    onChange(position, {});
+    if (disabled || position === undefined || Object.is(value, position)) return;
+    onChange(position);
   }
 </script>
 
@@ -42,9 +57,9 @@
     variant="ghost"
     size="icon-sm"
     class="h-full rounded-none border-0 text-fg-muted focus-visible:ring-offset-0 focus-visible:ring-inset"
-    disabled={disabled || position == null}
-    aria-label="Use current stage position"
-    title="Use current stage position"
+    disabled={disabled || position === undefined}
+    aria-label="Use the stage position"
+    title="Use the stage position"
     onclick={useStagePosition}
   >
     <Crosshair class="size-3.5" />

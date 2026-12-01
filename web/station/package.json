@@ -13,7 +13,7 @@
     "format": "vp fmt",
     "lint": "vp run lint:fmt && vp run lint:code",
     "lint:fmt": "vp fmt --check",
-    "lint:code": "vp lint && node scripts/check-frames.ts",
+    "lint:code": "vp lint",
     "test": "node --test 'src/**/*.test.ts'"
   },
   "dependencies": {
@@ -22,9 +22,7 @@
     "@voxel/kit": "workspace:*",
     "konva": "^10.9.0",
     "msgpackr": "^1.12.1",
-    "runed": "catalog:",
-    "svelte-konva": "^1.0.1",
-    "uplot": "^1.6.32"
+    "svelte-konva": "^1.0.1"
   },
   "devDependencies": {
     "@sveltejs/adapter-static": "^3.0.10",

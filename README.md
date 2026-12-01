@@ -35,24 +35,33 @@ cd voxel
 
 uv sync --all-packages --extra web
 vp -C web install --frozen-lockfile
-vp -C web/station build
+vp -C web/legacy build
 
-uv run vxl station init --name my-microscope
-uv run vxl serve
+uv run vxl legacy init --name my-microscope
+uv run vxl legacy web
 ```
 
-Open [http://localhost:8000](http://localhost:8000), create an instrument from the `simulated-local` template, and
+Open [http://localhost:8001](http://localhost:8001), create an instrument from the `simulated-local` template, and
 open it. The simulated configuration exercises the application without requiring microscope hardware.
 
 Station initialization is a one-time operation that writes `~/.voxel/station.yaml`. Remote device nodes do not need
 a station configuration; they use an optional `~/.voxel/system.yaml`, `VOXEL_*` environment variables, or defaults.
+
+Voxel's files live in one folder, `~/.voxel`. It holds the station settings, your instruments and the acquisition
+records, and by default image data is written there too.
+
+| Environment variable | Moves | Default |
+| --- | --- | --- |
+| `VOXEL_HOME` | The whole folder | `~/.voxel` |
+| `VOXEL_STORE` | Image data | `~/.voxel/store` |
+| `VOXEL_SCRATCH` | Data staged here before upload to an object store | `~/.voxel/scratch` |
 
 The Qt interface is an early implementation and does not yet cover the complete web workflow. To try it, install the
 Qt dependencies and launch the same station:
 
 ```bash
 uv sync --all-packages --extra qt
-uv run vxl qt
+uv run vxl legacy qt
 ```
 
 ## Use the instrument API
@@ -63,7 +72,7 @@ a `Station`; callers provide persistent records and retain explicit control of h
 ```python
 from pathlib import Path
 
-from vxl.instrument import Instrument
+from vxl._legacy.instrument import Instrument
 from vxl_records import SQLiteRecords
 
 records = SQLiteRecords(
@@ -116,7 +125,7 @@ interfaces; the other distributions have narrower library boundaries.
 | [`vxl-records`](records/) | SQLite-backed acquisition, preset, and log records |
 | [`ome-zarr-writer`](omezarr/) | Streaming multiscale OME-Zarr writing |
 | [`vxlib`](vxlib/) | Shared reactive primitives, schemas, and utilities |
-| [`web/station`](web/station/) | SvelteKit frontend compiled into `vxl.web` package data |
+| [`web/legacy`](web/legacy/) | SvelteKit frontend compiled into `vxl._legacy.web` package data |
 | [`web/kit`](web/kit/) | Shared Svelte UI kit used by the web apps |
 
 The non-published [`bench`](bench/) workspace contains OME-Zarr performance and behavior benchmarks.
@@ -141,7 +150,7 @@ uv run pytest
 vp -C web run -r check
 ```
 
-For frontend development, run `vp -C web/station dev` beside `uv run vxl serve`. Build the frontend and Python
+For frontend development, run `vp -C web/legacy dev` beside `uv run vxl legacy web`. Build the frontend and Python
 release artifacts together with `uv run scripts/build.py`.
 
 Package-specific boundaries and workflows are documented in their respective READMEs. Types and docstrings remain

@@ -1,5 +1,6 @@
 import logging
 import math
+from collections.abc import Mapping
 from contextlib import suppress
 from dataclasses import dataclass, field
 from typing import Any, cast, final
@@ -23,16 +24,17 @@ from egrabber import (
     StreamModule,
     ct,
 )
-from rigup.device.props import enumerated, numeric, numeric_int
+from rigup.interface import choice, integer, number
 from vxl_drivers.utils import thread_safe_singleton
 from vxlib.vector import IVec2D, Vec2D
 
-from vxl.devices.camera.base import (
-    Camera,
+from vxl.devices.camera import (
+    AreaCamera,
+    AreaROI,
+    CameraSensor,
     IntRange,
     PixelFormat,
     ROIGrid,
-    SensorROI,
     StreamInfo,
     TriggerMode,
     TriggerPolarity,
@@ -134,17 +136,17 @@ class ExposureTime(MinMaxIncProp):
 
 
 @final
-class VieworksCamera(Camera):
+class VieworksCamera(AreaCamera):
     BUFFER_SIZE_MB = 4096  # 4 GB
 
     def __init__(
         self,
-        uid: str,
+        device_id: str,
         serial: str,
-        pixel_size_um: Vec2D | list[float] | str = DEFAULT_PIXEL_SIZE_UM,
+        pixel_size_um: Vec2D | Mapping[str, float] = DEFAULT_PIXEL_SIZE_UM,
     ):
-        super().__init__(uid=uid)
-        self._pixel_size_um = pixel_size_um if isinstance(pixel_size_um, Vec2D) else Vec2D.parse(pixel_size_um)
+        super().__init__(device_id=device_id)
+        self._pixel_size_um = Vec2D.parse(pixel_size_um)
         self._dev = get_dev_by_serial(serial)
 
         # cache static properties
@@ -160,14 +162,10 @@ class VieworksCamera(Camera):
         self._refresh_exposure_ms()
 
     @property
-    def sensor_size_px(self) -> IVec2D:
-        return self._sensor_size_px
+    def sensor(self) -> CameraSensor:
+        return CameraSensor(pixel_um=self._pixel_size_um, size_px=self._sensor_size_px)
 
-    @property
-    def pixel_size_um(self) -> Vec2D:
-        return self._pixel_size_um
-
-    @enumerated(options=lambda self: self._pixel_format_options)
+    @choice(options=lambda self: self._pixel_format_options)
     def pixel_format(self) -> PixelFormat:
         fmt = self._dev.fetch_remote(feature="PixelFormat", dtype=str)
         return cast("PixelFormat", fmt.upper())
@@ -184,7 +182,7 @@ class VieworksCamera(Camera):
             self._refresh_binning_info()
             self._refresh_exposure_ms()
 
-    @numeric_int(options=lambda self: list(self._binning.options))
+    @integer(options=lambda self: list(self._binning.options))
     def binning(self) -> int:
         return self._binning.value
 
@@ -200,7 +198,7 @@ class VieworksCamera(Camera):
             self._refresh_binning_info()
             self._refresh_exposure_ms()
 
-    @numeric(
+    @number(
         minimum=lambda self: self._exposure_ms.min,
         maximum=lambda self: self._exposure_ms.max,
         step=0.001,
@@ -217,7 +215,7 @@ class VieworksCamera(Camera):
         self.log.info("Set exposure time to %s ms", self._exposure_ms.val)
         self._refresh_exposure_ms()
 
-    @numeric(
+    @number(
         minimum=lambda self: self._frame_rate_hz.min,
         maximum=lambda self: self._frame_rate_hz.max,
     )
@@ -249,17 +247,17 @@ class VieworksCamera(Camera):
 
     # ==================== Sensor ROI ====================
 
-    def _get_roi(self) -> SensorROI:
+    def _get_roi(self) -> AreaROI:
         # GenICam Width/Height/Offset are post-binning; convert to sensor pixels
         b = self._binning.value
-        return SensorROI(
+        return AreaROI(
             x=self._dev.fetch_remote("OffsetX", int) * b,
             y=self._dev.fetch_remote("OffsetY", int) * b,
             w=self._dev.fetch_remote("Width", int) * b,
             h=self._dev.fetch_remote("Height", int) * b,
         )
 
-    def _set_roi(self, roi: SensorROI) -> None:
+    def _set_roi(self, roi: AreaROI) -> None:
         # Convert sensor pixels to post-binning coordinates for GenICam
         b = self._binning.value
         # Set dimensions first (may need to reduce size before changing offset)
@@ -471,5 +469,5 @@ class VieworksCamera(Camera):
             self.log.debug("Completed querying pixel format options: %s", options)
         return options
 
-    def close(self) -> None:
+    def dispose(self) -> None:
         del self._dev

@@ -1,211 +1,238 @@
-"""Tests for rigup.build — defaults failure semantics and async build."""
+import logging
+from collections.abc import Mapping, Sequence
+from typing import TYPE_CHECKING
 
+import pytest
 import rigup.build as build_module
 from rigup.build import BuildConfig, build_objects, build_objects_async
+from rigup.device import Device
+
+from rigup import Part, RigComponent
+
+if TYPE_CHECKING:
+    from decimal import Decimal
 
 
-class _GoodDevice:
-    def __init__(self, uid: str, value: int = 0):
-        self.uid = uid
-        self._value = value
-
-    @property
-    def value(self) -> int:
-        return self._value
-
-    @value.setter
-    def value(self, v: int) -> None:
-        self._value = v
+class Filter(Part, frozen=True, kind="filter"):
+    band: tuple[float, float]
 
 
-class _ReadOnlyDevice:
-    def __init__(self, uid: str):
-        self.uid = uid
+class Cube(Part, frozen=True, kind="cube"):
+    excitation: Filter
+    emission: Filter
+
+
+class Wheel(Device, kind="wheel"):
+    def __init__(self, device_id: str, slots: Mapping[str, RigComponent | str]):
+        super().__init__(device_id)
+        self.slots = dict(slots)
+
+
+class Reader(Device, kind="reader"):
+    def __init__(self, device_id: str, glass: Filter, spares: Sequence[Filter] = ()):
+        super().__init__(device_id)
+        self.glass = glass
+        self.spares = list(spares)
+
+
+class Loose(Device, kind="loose"):
+    def __init__(self, device_id: str, glass: "Decimal"):
+        super().__init__(device_id)
+        self.glass = glass
+
+
+class Plain:
+    def __init__(self, device_id: str, value: int = 0):
+        self.id = device_id
+        self.value = value
+
+
+class ReadOnly:
+    def __init__(self, device_id: str):
+        self.id = device_id
 
     @property
     def locked(self) -> bool:
         return True
 
 
-class _DependentDevice:
-    def __init__(self, uid: str, dependency: object):
-        self.uid = uid
+class Dependent:
+    def __init__(self, device_id: str, dependency: object):
+        self.id = device_id
         self.dependency = dependency
 
 
-class TestDefaultsFailure:
-    def test_successful_defaults(self):
-        configs = {
-            "dev": BuildConfig(
-                target=f"{__name__}._GoodDevice",
-                init={},
-                defaults={"value": 42},
-            ),
-        }
-        built, errors = build_objects(configs, _GoodDevice)
-        assert "dev" in built
-        assert not errors
-        assert built["dev"].value == 42
-
-    def test_failing_defaults_produce_build_error(self):
-        configs = {
-            "dev": BuildConfig(
-                target=f"{__name__}._ReadOnlyDevice",
-                init={},
-                defaults={"locked": False},
-            ),
-        }
-        built, errors = build_objects(configs, _ReadOnlyDevice)
-        assert "dev" not in built
-        assert "dev" in errors
-        assert errors["dev"].error_type == "defaults"
-
-    def test_no_defaults_is_fine(self):
-        configs = {
-            "dev": BuildConfig(target=f"{__name__}._GoodDevice", init={}),
-        }
-        built, errors = build_objects(configs, _GoodDevice)
-        assert "dev" in built
-        assert not errors
+def config(cls: str, **init: object) -> BuildConfig:
+    return BuildConfig(target=f"{__name__}.{cls}", init=init)
 
 
-class TestAsyncBuild:
-    async def test_async_build_creates_objects(self):
-        configs = {
-            "a": BuildConfig(target=f"{__name__}._GoodDevice", init={"value": 1}),
-            "b": BuildConfig(target=f"{__name__}._GoodDevice", init={"value": 2}),
-        }
-        built, errors = await build_objects_async(configs, _GoodDevice)
-        assert len(built) == 2
-        assert not errors
-        assert built["a"].value == 1
-        assert built["b"].value == 2
-
-    async def test_async_build_with_bad_target(self):
-        configs = {
-            "bad": BuildConfig(target="nonexistent.Module", init={}),
-        }
-        built, errors = await build_objects_async(configs, _GoodDevice)
-        assert not built
-        assert "bad" in errors
-        assert errors["bad"].error_type == "import"
-
-    async def test_async_defaults_failure(self):
-        configs = {
-            "dev": BuildConfig(
-                target=f"{__name__}._ReadOnlyDevice",
-                init={},
-                defaults={"locked": False},
-            ),
-        }
-        built, errors = await build_objects_async(configs, _ReadOnlyDevice)
-        assert "dev" not in built
-        assert errors["dev"].error_type == "defaults"
+WHEEL_WITH_PARTS = {
+    "wheel": config("Wheel", slots={"0": "glass", "1": "cube", "2": "empty"}),
+    "cube": config("Cube", excitation="blue", emission="glass"),
+    "glass": config("Filter", band=[500, 550]),
+    "blue": config("Filter", band=[450, 490]),
+}
+CYCLE = {
+    "a": config("Dependent", dependency="b"),
+    "b": config("Dependent", dependency="a"),
+    "downstream": config("Dependent", dependency="a"),
+}
 
 
-class TestDependencyFailures:
-    async def test_failed_dependency_skips_transitive_dependents(self, monkeypatch):
-        configs = {
-            "root": BuildConfig(target="nonexistent.Module", init={}),
-            "middle": BuildConfig(target=f"{__name__}._DependentDevice", init={"dependency": "root"}),
-            "leaf": BuildConfig(target=f"{__name__}._DependentDevice", init={"dependency": "middle"}),
-        }
-        prewarmed: set[str] = set()
+def test_build_makes_each_object_from_its_init() -> None:
+    configs = {"a": config("Plain", value=1), "b": config("Plain", value=2)}
 
-        def record_prewarmed(cfgs):
-            prewarmed.update(cfgs)
+    built, errors = build_objects(configs, Plain)
 
-        monkeypatch.setattr(build_module, "_prewarm_parent_modules", record_prewarmed)
+    assert errors == {}
+    assert {device_id: obj.value for device_id, obj in built.items()} == {"a": 1, "b": 2}
 
-        built, errors = await build_objects_async(configs)
 
-        assert not built
-        assert errors["root"].error_type == "import"
-        assert errors["middle"].error_type == "dependency"
-        assert errors["leaf"].error_type == "dependency"
-        assert prewarmed == {"root"}
+def test_defaults_are_set_after_the_object_is_made() -> None:
+    configs = {"dev": BuildConfig(target=f"{__name__}.Plain", init={}, defaults={"value": 42})}
 
-    async def test_nested_failed_dependency_is_detected(self):
-        configs = {
-            "root": BuildConfig(target="nonexistent.Module", init={}),
-            "dependent": BuildConfig(
-                target=f"{__name__}._DependentDevice",
-                init={"dependency": {"nested": ["root"]}},
-            ),
-        }
+    built, errors = build_objects(configs, Plain)
 
-        built, errors = await build_objects_async(configs)
+    assert errors == {}
+    assert built["dev"].value == 42
 
-        assert not built
-        assert errors["dependent"].error_type == "dependency"
 
-    def test_sync_cycles_are_reported_explicitly(self):
-        configs = {
-            "a": BuildConfig(target=f"{__name__}._DependentDevice", init={"dependency": "b"}),
-            "b": BuildConfig(target=f"{__name__}._DependentDevice", init={"dependency": "a"}),
-            "downstream": BuildConfig(target=f"{__name__}._DependentDevice", init={"dependency": "a"}),
-        }
+async def test_a_default_that_cannot_be_set_is_a_build_error() -> None:
+    configs = {"dev": BuildConfig(target=f"{__name__}.ReadOnly", init={}, defaults={"locked": False})}
 
-        built, errors = build_objects(configs)
+    built, errors = await build_objects_async(configs, ReadOnly)
 
-        assert not built
-        assert errors["a"].error_type == "circular"
-        assert errors["b"].error_type == "circular"
-        assert errors["downstream"].error_type == "dependency"
+    assert built == {}
+    assert errors["dev"].code == "build.defaults"
 
-    async def test_async_cycles_are_reported_explicitly(self):
-        configs = {
-            "a": BuildConfig(target=f"{__name__}._DependentDevice", init={"dependency": "b"}),
-            "b": BuildConfig(target=f"{__name__}._DependentDevice", init={"dependency": "a"}),
-            "downstream": BuildConfig(target=f"{__name__}._DependentDevice", init={"dependency": "a"}),
-        }
 
-        built, errors = await build_objects_async(configs)
+def test_a_part_is_passed_to_a_device_and_to_a_part() -> None:
+    built, errors = build_objects(WHEEL_WITH_PARTS, (Device, Part))
 
-        assert not built
-        assert errors["a"].error_type == "circular"
-        assert errors["b"].error_type == "circular"
-        assert errors["downstream"].error_type == "dependency"
+    assert errors == {}
+    wheel, cube, glass = built["wheel"], built["cube"], built["glass"]
+    assert isinstance(wheel, Wheel)
+    assert isinstance(cube, Cube)
+    assert wheel.slots == {"0": glass, "1": cube, "2": "empty"}
+    assert cube.emission is glass
+    assert {device_id: component.kind for device_id, component in built.items()} == {
+        "wheel": "wheel",
+        "cube": "cube",
+        "glass": "filter",
+        "blue": "filter",
+    }
 
-    async def test_async_cycles_are_excluded_from_module_prewarming(self, monkeypatch):
-        configs = {
-            "a": BuildConfig(target="cyclic_a.Device", init={"dependency": "b"}),
-            "b": BuildConfig(target="cyclic_b.Device", init={"dependency": "a"}),
-            "independent": BuildConfig(target=f"{__name__}._GoodDevice", init={}),
-        }
-        prewarmed: set[str] = set()
 
-        def record_prewarmed(cfgs):
-            prewarmed.update(cfgs)
+async def test_async_build_passes_parts() -> None:
+    built, errors = await build_objects_async(WHEEL_WITH_PARTS, (Device, Part))
 
-        monkeypatch.setattr(build_module, "_prewarm_parent_modules", record_prewarmed)
+    assert errors == {}
+    wheel = built["wheel"]
+    assert isinstance(wheel, Wheel)
+    assert wheel.slots["1"] is built["cube"]
 
-        built, errors = await build_objects_async(configs)
 
-        assert set(built) == {"independent"}
-        assert errors["a"].error_type == "circular"
-        assert errors["b"].error_type == "circular"
-        assert prewarmed == {"independent"}
+def test_a_part_with_a_wrong_value_is_not_built() -> None:
+    configs = {"glass": config("Filter", band="wide")}
 
-    async def test_unexpected_group_error_marks_devices_and_dependents(
-        self,
-        monkeypatch,
-    ):
-        configs = {
-            "root": BuildConfig(target=f"{__name__}._GoodDevice", init={}),
-            "dependent": BuildConfig(target=f"{__name__}._DependentDevice", init={"dependency": "root"}),
-        }
-        original = build_module._build_group_sync
+    built, errors = build_objects(configs, Part)
 
-        def fail_root_group(group, cfgs, built, base_cls):
-            if "root" in group:
-                raise RuntimeError("worker failed")
-            return original(group, cfgs, built, base_cls)
+    assert built == {}
+    assert errors["glass"].code == "build.instantiation"
 
-        monkeypatch.setattr(build_module, "_build_group_sync", fail_root_group)
 
-        built, errors = await build_objects_async(configs)
+def test_a_ready_object_is_passed_and_not_built_again() -> None:
+    glass = Filter(id="glass", band=(500, 550))
+    configs = {"wheel": config("Wheel", slots={"0": "glass", "1": "empty"}), "reader": config("Reader", glass="glass")}
 
-        assert not built
-        assert errors["root"].error_type == "internal"
-        assert errors["dependent"].error_type == "dependency"
+    built, errors = build_objects(configs, Device, ready={"glass": glass})
+
+    assert errors == {}
+    assert set(built) == {"wheel", "reader"}
+    assert built["wheel"].slots == {"0": glass, "1": "empty"}
+    assert built["reader"].glass is glass
+
+
+def test_a_component_that_fits_the_hint_is_passed() -> None:
+    configs = {**WHEEL_WITH_PARTS, "reader": config("Reader", glass="glass", spares=["blue"])}
+
+    built, errors = build_objects(configs, (Device, Part))
+
+    assert errors == {}
+    reader = built["reader"]
+    assert isinstance(reader, Reader)
+    assert reader.glass is built["glass"]
+    assert reader.spares == [built["blue"]]
+
+
+def test_a_component_of_a_different_class_is_refused() -> None:
+    configs = {**WHEEL_WITH_PARTS, "reader": config("Reader", glass="cube")}
+
+    built, errors = build_objects(configs, (Device, Part))
+
+    assert "reader" not in built
+    assert errors["reader"].code == "build.dependency"
+    assert errors["reader"].msg == "'reader.glass' needs a Filter, and 'cube' is a Cube"
+
+
+async def test_each_component_in_a_list_is_checked() -> None:
+    configs = {**WHEEL_WITH_PARTS, "reader": config("Reader", glass="glass", spares=["blue", "wheel"])}
+
+    built, errors = await build_objects_async(configs, (Device, Part))
+
+    assert "reader" not in built
+    assert errors["reader"].msg == "'reader.spares' needs a Filter, and 'wheel' is a Wheel"
+
+
+def test_a_hint_that_cannot_be_read_is_not_checked(caplog: pytest.LogCaptureFixture) -> None:
+    configs = {**WHEEL_WITH_PARTS, "loose": config("Loose", glass="cube")}
+
+    with caplog.at_level(logging.WARNING, logger=build_module.__name__):
+        built, errors = build_objects(configs, (Device, Part))
+
+    assert errors == {}
+    assert "loose" in built
+    assert "Cannot read the type hints of Loose" in caplog.text
+
+
+async def test_a_failed_dependency_fails_every_dependent() -> None:
+    configs = {
+        "root": BuildConfig(target="nonexistent.Module", init={}),
+        "middle": config("Dependent", dependency="root"),
+        "leaf": config("Dependent", dependency="middle"),
+        "nested": config("Dependent", dependency={"nested": ["root"]}),
+    }
+
+    built, errors = await build_objects_async(configs)
+
+    assert built == {}
+    assert {device_id: error.code for device_id, error in errors.items()} == {
+        "root": "build.import",
+        "middle": "build.dependency",
+        "leaf": "build.dependency",
+        "nested": "build.dependency",
+    }
+
+
+def test_a_cycle_is_reported_as_circular() -> None:
+    built, errors = build_objects(CYCLE)
+
+    assert built == {}
+    assert {device_id: error.code for device_id, error in errors.items()} == {
+        "a": "build.circular",
+        "b": "build.circular",
+        "downstream": "build.dependency",
+    }
+
+
+async def test_async_build_reports_a_cycle_and_builds_the_rest() -> None:
+    configs = {**CYCLE, "independent": config("Plain")}
+
+    built, errors = await build_objects_async(configs)
+
+    assert set(built) == {"independent"}
+    assert {device_id: error.code for device_id, error in errors.items()} == {
+        "a": "build.circular",
+        "b": "build.circular",
+        "downstream": "build.dependency",
+    }
