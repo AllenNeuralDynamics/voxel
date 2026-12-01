@@ -22,19 +22,6 @@ members = [
 ]
 
 [[package]]
-name = "aaopto-aotf"
-version = "0.0.12"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "parse" },
-    { name = "pyserial" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/5b/3e/f1cea6097b50ecfa137d956a3cd93a063aec146ae93d51bae0c2126e2952/aaopto_aotf-0.0.12.tar.gz", hash = "sha256:6658b98e335f472985c9df0de7dc7aef3a642fff20a46f49b557f51b2ca100dc", size = 39686, upload-time = "2026-04-23T20:31:32.442Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/ab/68/50df2cded7bdef37b0cb1fa26524664ac8044d8ead862f3743b9510b9b96/aaopto_aotf-0.0.12-py3-none-any.whl", hash = "sha256:dd18dd87ff14d7b2f727cf9b4cf8064300693ffc3a88cd0be4c0171e9ff389ae", size = 7905, upload-time = "2026-04-23T20:31:31.385Z" },
-]
-
-[[package]]
 name = "acquire-zarr"
 version = "0.9.0"
 source = { registry = "https://pypi.org/simple" }
@@ -1529,14 +1516,6 @@ wheels = [
 ]
 
 [[package]]
-name = "obis-laser"
-version = "0.0.1"
-source = { git = "https://github.com/AllenNeuralDynamics/obis-laser.git#debc2185d1f40b2fc8878d47e6a5d4db6db152af" }
-dependencies = [
-    { name = "pyserial" },
-]
-
-[[package]]
 name = "obstore"
 version = "0.11.0"
 source = { registry = "https://pypi.org/simple" }
@@ -1747,15 +1726,6 @@ wheels = [
 ]
 
 [[package]]
-name = "parse"
-version = "1.22.1"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/a4/f2/0b504486c2a5564798607d3860e48ed19c6443d5e9cc3ec61cc6b8b4ef58/parse-1.22.1.tar.gz", hash = "sha256:d3a4740ec3da338e2b258b2d69741b731eadfddca59e24a14bc4ee5fce38c911", size = 36970, upload-time = "2026-05-26T03:44:52.624Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/6f/c5/7c16e99869e1f422629092cfd23e3b58e461988c3f9c36fd3624bb4142e6/parse-1.22.1-py2.py3-none-any.whl", hash = "sha256:20f0925a46f06602485ac90d751764d0697fd8455aaa97489ba8953a4b66de32", size = 20925, upload-time = "2026-05-26T03:44:51.156Z" },
-]
-
-[[package]]
 name = "parso"
 version = "0.8.7"
 source = { registry = "https://pypi.org/simple" }
@@ -1933,14 +1903,6 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/e9/e6/78ebbb10a8c8e4b61a59249394a4a594c1a7af95593dc933a349c8d00964/pyasn1_modules-0.4.2.tar.gz", hash = "sha256:677091de870a80aae844b1ca6134f54652fa2c8c5a52aa396440ac3106e941e6", size = 307892, upload-time = "2025-03-28T02:41:22.17Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/47/8d/d529b5d697919ba8c11ad626e835d4039be708a35b0d22de83a269a6682c/pyasn1_modules-0.4.2-py3-none-any.whl", hash = "sha256:29253a9207ce32b64c3ac6600edc75368f98473906e8fd1043bd6b5b1de2c14a", size = 181259, upload-time = "2025-03-28T02:41:19.028Z" },
-]
-
-[[package]]
-name = "pycobolt"
-version = "0.2.2"
-source = { git = "https://github.com/cobolt-lasers/pycobolt.git#1333e536ef87e2ec6a94d123559d258ae848aede" }
-dependencies = [
-    { name = "pyserial" },
 ]
 
 [[package]]
@@ -2906,14 +2868,6 @@ wheels = [
 ]
 
 [[package]]
-name = "vortran-laser"
-version = "0.0.1"
-source = { git = "https://github.com/AllenNeuralDynamics/vortran_laser.git#9f229b946e371964671339927f1a0028f1d459ab" }
-dependencies = [
-    { name = "pyserial" },
-]
-
-[[package]]
 name = "vxl"
 version = "0.1.0"
 source = { editable = "." }
@@ -3000,7 +2954,6 @@ name = "vxl-drivers"
 version = "0.1.0"
 source = { editable = "drivers" }
 dependencies = [
-    { name = "aaopto-aotf" },
     { name = "numpy" },
     { name = "pydantic" },
     { name = "pyserial" },
@@ -3020,17 +2973,11 @@ egrabber-camera = [
 mpds-calibration = [
     { name = "matplotlib" },
 ]
-obis-laser = [
-    { name = "obis-laser" },
-]
 opto-icc = [
     { name = "optoicc" },
 ]
 opto-kummenberg = [
     { name = "optokummenberg" },
-]
-pycobolt-laser = [
-    { name = "pycobolt" },
 ]
 thorlabs = [
     { name = "pylablib" },
@@ -3038,36 +2985,29 @@ thorlabs = [
 thorlabs-power-meter = [
     { name = "pyvisa" },
 ]
-vortran-laser = [
-    { name = "vortran-laser" },
-]
 ximea-camera = [
     { name = "ximea-python" },
 ]
 
 [package.metadata]
 requires-dist = [
-    { name = "aaopto-aotf", specifier = ">=0.0.11" },
     { name = "coherent-lasers", marker = "extra == 'coherent-laser'", url = "https://github.com/AllenNeuralDynamics/coherent-lasers/releases/download/v0.1.0/coherent_lasers-0.1.0-py3-none-any.whl" },
     { name = "egrabber", marker = "extra == 'egrabber-camera'", url = "https://github.com/waltermwaniki/voxel-wheels/releases/download/v1/egrabber-24.09.0.5-py2.py3-none-any.whl" },
     { name = "matplotlib", marker = "extra == 'mpds-calibration'", specifier = ">=3.10" },
     { name = "numpy", specifier = ">=2.3.4" },
-    { name = "obis-laser", marker = "extra == 'obis-laser'", git = "https://github.com/AllenNeuralDynamics/obis-laser.git" },
     { name = "optoicc", marker = "extra == 'opto-icc'", url = "https://github.com/waltermwaniki/voxel-wheels/releases/download/v1/optoICC-2.0.4922-py3-none-any.whl" },
     { name = "optokummenberg", marker = "extra == 'opto-kummenberg'", url = "https://github.com/waltermwaniki/voxel-wheels/releases/download/v1/optoKummenberg-1.0.4894-py3-none-any.whl" },
-    { name = "pycobolt", marker = "extra == 'pycobolt-laser'", git = "https://github.com/cobolt-lasers/pycobolt.git" },
     { name = "pydantic", specifier = ">=2.11.9" },
     { name = "pylablib", marker = "extra == 'thorlabs'", specifier = ">=1.4.5" },
     { name = "pyserial", specifier = ">=3.5" },
     { name = "pyvisa", marker = "extra == 'thorlabs-power-meter'", specifier = ">=1.16.2" },
     { name = "pyyaml", specifier = ">=6.0" },
     { name = "rich", specifier = ">=15.0.0" },
-    { name = "vortran-laser", marker = "extra == 'vortran-laser'", git = "https://github.com/AllenNeuralDynamics/vortran_laser.git" },
     { name = "vxl", editable = "." },
     { name = "vxlib", editable = "vxlib" },
     { name = "ximea-python", marker = "extra == 'ximea-camera'", url = "https://github.com/adamkglaser/ximea-python/releases/download/v4.29.10/ximea_python-4.29.10-py3-none-any.whl" },
 ]
-provides-extras = ["thorlabs", "opto-icc", "opto-kummenberg", "thorlabs-power-meter", "mpds-calibration", "coherent-laser", "obis-laser", "vortran-laser", "pycobolt-laser", "egrabber-camera", "ximea-camera"]
+provides-extras = ["thorlabs", "opto-icc", "opto-kummenberg", "thorlabs-power-meter", "mpds-calibration", "coherent-laser", "egrabber-camera", "ximea-camera"]
 
 [[package]]
 name = "vxl-instruments"
