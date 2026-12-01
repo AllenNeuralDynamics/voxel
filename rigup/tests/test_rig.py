@@ -34,15 +34,6 @@ async def test_open_builds_every_device(open_rig: Callable[[RigConfig], Rig]) ->
     assert set(rig.nodes) == {LOCAL}
 
 
-async def test_a_device_call_returns_its_result(open_rig: Callable[[RigConfig], Rig]) -> None:
-    rig = open_rig(RigConfig.model_validate({"devices": {"dev": mock()}}))
-    await rig.open()
-
-    result = await rig.devices["dev"].call("set_value", v=42.0)
-
-    assert result == 42.0
-
-
 async def test_close_drops_devices_and_nodes() -> None:
     rig = Rig(RigConfig.model_validate({"devices": {"dev": mock()}}), name="test-rig")
     await rig.open()

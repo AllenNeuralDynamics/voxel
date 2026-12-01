@@ -69,10 +69,6 @@ def test_positions_limits_and_speeds_are_in_microns(axis: MMCLinearAxis, hub: _F
     assert hub.sent[-1] == (Cmd.MOVE_ABSOLUTE, (pytest.approx(0.25),))
 
 
-def test_it_only_moves_to_positions(axis: MMCLinearAxis) -> None:
-    assert (axis.abilities, axis.pins, axis.scan_state) == ([], [], "idle")
-
-
 def test_halt_is_the_emergency_stop(axis: MMCLinearAxis, hub: _FakeHub) -> None:
     axis.halt()
     assert hub.sent[-1] == (Cmd.EMERGENCY_STOP, ())

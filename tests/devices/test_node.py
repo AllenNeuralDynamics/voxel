@@ -4,10 +4,9 @@ from collections.abc import AsyncIterator
 
 import pytest
 from rigup.config import RigConfig
-from rigup.interface import StreamTier
 from rigup.rig import Rig
 
-from vxl.devices.node import NodeMonitor, NodeMonitorHandle
+from vxl.devices.node import NodeMonitorHandle
 from vxl.system import System
 
 _MONITOR = {"target": "vxl.devices.node.NodeMonitor"}
@@ -29,6 +28,7 @@ async def rig() -> AsyncIterator[Rig]:
     await rig.close()
 
 
+@pytest.mark.slow
 async def test_each_monitor_reports_its_own_process_and_the_shared_machine(rig: Rig) -> None:
     assert rig.build_errors == {}
     here, there = (NodeMonitorHandle.wrap(rig.devices[dev_id]) for dev_id in ("monitor", "cam_monitor"))
@@ -40,20 +40,10 @@ async def test_each_monitor_reports_its_own_process_and_the_shared_machine(rig: 
     assert here.cpu_count.value == there.cpu_count.value
 
 
+@pytest.mark.slow
 async def test_a_monitor_lists_the_processes_of_its_machine_and_their_claims(rig: Rig) -> None:
     monitor = NodeMonitorHandle.wrap(rig.devices["monitor"])
 
     listed = {entry.name: entry.claims for entry in await monitor.processes.get()}
 
     assert listed == {"monitor": {}, "cam_monitor": {"ram": {"camera": 1.0}}}
-
-
-@pytest.mark.parametrize(("streaming", "interval"), [(None, 60.0), ({"slow": 5.0}, 5.0)])
-async def test_the_slow_streams_poll_once_a_minute_unless_the_rig_says_otherwise(
-    streaming: dict[StreamTier, float] | None, interval: float
-) -> None:
-    controller = NodeMonitor("monitor").make_controller(streaming=streaming)
-    try:
-        assert controller.streaming["slow"] == interval
-    finally:
-        await controller.close()

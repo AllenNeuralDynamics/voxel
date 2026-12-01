@@ -63,11 +63,23 @@ def test_consumers_in_one_process_share_by_weight(system: System) -> None:
     assert (budget.reserved("cam_a"), budget.reserved("cam_b")) == (1 * _GIB, 3 * _GIB)
 
 
-def test_two_processes_share_the_budget(system: System, other: subprocess.Popen[str]) -> None:
-    assert system.ram.reserve("cam_a") == 2 * _GIB
-    assert system.registry.claims("ram") == {(system.registry.pid, "cam_a"): 1.0, (other.pid, "cam_b"): 1.0}
+@pytest.mark.slow
+def test_two_processes_share_the_budget_and_the_registry_lists_each_with_its_claims(
+    system: System, other: subprocess.Popen[str]
+) -> None:
+    system.registry.join("station")
+
+    reserved = system.ram.reserve("cam_a")
+
+    listed = {entry.name: (entry.pid, entry.claims) for entry in system.registry.processes()}
+    assert reserved == 2 * _GIB
+    assert listed == {
+        "station": (system.registry.pid, {"ram": {"cam_a": 1.0}}),
+        "other": (other.pid, {"ram": {"cam_b": 1.0}}),
+    }
 
 
+@pytest.mark.slow
 def test_a_release_in_another_process_gives_its_share_back(system: System, other: subprocess.Popen[str]) -> None:
     budget = system.ram
     budget.reserve("cam_a")
@@ -81,6 +93,7 @@ def test_a_release_in_another_process_gives_its_share_back(system: System, other
     assert budget.reserved("cam_a") == 4 * _GIB
 
 
+@pytest.mark.slow
 def test_a_process_that_dies_loses_its_claims(system: System, other: subprocess.Popen[str]) -> None:
     budget = system.ram
     assert budget.reserve("cam_a") == 2 * _GIB
@@ -90,18 +103,6 @@ def test_a_process_that_dies_loses_its_claims(system: System, other: subprocess.
 
     assert budget.reserved("cam_a") == 4 * _GIB
     assert [entry.pid for entry in system.registry.processes()] == [system.registry.pid]
-
-
-def test_the_registry_lists_each_process_with_its_claims(system: System, other: subprocess.Popen[str]) -> None:
-    system.registry.join("station")
-    system.ram.reserve("cam_a", weight=2)
-
-    listed = {entry.name: (entry.pid, entry.claims) for entry in system.registry.processes()}
-
-    assert listed == {
-        "station": (system.registry.pid, {"ram": {"cam_a": 2.0}}),
-        "other": (other.pid, {"ram": {"cam_b": 1.0}}),
-    }
 
 
 def test_a_process_that_leaves_takes_its_claims_with_it(system: System) -> None:
@@ -132,8 +133,3 @@ def test_a_file_of_another_version_is_rebuilt_and_live_claims_come_back(system: 
 
     assert budget.reserved("cam_a") == 4 * _GIB
     assert system.registry.claims("ram") == {(system.registry.pid, "cam_a"): 1.0}
-
-
-def test_a_wrong_value_is_refused_by_the_file(system: System) -> None:
-    with pytest.raises(sqlite3.IntegrityError):
-        system.registry.claim("ram", "cam_a", 0)

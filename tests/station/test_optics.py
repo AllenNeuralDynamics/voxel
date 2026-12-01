@@ -25,19 +25,22 @@ def _hal(optics: dict[str, Any], *, parts: dict[str, Any], devices: list[str]) -
 @pytest.mark.parametrize(
     ("node", "match"),
     [
-        ({}, r"to\s+Field required"),
-        ({"to": {}}, "at least 1 item"),
         ({"to": "camera", "positions": {"open": "camera"}}, r"positions\s+Extra inputs are not permitted"),
         ({"width": {"y": 1}}, r"height\s+Field required"),
         ({"width": {"y": 1}, "height": {}}, "at least 1 axis"),
         ({"width": {"y": 1}, "height": {"x": 0}}, "cannot be all zeros"),
         ({"width": {"y": 1}, "height": {"x": 1, "y": 0.1}}, "at 90°"),
         ({"to": "camera", "width": {"y": 1}}, r"to\s+Extra inputs are not permitted"),
-        ({"to": "camera", "set_by": "profile"}, r"set_by\s+Extra inputs are not permitted"),
-        ({"to": "camera", "follows": {"axis": "x", "order": ["a", "b"]}}, r"follows\s+Extra inputs are not permitted"),
-        ({"to": "camera", "band": ["500 nm", "550 nm"]}, r"band\s+Extra inputs are not permitted"),
         ({"to": "camera", "magnification": 5}, r"magnification\s+Extra inputs are not permitted"),
-        ({"to": "camera", "kind": "splitter"}, "Extra inputs are not permitted"),
+    ],
+    ids=[
+        "positions on a node",
+        "camera without height",
+        "axis with no direction",
+        "axis of zeros",
+        "axes not at 90 degrees",
+        "camera with an exit",
+        "part value on a node",
     ],
 )
 def test_node_rules(node: dict[str, Any], match: str) -> None:

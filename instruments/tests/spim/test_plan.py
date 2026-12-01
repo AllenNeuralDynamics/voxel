@@ -39,17 +39,6 @@ def _plan(
     return list(plans.volumes)
 
 
-def test_exaspim_steps_z_and_its_side_selector_follows_x() -> None:
-    sensor = _sensor(3.76, 14192, 10640)
-    (left,) = _plan("z-step.yaml", sensor, _box([0, 100], x=(12000, 18000), y=(0, 9000)))
-    (right,) = _plan("z-step.yaml", sensor, _box([0, 100], x=(37000, 43000), y=(0, 9000)))
-
-    assert left.scan == AxisRun("z", 0.0, 1.0, 101)
-    assert left.transforms["camera"].shape == (101, 10640, 14192)
-    assert left.positions == {"excitation_side_selector": "left", "fw_emission": "BP525"}
-    assert right.positions == {"excitation_side_selector": "right", "fw_emission": "BP525"}
-
-
 def test_open_top_sweeps_x_one_slanted_frame_past_each_end() -> None:
     (volume,) = _plan("x-sweep-oblique.yaml", _sensor(6.5, 2048, 2048), _box([0, 500], x=(0, 1000), z=(0, 200)))
     run = volume.scan
@@ -70,7 +59,7 @@ _EXA = _sensor(3.76, 14192, 10640)
 """The exaSPIM camera: with the rig's optics, 1 frame sees about 8000 µm along X and 10700 µm along Y."""
 
 
-def test_tiles_cover_the_region_with_overlap_and_snake_back() -> None:
+def test_tiles_cover_the_region_with_overlap_and_snake_back_and_each_scans_z_from_the_low_end() -> None:
     volumes = _plan("z-step.yaml", _EXA, _box([0, 100], x=(0, 20000), y=(0, 15000)))
     # 3 tiles along X, 7200 µm apart (10 % overlap); 2 rows along Y; the X axis alternates, so row 2 runs back.
     assert _stops(volumes, "x", "y") == [
@@ -81,6 +70,7 @@ def test_tiles_cover_the_region_with_overlap_and_snake_back() -> None:
         ("gfp", "10000", "12303"),
         ("gfp", "2799", "12303"),
     ]
+    assert {v.scan for v in volumes} == {AxisRun("z", 0.0, 1.0, 101)}
 
 
 def test_a_grid_that_starts_at_the_high_corner_runs_from_there_and_snakes_back() -> None:
@@ -131,11 +121,6 @@ def _frames(run: AxisRun) -> tuple[float, ...]:
     return tuple(sorted(round(run.first + run.spacing * i, 2) for i in range(run.count)))
 
 
-def test_a_forward_scan_runs_every_stop_from_the_low_end() -> None:
-    volumes = _plan("z-step.yaml", _EXA, _box([0, 100], x=(0, 20000), y=(0, 15000)))
-    assert {v.scan for v in volumes} == {AxisRun("z", 0.0, 1.0, 101)}
-
-
 def test_profile_major_runs_every_stop_of_1_profile_before_the_next() -> None:
     region = _box([0, 1500], x=(0, 1000), z=(0, 200))
     volumes = _plan("x-sweep-oblique.yaml", _sensor(6.5, 2048, 2048), region, ("gfp", "cy5"), iteration="profile_major")
@@ -174,7 +159,7 @@ def _zoom(data: dict[str, Any]) -> None:
     data["default"]["positions"]["zoom"] = {"axis": "x", "order": ["zoom_1x", "zoom_2x"], "at": [0], "margin": 100}
 
 
-def test_a_device_that_follows_the_stage_makes_zones_and_each_stop_names_its_zone() -> None:
+def test_a_device_that_follows_the_stage_makes_zones_and_each_volume_takes_its_zones_position() -> None:
     planner = _planner(
         load_file(TEMPLATES / "z-step.yaml"), _EXA, {"t": (_box([0, 100], x=(0, 40000), y=(0, 9000)), ["gfp"])}
     )
@@ -192,6 +177,10 @@ def test_a_device_that_follows_the_stage_makes_zones_and_each_stop_names_its_zon
     assert [planned.zones[zone].devices["excitation_side_selector"] for _, _, zone in planned.stops] == [
         "left" if xs[i] < 20000 else "right" for i, _, _ in planned.stops
     ]
+    volumes = list(plans.volumes)
+    assert volumes[0].positions == {"excitation_side_selector": "left", "fw_emission": "BP525"}
+    assert volumes[-1].positions == {"excitation_side_selector": "right", "fw_emission": "BP525"}
+    assert volumes[0].transforms["camera"].shape == (101, 10640, 14192)
 
 
 def test_a_zoom_that_follows_the_stage_spaces_the_stops_by_its_smaller_footprint() -> None:

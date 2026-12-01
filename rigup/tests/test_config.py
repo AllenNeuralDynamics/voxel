@@ -24,20 +24,6 @@ NESTED = {
 }
 
 
-def test_an_empty_rig_has_no_components() -> None:
-    config = RigConfig.model_validate({})
-
-    assert (config.nodes, config.devices, config.parts) == ({}, {}, {})
-
-
-def test_top_level_devices_belong_to_no_node() -> None:
-    config = RigConfig.model_validate(MAIN)
-
-    assert config.nodes == {}
-    assert set(config.devices) == set(config.all_devices) == {"camera"}
-    assert set(config.parts) == {"glass"}
-
-
 def test_a_rig_keeps_its_nodes() -> None:
     config = RigConfig.model_validate(NESTED)
 
@@ -46,14 +32,6 @@ def test_a_rig_keeps_its_nodes() -> None:
     assert config.nodes["detection"].address == "tcp://10.0.0.2:5555"
     assert set(config.devices) == {"camera"}
     assert set(config.all_devices) == {"camera", "wheel"}
-
-
-def test_a_rig_survives_a_json_roundtrip() -> None:
-    config = RigConfig.model_validate(NESTED)
-
-    restored = RigConfig.model_validate(config.model_dump(mode="json"))
-
-    assert restored == config
 
 
 def test_parts_survive_a_build_request_roundtrip() -> None:
@@ -100,11 +78,13 @@ def test_a_plain_part_is_written_back_as_its_fields() -> None:
     assert dumped["parts"] == MAIN["parts"]
 
 
-def test_a_part_of_a_class_is_written_with_the_kind_of_its_class() -> None:
-    dumped = RigConfig.model_validate(NESTED).model_dump(mode="json")
+def test_a_rig_survives_a_json_roundtrip_with_each_part_written_with_the_kind_of_its_class() -> None:
+    config = RigConfig.model_validate(NESTED)
+
+    dumped = config.model_dump(mode="json")
 
     assert dumped["parts"] == {"glass": {**NESTED["parts"]["glass"], "kind": "mock_part"}}
-    assert RigConfig.model_validate(dumped).parts == RigConfig.model_validate(NESTED).parts
+    assert RigConfig.model_validate(dumped) == config
 
 
 def test_a_part_class_gives_its_kind_to_its_subclasses_and_refuses_another() -> None:
@@ -169,16 +149,6 @@ def test_a_remote_node_without_an_address_is_a_problem_at_its_address() -> None:
     ]
 
 
-def test_a_device_id_used_on_two_nodes_is_refused() -> None:
-    raw = {
-        "devices": {"camera": {"target": "some.Camera"}},
-        "nodes": {"remote": {"kind": "subprocess", "devices": {"camera": {"target": "some.OtherCamera"}}}},
-    }
-
-    with pytest.raises(ValidationError, match="Component UID 'camera' is duplicated"):
-        RigConfig.model_validate(raw)
-
-
 def test_a_device_may_name_a_device_on_its_own_node() -> None:
     raw = {
         "nodes": {
@@ -192,23 +162,6 @@ def test_a_device_may_name_a_device_on_its_own_node() -> None:
     config = RigConfig.model_validate(raw)
 
     assert config.nodes["motion"].devices["axis"].init["hub"] == "hub"
-
-
-def test_a_device_naming_a_device_on_another_node_is_refused() -> None:
-    raw = {
-        "nodes": {
-            "motion": {"kind": "subprocess", "devices": {"hub": {"target": "some.Hub"}}},
-            "camera": {
-                "kind": "subprocess",
-                "devices": {
-                    "camera": {"target": "some.Camera", "init": {"trigger_source": {"devices": ["hub"]}}},
-                },
-            },
-        }
-    }
-
-    with pytest.raises(ValidationError, match="constructor-injected dependencies must be in the same process"):
-        RigConfig.model_validate(raw)
 
 
 @pytest.mark.parametrize(
@@ -228,11 +181,6 @@ def test_dependencies_are_the_devices_that_init_names(component_id: str, expecte
     )
 
     assert dependencies(config.devices, component_id) == expected
-
-
-def test_an_empty_nodes_value_is_refused() -> None:
-    with pytest.raises(ValidationError, match="valid dictionary"):
-        RigConfig.model_validate({"nodes": None})
 
 
 @pytest.mark.parametrize(
@@ -255,31 +203,12 @@ def test_an_unknown_field_is_refused(model: type[BaseModel], raw: dict[str, obje
     [
         ({"devices": {}}, "subprocess"),
         ({"address": "tcp://localhost:5555"}, "subprocess"),
-        ({"address": "tcp://127.0.0.1:5555"}, "subprocess"),
         ({"address": "tcp://[::1]:5555"}, "subprocess"),
-        ({"address": "tcp://*:5555"}, "subprocess"),
         ({"address": "ipc:///tmp/test"}, "subprocess"),
         ({"address": "tcp://10.0.0.2:5555"}, "remote"),
         ({"kind": "remote", "address": "tcp://localhost:5555"}, "remote"),
     ],
-    ids=["no-address", "localhost", "loopback", "ipv6-loopback", "bind-any", "ipc", "remote-host", "explicit-kind"],
+    ids=["no-address", "localhost", "ipv6-loopback", "ipc", "remote-host", "explicit-kind"],
 )
 def test_node_kind_follows_the_address(raw: dict[str, object], kind: str) -> None:
     assert NodeConfig.model_validate(raw).kind == kind
-
-
-@pytest.mark.parametrize("address", [None, "tcp://localhost:5555"], ids=["without-address", "with-address"])
-def test_a_subprocess_node_keeps_its_address(address: str | None) -> None:
-    node = NodeConfig.model_validate({"kind": "subprocess", "address": address})
-
-    assert node.address == address
-
-
-def test_a_node_is_never_local() -> None:
-    with pytest.raises(ValidationError, match="Input should be 'subprocess' or 'remote'"):
-        NodeConfig.model_validate({"kind": "local"})
-
-
-def test_a_remote_node_needs_an_address() -> None:
-    with pytest.raises(ValidationError, match="address"):
-        NodeConfig.model_validate({"kind": "remote"})

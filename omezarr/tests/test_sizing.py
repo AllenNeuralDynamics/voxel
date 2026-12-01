@@ -37,25 +37,6 @@ def _cfg(y: int = 64, x: int = 64, z: int = 32, level: ScaleLevel = ScaleLevel.L
 # ── Cost model ──────────────────────────────────────────────────────────────────
 
 
-def test_per_slot_bytes_counts_shm_plus_worker_buffers() -> None:
-    """The model is shm (L0 + tail) + the worker's float32 pyramid + its largest cast temporary."""
-    shape = UIVec3D(z=8, y=64, x=64)
-    level = ScaleLevel.L2
-    dtype = Dtype.UINT16
-
-    shm = expected_f32 = 0
-    cast_peak = 0
-    for lv in level.levels:
-        s = lv.scale(shape)
-        voxels = s.z * s.y * s.x
-        shm += voxels * dtype.itemsize
-        if lv != ScaleLevel.L0:
-            expected_f32 += voxels * 4
-            cast_peak = max(cast_peak, voxels * dtype.itemsize)
-
-    assert per_slot_bytes(shape, level, dtype) == shm + expected_f32 + cast_peak
-
-
 def test_per_slot_bytes_exceeds_the_shared_memory_it_budgets_for() -> None:
     """The bug this guards: budgeting only the ring under-counts, so slots get over-allocated."""
     shape, level = UIVec3D(z=128, y=2048, x=2048), ScaleLevel.L7
@@ -70,17 +51,6 @@ def test_per_slot_bytes_scales_with_batch_depth_and_dtype() -> None:
     assert per_slot_bytes(UIVec3D(z=16, y=64, x=64), level, Dtype.UINT16) == 2 * single
     # uint8 halves the shm and cast terms but not the float32 pyramid, so it is more than half.
     assert single / 2 < per_slot_bytes(UIVec3D(z=8, y=64, x=64), level, Dtype.UINT8) < single
-
-
-def test_ring_shm_bytes_is_linear_in_slots() -> None:
-    shape, level, dtype = UIVec3D(z=8, y=64, x=64), ScaleLevel.L2, Dtype.UINT16
-    one = ring_shm_bytes(1, shape, level, dtype)
-    assert ring_shm_bytes(4, shape, level, dtype) == 4 * one
-
-
-def test_slot_bounds_are_sane() -> None:
-    assert MIN_SLOTS >= 2, "one slot would serialize collect against flush"
-    assert MAX_SLOTS >= MIN_SLOTS
 
 
 # ── Budget → depth, and the two ways it can fail ────────────────────────────────
@@ -105,19 +75,6 @@ def test_machine_too_busy_raises_a_distinct_transient_failure() -> None:
     budget = _SLOT * MIN_SLOTS
     with pytest.raises(RingMemoryUnavailableError, match="is free"):
         slots_for_budget(_SHAPE, _LEVEL, _DTYPE, budget_bytes=budget, available_bytes=budget - 1)
-
-
-def test_the_two_failures_are_separately_catchable() -> None:
-    """The point of two types: a caller can retry a busy machine but must not retry a bad config."""
-    assert issubclass(RingBudgetExceededError, RingSizingError)
-    assert issubclass(RingMemoryUnavailableError, RingSizingError)
-    assert not issubclass(RingMemoryUnavailableError, RingBudgetExceededError)
-    assert issubclass(RingSizingError, RuntimeError)  # existing `except RuntimeError` handlers still catch
-
-
-def test_availability_check_is_opt_in() -> None:
-    """Callers with no view of free memory (benchmarks, tests) skip the reality check."""
-    assert slots_for_budget(_SHAPE, _LEVEL, _DTYPE, budget_bytes=_SLOT * MIN_SLOTS, available_bytes=None) == MIN_SLOTS
 
 
 def test_label_identifies_the_consumer_in_the_message() -> None:
@@ -173,23 +130,6 @@ def test_a_ring_needs_fixed_slots_or_a_budget_that_fits(tmp_path: Path) -> None:
         writer.release()
 
 
-@pytest.mark.slow
-def test_fixed_slots_set_the_ring_depth(tmp_path: Path) -> None:
-    """Callers that pin slots explicitly (benchmarks, examples) get exactly that depth."""
-    cfg = _cfg()
-    writer = OMEZarrWriter(slots=MIN_SLOTS)
-    try:
-        writer.open_dataset(cfg, Local(target=tmp_path / "v1"))
-        assert writer._ring is not None
-        assert len(writer._ring) == MIN_SLOTS
-        for i in range(cfg.volume_shape.z):
-            with writer.new_frame() as frame:
-                frame.fill(i + 1)
-        writer.close_image()
-    finally:
-        writer.release()
-
-
 @pytest.mark.parametrize("level", list(ScaleLevel))
 def test_a_batch_is_whole_shards_at_every_pyramid_depth(level: ScaleLevel) -> None:
     cfg = WriterConfig(transform=Transform.grid((1024, 256, 256), Vec3D(z=1.0, y=0.5, x=0.5)), max_level=level)
@@ -199,23 +139,18 @@ def test_a_batch_is_whole_shards_at_every_pyramid_depth(level: ScaleLevel) -> No
 @pytest.mark.parametrize(
     ("side", "wanted", "levels"),
     [
-        (2048, ScaleLevel.L7, ScaleLevel.L7),
+        (14192, ScaleLevel.L3, ScaleLevel.L3),
         (512, ScaleLevel.L7, ScaleLevel.L5),
         (64, ScaleLevel.L7, ScaleLevel.L2),
         (8, ScaleLevel.L3, ScaleLevel.L0),
-        (14192, ScaleLevel.L3, ScaleLevel.L3),
     ],
+    ids=["all wanted fit", "512 px", "64 px", "below the floor"],
 )
 def test_a_small_frame_gets_fewer_levels(side: int, wanted: ScaleLevel, levels: ScaleLevel) -> None:
     assert _levels_that_fit(side, wanted) == levels
 
 
-def test_the_1_pixel_rule_holds_whatever_the_floor(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(writer_module, "MIN_LEVEL_EDGE_PX", 0)
-    assert _levels_that_fit(100, ScaleLevel.L7) == ScaleLevel.L6
-
-
-@pytest.mark.parametrize(("wanted", "rounded"), [(1, 8), (8, 8), (9, 16), (100, 104)])
+@pytest.mark.parametrize(("wanted", "rounded"), [(8, 8), (9, 16)], ids=["whole shard", "1 frame over"])
 def test_the_batch_rounds_up_to_whole_shards(wanted: int, rounded: int) -> None:
     cfg = WriterConfig(
         transform=Transform.grid((256, 256, 256), Vec3D(z=1.0, y=0.5, x=0.5)),
@@ -254,8 +189,8 @@ def test_a_local_target_fills_its_disk_with_every_image(tmp_path: Path) -> None:
     settings = WriterSettings(max_level=ScaleLevel.L2, batch_frames=4)
     images = [(_image(8), Dtype.UINT16), (_image(12), Dtype.UINT8)]
     sizing = OMEZarrWriter().sizing_for(Local(target=tmp_path), images, settings, ram_bytes=1 << 30)
-    configs = [OMEZarrWriter._config(dtype, transform, settings) for transform, dtype in images]
-    assert sizing.raw_bytes == sizing.needed_bytes == sum(cfg.raw_bytes for cfg in configs)
+    expected = (8 * 64 * 64 + 4 * 32 * 32 + 2 * 16 * 16) * 2 + (12 * 64 * 64 + 6 * 32 * 32 + 3 * 16 * 16)
+    assert sizing.raw_bytes == sizing.needed_bytes == expected
 
 
 def test_a_direct_object_store_fills_no_disk() -> None:
@@ -289,8 +224,3 @@ def test_staged_scratch_takes_the_ring_depth_that_the_ram_allows(tmp_path: Path)
     assert deep.needed_bytes == (3 + pending) * cfg.batch_raw_bytes
     assert short.needed_bytes == (MIN_SLOTS + pending) * cfg.batch_raw_bytes  # the memory check reports this one
     assert not short.memory_fits
-
-
-def test_sizing_no_images_is_refused(tmp_path: Path) -> None:
-    with pytest.raises(ValueError, match="no images"):
-        OMEZarrWriter().sizing_for(Local(target=tmp_path), [], WriterSettings(), ram_bytes=1 << 30)

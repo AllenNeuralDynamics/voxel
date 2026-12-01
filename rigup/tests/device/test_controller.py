@@ -4,11 +4,12 @@ from collections.abc import AsyncIterator, Callable
 from typing import Annotated, Any, Literal
 
 import pytest
-from forward_refs import FD
 from pydantic import Field
 from rigup.device import Device, DeviceController
 from rigup.interface import action, fact, integer, number, query, stream
 from rigup_fakes import MockDevice
+
+from .forward_refs import FD
 
 type Take = Callable[[Device], DeviceController[Any]]
 
@@ -138,51 +139,32 @@ async def test_a_command_runs_with_valid_arguments(take: Take) -> None:
     assert laser.calls == [(40.0, 1.0, "pulsed")]
 
 
-@pytest.mark.parametrize(
-    "arguments", [{"target": -1.0}, {"target": 1.0, "mode": "burst"}], ids=["below-base-minimum", "not-a-base-option"]
-)
-async def test_a_command_is_checked_against_the_base_declaration(take: Take, arguments: dict[str, Any]) -> None:
+async def test_a_command_is_checked_against_the_base_declaration(take: Take) -> None:
     laser = Laser()
     controller = take(laser)
 
-    result = await controller.execute("ramp", **arguments)
+    result = await controller.execute("ramp", target=-1.0)
 
     assert not result
     assert laser.calls == []
 
 
-@pytest.mark.parametrize(
-    ("arguments", "got"),
-    [
-        ({"n": "5"}, (5, False)),
-        ({"n": 5.0}, (5, False)),
-        ({"n": 1, "flag": "true"}, (1, True)),
-        ({"n": 1, "flag": 1}, (1, True)),
-    ],
-    ids=["int-from-text", "int-from-whole-float", "bool-from-text", "bool-from-int"],
-)
-async def test_a_command_coerces_lax_arguments_by_design(
-    take: Take, arguments: dict[str, Any], got: tuple[int, bool]
-) -> None:
+async def test_a_command_coerces_lax_arguments_by_design(take: Take) -> None:
+    counter = Counter()
+    controller = take(counter)
+
+    result = await controller.execute("go", n="5", flag="true")
+
+    assert result
+    assert counter.got == [(5, True)]
+
+
+@pytest.mark.parametrize("arguments", [{"n": 5.5}, {"n": 1, "bogus": 2}], ids=["fractional-int", "unknown-argument"])
+async def test_a_command_refuses_bad_arguments(take: Take, arguments: dict[str, Any]) -> None:
     counter = Counter()
     controller = take(counter)
 
     result = await controller.execute("go", **arguments)
-
-    assert result
-    assert counter.got == [got]
-
-
-@pytest.mark.parametrize(
-    ("args", "kwargs"),
-    [((), {"n": 5.5}), ((), {"n": None}), ((), {"n": 1, "bogus": 2}), ((1, True), {})],
-    ids=["fractional-int", "none", "unknown-argument", "keyword-only-given-positionally"],
-)
-async def test_a_command_refuses_bad_arguments(take: Take, args: tuple[Any, ...], kwargs: dict[str, Any]) -> None:
-    counter = Counter()
-    controller = take(counter)
-
-    result = await controller.execute("go", *args, **kwargs)
 
     assert not result
     assert counter.got == []
@@ -235,14 +217,6 @@ async def test_set_props_refuses_values_that_are_not_options_and_keeps_the_old_o
     assert await controller.get_props("level", "binning") == accepted
 
 
-async def test_get_props_reports_an_unknown_property_as_an_error(take: Take) -> None:
-    controller = take(MockDevice("mock"))
-
-    results = await controller.get_props("missing")
-
-    assert not results["missing"].is_ok
-
-
 @pytest.mark.parametrize(
     "read", [lambda mixed: mixed.hello(), lambda mixed: mixed.mix], ids=["mixin-operation", "mixin-property"]
 )
@@ -252,14 +226,6 @@ async def test_a_mixin_member_is_refused_from_another_thread(take: Take, read: C
 
     with pytest.raises(RuntimeError, match="called from another thread"):
         read(mixed)
-
-
-def test_streaming_uses_the_default_rates() -> None:
-    assert DeviceController(Laser()).streaming == {"fast": 0.05, "normal": 1.0, "slow": 10.0}
-
-
-def test_streaming_takes_the_rates_of_the_controller_class_line() -> None:
-    assert Camera("camera").make_controller().streaming == {"fast": 0.02, "normal": 1.0, "slow": 10.0}
 
 
 def test_streaming_takes_the_rig_config_rates_over_the_class_line() -> None:

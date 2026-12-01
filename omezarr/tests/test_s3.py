@@ -12,7 +12,6 @@ from pathlib import Path
 
 import pytest
 from cloudpathlib import S3Path
-from conftest import Minio
 from ome_zarr_writer import (
     DirectS3,
     OMEZarrWriter,
@@ -24,6 +23,8 @@ from ome_zarr_writer import (
 from ome_zarr_writer.array import ArrayWriter
 from ome_zarr_writer.array.ts import TSArrayReader
 from vxlib.vector import Transform, Vec3D
+
+from .minio_server import Minio
 
 pytestmark = pytest.mark.slow
 

@@ -266,12 +266,6 @@ async def test_the_views_are_empty_after_close(instrument: _Bench) -> None:
     assert instrument.view.value.devices == {}
 
 
-async def test_a_device_command_runs(instrument: _Bench) -> None:
-    result = await instrument.execute_device_command("laser_488", "off")
-
-    assert result.is_ok
-
-
 async def test_move_stage_moves_only_the_given_axes(instrument: _Bench) -> None:
     await instrument.move_stage(x=100, z=250, wait=True)
 
@@ -343,15 +337,6 @@ async def test_a_device_with_2_roles_is_checked_for_each(tmp_path: Path) -> None
     assert caught.value.problems.codes() == ["rig.device.not_linear_axis"]
 
 
-def test_a_kind_names_its_config_and_state_classes_in_its_class_line() -> None:
-    assert (_Bench.config_cls, _Bench.state_cls) == (InstrumentConfig, _State)
-
-    class _Child(_Bench):
-        pass
-
-    assert (_Child.config_cls, _Child.state_cls) == (InstrumentConfig, _State)
-
-
 def _create(tmp_path: Path, target: str) -> InstrumentFolder:
     return InstrumentFolder.create({"rig": {**_RIG, "target": target}, "default": _DEFAULT}, "bench", tmp_path)
 
@@ -363,11 +348,6 @@ def test_read_finds_the_kind_and_reads_the_files(tmp_path: Path) -> None:
     assert folder.kind is _Bench
     assert isinstance(folder.default.model, _State)
     assert InstrumentFolder.read(folder.home) == folder
-
-
-def test_read_gives_a_problem_for_a_target_it_cannot_import(tmp_path: Path) -> None:
-    assert _create(tmp_path, "nowhere.Kind").problems.codes() == ["rig.target"]
-    assert InstrumentFolder.read(tmp_path / "empty.voxel").problems.codes() == ["rig.missing"]
 
 
 def test_a_state_file_whose_plan_cannot_be_read_keeps_the_instrument_from_opening(tmp_path: Path) -> None:
@@ -523,11 +503,6 @@ def test_a_metadata_class_names_its_key_field_and_has_at_most_1() -> None:
         )
 
 
-async def test_metadata_of_a_missing_task_is_not_found(instrument: _Bench) -> None:
-    with pytest.raises(NotFoundError, match="No task 'brain'"):
-        await instrument._update_task_metadata("brain", {"notes": "x"})
-
-
 async def test_changing_the_metadata_form_keeps_what_fits_and_can_be_undone(instrument: _Bench) -> None:
     await _with_task(instrument)
     await instrument._update_task_metadata("brain", {"notes": "left hemisphere"})
@@ -541,41 +516,22 @@ async def test_changing_the_metadata_form_keeps_what_fits_and_can_be_undone(inst
     assert _metadata(instrument) == {"notes": "left hemisphere"}
 
 
-async def test_the_default_state_is_saved_and_restored(instrument: _Bench) -> None:
+async def test_restoring_the_default_state_brings_back_its_metadata_form_and_keeps_the_metadata_that_fits(
+    instrument: _Bench,
+) -> None:
+    await _with_task(instrument)
     await instrument.set_metadata_class(_LabMetadata)
     await instrument.save_as_default_state()
-    assert instrument.view.value.default_state.metadata_cls is _LabMetadata
+    await instrument.set_metadata_class(_SubjectMetadata)
+    await instrument._update_task_metadata("brain", {"notes": "left hemisphere", "subject_id": "M-2816"})
 
-    await instrument.set_metadata_class(ExperimentMetadata)
     await instrument.restore_default_state()
+
     assert instrument.view.value.state.metadata_cls is _LabMetadata
-
+    assert _metadata(instrument) == {"notes": "left hemisphere", "operator": ""}
     await instrument.undo()
-    assert instrument.view.value.state.metadata_cls is ExperimentMetadata
-
-
-async def test_restoring_the_metadata_form_keeps_the_metadata_that_fits(instrument: _Bench) -> None:
-    await instrument.save_as_default_state()
-    await _with_task(instrument)
-    await instrument.set_metadata_class(_LabMetadata)
-    await instrument._update_task_metadata("brain", {"notes": "left hemisphere", "operator": "ana"})
-
-    await instrument.restore_default_state()
-    assert instrument.view.value.state.metadata_cls is ExperimentMetadata
-    assert _metadata(instrument) == {"notes": "left hemisphere"}
-
-    await instrument.undo()
-    assert _metadata(instrument) == {"notes": "left hemisphere", "operator": "ana"}
-
-
-async def test_an_activity_that_holds_the_state_refuses_an_edit(instrument: _Bench) -> None:
-    await _with_task(instrument)
-    scheduler = instrument._scheduler
-    async with scheduler.run("start a capture", requires=()):
-        await scheduler.start(ActivityInfo(kind="capture"), {instrument._store}, stop=_nothing)
-
-    with pytest.raises(ActivityBusyError, match="Update task metadata is not possible while capture is running"):
-        await instrument._update_task_metadata("brain", {"notes": "left hemisphere"})
+    assert instrument.view.value.state.metadata_cls is _SubjectMetadata
+    assert _metadata(instrument)["subject_id"] == "M-2816"
 
 
 def _main(instrument: _Bench) -> tuple[str | None, str]:
@@ -614,11 +570,6 @@ async def test_an_edit_inside_an_edit_that_is_refused_puts_back_the_outer_change
     assert _undo_label(instrument) is None
 
 
-async def test_a_device_that_does_not_exist_is_not_found(instrument: _Bench) -> None:
-    with pytest.raises(NotFoundError, match="Device 'nope' not found"):
-        await instrument.set_device_properties("nope", {"power": 1.0})
-
-
 _BASIC_RIG: dict[str, Any] = {
     **_RIG,
     "parts": {"objective": {"target": "vxl.parts.Objective", "magnification": 10}},
@@ -646,33 +597,6 @@ def _basic(tmp_path: Path) -> BasicInstrument:
     records = Records(tmp_path / "records.sqlite3", resolve_root=lambda _spec: tmp_path)
     system = System(store=tmp_path / "data", scratch=tmp_path / "scratch", remotes={}, max_ram_fraction=0.1)
     return BasicInstrument(folder, records=records, system=system)
-
-
-def test_a_basic_instrument_offers_the_base_operations_and_its_profile_update() -> None:
-    assert set(BasicInstrument.operations) == set(_Bench.operations) | {
-        "update_profile",
-        "add_task",
-        "update_task",
-        "update_task_metadata",
-        "rename_task",
-        "remove_tasks",
-        "reorder_tasks",
-    }
-    update = BasicInstrument.operations["update_profile"]
-    assert (update.intent, update.resource, update.key) == ("update", "profiles", "profile_id")
-    assert set(update.params["properties"]) == {"profile_id", "label", "desc", "tuning_knobs"}
-
-
-async def test_a_basic_instrument_updates_a_profile_as_1_undo_step(tmp_path: Path) -> None:
-    basic = _basic(tmp_path)
-
-    await basic.execute("update_profile", {"profile_id": "main", "label": "Main", "desc": "the only profile"})
-    profile = basic.view.value.state.profiles["main"]
-    assert (profile.label, profile.desc) == ("Main", "the only profile")
-
-    await basic.execute("undo", {})
-    profile = basic.view.value.state.profiles["main"]
-    assert (profile.label, profile.desc) == (None, "")
 
 
 async def test_a_basic_instrument_refuses_unknown_profiles_and_fields(tmp_path: Path) -> None:

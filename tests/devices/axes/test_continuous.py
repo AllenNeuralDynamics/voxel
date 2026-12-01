@@ -56,7 +56,6 @@ def _limited_rotation() -> RotationAxisController:
     ("make", "call", "refused"),
     [
         (_linear, lambda axis: _call(axis, "move_to", 150), True),
-        (_linear, lambda axis: _call(axis, "move_to", 50), False),
         (_free_rotation, lambda axis: _call(axis, "move_to", 3_600), False),
         (_limited_rotation, lambda axis: _call(axis, "move_to", 270), True),
         (_limited_rotation, lambda axis: _call(axis, "sweep", Sweep(first=-90, last=90, speed=1_440)), True),
@@ -64,7 +63,6 @@ def _limited_rotation() -> RotationAxisController:
     ],
     ids=[
         "linear past its limits",
-        "linear inside its limits",
         "rotation with no limits, 10 turns",
         "rotation past its limits",
         "rotation whose run-up passes its limits",

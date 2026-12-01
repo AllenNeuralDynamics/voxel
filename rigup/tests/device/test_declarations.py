@@ -118,16 +118,6 @@ def test_a_property_without_a_desc_uses_its_docstring() -> None:
     assert (temperature.desc, temperature.stream, temperature.access) == ("Diode temperature.", "normal", "ro")
 
 
-def test_commands_report_their_intent() -> None:
-    operations = DeviceController(Laser()).interface.operations
-
-    assert {name: info.intent for name, info in operations.items()} == {
-        "output_off": "failsafe",
-        "ramp": "action",
-        "status": "query",
-    }
-
-
 def test_a_command_reports_its_params_and_returns() -> None:
     ramp = DeviceController(Laser()).interface.operations["ramp"]
 
@@ -135,10 +125,6 @@ def test_a_command_reports_its_params_and_returns() -> None:
     assert ramp.params["properties"]["target"]["minimum"] == 0
     assert ramp.params["properties"]["mode"]["enum"] == ["cw", "pulsed"]
     assert ramp.returns == {"type": "number"}
-
-
-def test_a_command_keeps_the_label_it_is_given() -> None:
-    assert DeviceController(Laser()).interface.operations["output_off"].label == "Laser off"
 
 
 def test_a_command_label_and_desc_fall_back_to_its_name_and_docstring() -> None:

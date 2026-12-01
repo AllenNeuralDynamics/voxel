@@ -178,6 +178,14 @@ class Probe(Device, kind="probe"):
             self.release.wait(10)
 
 
+class ClosingHolder(MockHolder):
+    """A holder that records on the device it holds when it is closed, so a test sees which closed first."""
+
+    def dispose(self) -> None:
+        assert isinstance(self.held, Probe)
+        self.held.events.append("holder closed")
+
+
 class RaiseOnce(Probe, kind="probe"):
     """Its first ``close`` raises; later ones do not."""
 

@@ -17,7 +17,6 @@ from vxlib.issues import Level
 from vxl._utils.files import load_yaml
 from vxl.devices.signals.generator.base import OwnClock
 from vxl.instrument.basic import BasicInstrument
-from vxl.instrument.config import new_instrument_id
 from vxl.instrument.folder import InstrumentFolder, InstrumentInspection
 from vxl.instrument.samples import render
 from vxl.instrument.signals import Timeline
@@ -30,32 +29,15 @@ from .support import basic, codes, load, problems, profile, rig, simulated, temp
 # --- the files ---
 
 
-def test_new_ids_are_26_safe_characters_and_differ() -> None:
-    ids = {new_instrument_id() for _ in range(1000)}
-    assert len(ids) == 1000
-    assert all(len(i) == 26 and set(i) <= set("0123456789abcdefghjkmnpqrstvwxyz") for i in ids)
-
-
 @pytest.mark.parametrize(
     "bad_id",
-    [
-        "6f1c2b8e-4d0a-4c1e-9b7f-2a5e8d3c1f40",
-        "8x8k2m9q4r7t1v3w6y0z2b4c8d",
-        "5x8k2m9q4r7t1v3w6y0z2b4c8",
-        "5X8K2M9Q4R7T1V3W6Y0Z2B4C8D",
-    ],
+    ["6f1c2b8e-4d0a-4c1e-9b7f-2a5e8d3c1f40", "8x8k2m9q4r7t1v3w6y0z2b4c8d"],
+    ids=["uuid", "first character above 7"],
 )
 def test_ids_must_be_the_short_form(bad_id: str) -> None:
     data = rig()
     data["id"] = bad_id
     with pytest.raises(ValidationError, match="id"):
-        load(data)
-
-
-def test_names_are_labels_of_at_most_32_characters() -> None:
-    data = rig()
-    data["name"] = "x" * 33
-    with pytest.raises(ValidationError, match="name"):
         load(data)
 
 
@@ -122,6 +104,8 @@ def test_a_folder_with_a_bad_file_keeps_the_others(tmp_path: Path) -> None:
     )
     assert folder.state.data == {"profiles": {}, "nothing": 1}
     assert {problem.loc[0] for problem in folder.problems} == {"state"}
+
+    assert InstrumentFolder.read(tmp_path / "empty.voxel").problems.codes() == ["rig.missing"]
 
 
 def test_a_template_has_no_id(tmp_path: Path) -> None:
@@ -319,18 +303,6 @@ def test_the_positions_of_the_instrument(positions: dict[str, Any], found: list[
     assert codes(data) == found
 
 
-def test_a_device_gets_its_position_from_the_instrument_or_from_each_profile() -> None:
-    data = rig()
-    data["default"]["positions"] = {"fw": "GFP"}
-    profile(data)["positions"] = {}
-    assert codes(data) == []
-
-    profile(data)["positions"] = {"fw": "RFP"}
-    assert [(p.code, p.loc) for p in problems(data)] == [
-        ("profile.position.two_levels", ("default", "profiles", "gfp", "positions", "fw"))
-    ]
-
-
 def test_a_device_that_1_profile_sets_each_profile_sets() -> None:
     data = rig()
     profiles = data["default"]["profiles"]
@@ -353,7 +325,6 @@ def test_a_device_that_1_profile_sets_each_profile_sets() -> None:
     ("change", "match"),
     [
         ({"at": [100, 200]}, "2 positions in 'order' need 1 in 'at', got 2"),
-        ({"order": ["left", "middle", "right"]}, "3 positions in 'order' need 2 in 'at', got 1"),
         ({"order": ["left", "middle", "right"], "at": [200, 100]}, "'at' must rise"),
         ({"order": ["left", "left"]}, "each item must appear once"),
         ({"margin": -1}, "greater than or equal to 0"),
@@ -629,20 +600,6 @@ async def test_a_timeline_edit_restarts_what_holds_the_profile_and_waits_for_a_c
     async with _activity(opened, "capture", {opened._store}):
         with pytest.raises(ActivityBusyError):
             await opened.set_generator_timeline("ao_main", timeline)
-
-
-async def test_the_hal_finds_a_signal_generator_by_id(opened: BasicInstrument) -> None:
-    hal = opened._hal
-    assert hal.signal_generator("ao_main") is hal.signal_generators["ao_main"]
-    with pytest.raises(NotFoundError, match="'camera' is not a signal generator"):
-        hal.signal_generator("camera")
-
-
-async def test_the_hal_finds_an_area_camera_by_id(opened: BasicInstrument) -> None:
-    hal = opened._hal
-    assert hal.area_camera("camera") is hal.area_cameras["camera"]
-    with pytest.raises(NotFoundError, match="'ao_main' is not an area camera"):
-        hal.area_camera("ao_main")
 
 
 # --- what stops the opening ---

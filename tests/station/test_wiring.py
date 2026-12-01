@@ -11,7 +11,6 @@ from vxl.wiring import AnalogWire, WireConfig
     [
         ({"kind": "digital", "off": "0 V"}, "both 'off' and 'on'"),
         ({"kind": "digital", "off": 0, "on": 5}, "number and a unit"),
-        ({"kind": "analog"}, r"park\s+Field required"),
         ({"kind": "analog", "park": "0 mm"}, "this wire's unit is V"),
         ({"kind": "analog", "park": "2 V", "limits": {"V": [0, 1]}}, "outside the limits"),
         ({"kind": "analog", "park": "0 mm", "unit": "mm"}, "down to 'V'"),

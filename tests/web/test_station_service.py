@@ -43,20 +43,7 @@ async def service(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> AsyncItera
         yield running
 
 
-async def test_an_instrument_is_inspected_over_http_with_the_content_of_its_files(service: StationService) -> None:
-    async with asyncio.timeout(20):
-        listed = await call(service.url, "GET", "/instruments")
-        found = await call(service.url, "GET", "/instruments/bench:inspect")
-        missing = await call(service.url, "GET", "/instruments/nothing:inspect")
-
-    assert listed[2] == {"bench": {"problems": []}}
-    assert (found[0], found[2]["problems"]) == (200, [])
-    assert found[2]["files"]["rig"]["data"]["name"] == "bench"
-    assert set(found[2]["files"]["rig"]) == {"data", "model"}
-    assert found[2]["files"]["state"] == {"data": None, "model": None}
-    assert missing[0] == 404
-
-
+@pytest.mark.slow
 async def test_the_metadata_forms_of_the_station_are_listed_over_http(service: StationService) -> None:
     async with asyncio.timeout(20):
         status, _, forms = await call(service.url, "GET", "/metadata-forms")
@@ -66,6 +53,7 @@ async def test_the_metadata_forms_of_the_station_are_listed_over_http(service: S
     assert "notes" in forms["Base"]["schema"]["properties"]
 
 
+@pytest.mark.slow
 async def test_a_session_opens_and_a_device_changes_over_http_and_the_feed_shows_both(service: StationService) -> None:
     prefix = f"stations.{service.station.config.id}"
     reader = FeedClient(service.url.replace("http", "ws", 1))
@@ -89,6 +77,7 @@ async def test_a_session_opens_and_a_device_changes_over_http_and_the_feed_shows
     assert kept.topics[f"{prefix}.session"] == opened[2]
 
 
+@pytest.mark.slow
 async def test_a_read_carries_a_tag_and_answers_304_when_nothing_changed(service: StationService) -> None:
     await call(service.url, "POST", "/session:open", {"instrument": "bench"})
 
@@ -106,7 +95,12 @@ async def test_a_read_carries_a_tag_and_answers_304_when_nothing_changed(service
     assert fresh[1]["etag"] != one[1]["etag"]
 
 
-async def test_refusals_answer_as_problems(service: StationService) -> None:
+@pytest.mark.slow
+async def test_an_inspection_gives_the_content_of_the_files_and_refusals_answer_as_problems(
+    service: StationService,
+) -> None:
+    found = await call(service.url, "GET", "/instruments/bench:inspect")
+    missing = await call(service.url, "GET", "/instruments/nothing:inspect")
     no_session = await call(service.url, "GET", "/instrument/state/profiles")
     unknown = await call(service.url, "POST", "/session:open", {"instrument": "nope"})
     await call(service.url, "POST", "/session:open", {"instrument": "bench"})
@@ -114,13 +108,18 @@ async def test_refusals_answer_as_problems(service: StationService) -> None:
     no_device = await call(service.url, "PATCH", "/instrument/devices/nope", {"exposure_time_ms": 1})
     no_route = await call(service.url, "GET", "/nowhere")
 
-    assert [answer[0] for answer in (no_session, unknown, busy, no_device, no_route)] == [409, 404, 409, 404, 404]
-    for answer in (no_session, unknown, busy, no_device, no_route):
+    assert (found[0], found[2]["problems"]) == (200, [])
+    assert found[2]["files"]["rig"]["data"]["name"] == "bench"
+    assert found[2]["files"]["state"] == {"data": None, "model": None}
+    refusals = (missing, no_session, unknown, busy, no_device, no_route)
+    assert [answer[0] for answer in refusals] == [404, 409, 404, 409, 404, 404]
+    for answer in refusals:
         assert answer[1]["content-type"] == "application/problem+json"
         assert answer[2]["status"] == answer[0]
         assert answer[2]["detail"]
 
 
+@pytest.mark.slow
 async def test_closing_the_session_closes_the_instrument_routes(service: StationService) -> None:
     await call(service.url, "POST", "/session:open", {"instrument": "bench"})
 
@@ -130,6 +129,7 @@ async def test_closing_the_session_closes_the_instrument_routes(service: Station
     assert (closed[0], after[0]) == (204, 409)
 
 
+@pytest.mark.slow
 async def test_a_window_reaches_the_station_through_its_server(service: StationService) -> None:
     prefix = f"stations.{service.station.config.id}"
     server = Server(service.url, records=service.station.records.path)
@@ -151,6 +151,7 @@ async def test_a_window_reaches_the_station_through_its_server(service: StationS
     assert lines[0] == 200
 
 
+@pytest.mark.slow
 async def test_the_routes_of_an_instrument_work_in_any_app_and_describe_themselves(service: StationService) -> None:
     session = await service.station.open_session("bench")
     app = FastAPI()
@@ -210,6 +211,7 @@ def test_a_query_refuses_an_object_that_is_not_json(text: str) -> None:
     assert "'storage' is not JSON" in caught.value.detail
 
 
+@pytest.mark.slow
 async def test_an_operation_that_gives_back_an_id_answers_it_as_text(service: StationService) -> None:
     await call(service.url, "POST", "/session:open", {"instrument": "bench"})
 
@@ -218,7 +220,10 @@ async def test_an_operation_that_gives_back_an_id_answers_it_as_text(service: St
     assert (started[0], started[2]) == (200, str(UUID(int=42)))
 
 
-async def test_the_live_image_zooms_over_http_and_cameras_outside_1_plane_are_refused(service: StationService) -> None:
+@pytest.mark.slow
+async def test_the_live_image_zooms_and_a_request_that_cannot_apply_gets_the_status_that_says_why(
+    service: StationService,
+) -> None:
     rig = TEMPLATE["rig"]
     optics = {**rig["optics"], "specimen": {"to": "objective"}, "objective": {"to": "camera"}}
     parts = {"objective": {"target": "vxl.parts.Objective", "magnification": 10}}
@@ -230,33 +235,28 @@ async def test_the_live_image_zooms_over_http_and_cameras_outside_1_plane_are_re
                 if instrument.view.value.live.planes:
                     break
             await asyncio.sleep(0.05)
-
     viewport = "/instrument/viewport:update"
-    zoomed = await call(service.url, "POST", viewport, {"cameras": ["camera"], "box": [0, 0, 5, 5]})
-    whole = await call(service.url, "POST", viewport, {"cameras": ["camera"], "box": None})
-    unknown = await call(service.url, "POST", viewport, {"cameras": ["nope"], "box": None})
-
-    assert [answer[0] for answer in (zoomed, whole, unknown)] == [204, 204, 422]
-    assert unknown[2]["detail"] == "nope do not lie in 1 plane"
-
-
-async def test_a_request_that_cannot_apply_is_refused_with_the_status_that_says_why(service: StationService) -> None:
-    await call(service.url, "POST", "/session:open", {"instrument": "bench"})
     exposure = {"exposure_time_ms": 5.0}
 
+    zoomed = await call(service.url, "POST", viewport, {"cameras": ["camera"], "box": [0, 0, 5, 5]})
+    whole = await call(service.url, "POST", viewport, {"cameras": ["camera"], "box": None})
+    no_plane = await call(service.url, "POST", viewport, {"cameras": ["nope"], "box": None})
     not_json = await call(service.url, "PATCH", "/instrument/devices/camera", {"exposure_time_ms": float("nan")})
     stale = await call(service.url, "PATCH", "/instrument/devices/camera", exposure, {"If-Match": '"old"'})
     busy = await call(service.url, "POST", "/instrument/run:stop")
     slash = await call(service.url, "GET", "/instrument/state/profiles/")
     no_method = await call(service.url, "DELETE", "/instrument/state/profiles/main")
 
-    assert [answer[0] for answer in (not_json, stale, busy, slash, no_method)] == [400, 412, 409, 404, 405]
+    answers = (zoomed, whole, no_plane, not_json, stale, busy, slash, no_method)
+    assert [answer[0] for answer in answers] == [204, 204, 422, 400, 412, 409, 404, 405]
+    assert no_plane[2]["detail"] == "nope do not lie in 1 plane"
     assert "NaN" in not_json[2]["detail"]
     assert busy[2]["detail"] == "the run holds the camera"
     assert "location" not in slash[1]
     assert "PATCH" in no_method[1]["allow"]
 
 
+@pytest.mark.slow
 async def test_a_second_service_of_the_same_station_is_refused_and_ends_no_acquisition(service: StationService) -> None:
     running = Acquisition(
         id=uuid4(),

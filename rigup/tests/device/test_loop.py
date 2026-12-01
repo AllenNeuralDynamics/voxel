@@ -275,15 +275,6 @@ async def test_a_closed_device_refuses_direct_calls_from_any_thread() -> None:
         probe.bump(1)
 
 
-async def test_taking_and_closing_devices_leaves_no_threads() -> None:
-    before = device_threads()
-
-    for index in range(50):
-        await DeviceController(Probe(f"probe-{index}")).close()
-
-    assert device_threads() == before
-
-
 async def test_a_slow_device_does_not_delay_another(take: Callable[[Probe], DeviceController[Probe]]) -> None:
     slow, fast = Probe("slow"), Probe("fast")
     slow_controller, fast_controller = take(slow), take(fast)

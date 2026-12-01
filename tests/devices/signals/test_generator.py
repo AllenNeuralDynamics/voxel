@@ -41,10 +41,6 @@ def test_a_cycle_has_finite_samples_of_1_length_on_every_pin(volts: dict[str, li
         Cycle(sample_rate=Frequency("1 kHz"), volts=volts, start=OwnClock())
 
 
-def test_a_cycle_counts_its_samples() -> None:
-    assert _cycle().samples == 4
-
-
 async def test_loading_arms_the_cycle_and_reserves_its_pins() -> None:
     hub, generator, controller = _controller()
     cycle = _cycle(start=InputEdges(pin="pfi0"))

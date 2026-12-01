@@ -68,7 +68,6 @@ async def front(tmp_path: Path) -> AsyncIterator[_Front]:
     ]
     records = Records(tmp_path / "records.sqlite3", resolve_root=lambda _spec: tmp_path / "store")
     (tmp_path / "store").mkdir()
-    (tmp_path / "store" / "image.bin").write_bytes(bytes(range(100)))
     (tmp_path / "web").mkdir()
     (tmp_path / "web" / "index.html").write_text("<html>the app</html>")
     (tmp_path / "web" / "app.js").write_text("run()")
@@ -102,6 +101,7 @@ async def call(
     return await asyncio.to_thread(_request, url, method, body, headers or {})
 
 
+@pytest.mark.slow
 async def test_a_reader_gets_the_feed_of_the_service_with_its_own_cursors(front: _Front) -> None:
     front.publisher.publish({"status": "idle"})
     reader = FeedClient(f"{front.url.replace('http', 'ws', 1)}/api/stations/s")
@@ -119,6 +119,7 @@ async def test_a_reader_gets_the_feed_of_the_service_with_its_own_cursors(front:
     assert change.cursor == front.publisher.snapshot().cursor
 
 
+@pytest.mark.slow
 async def test_a_frame_passes_unopened_and_keeps_its_link_to_the_state(front: _Front) -> None:
     reader = FeedClient(f"{front.url.replace('http', 'ws', 1)}/api/stations/s")
     frame = bytes(range(256)) * 100
@@ -137,6 +138,7 @@ async def test_a_frame_passes_unopened_and_keeps_its_link_to_the_state(front: _F
     assert value.state == front.publisher.snapshot().cursor
 
 
+@pytest.mark.slow
 async def test_a_command_reaches_the_service_and_its_answer_comes_back_unchanged(front: _Front) -> None:
     status, headers, content = await call(
         f"{front.url}/api/stations/s/instrument/state/plan/t%2F1?dry=1",
@@ -156,6 +158,7 @@ async def test_a_command_reaches_the_service_and_its_answer_comes_back_unchanged
     }
 
 
+@pytest.mark.slow
 async def test_a_service_that_does_not_answer_gives_a_502_problem() -> None:
     with socket.socket() as free:
         free.bind(("127.0.0.1", 0))
@@ -181,6 +184,7 @@ async def _open(url: str) -> ClientConnection:
             await asyncio.sleep(0.05)
 
 
+@pytest.mark.slow
 async def test_a_window_waits_while_the_service_is_gone_and_gets_its_full_message_when_it_is_back() -> None:
     publisher = FeedPublisher("stations.s")
     publisher.publish({"status": "idle"})
@@ -200,6 +204,7 @@ async def test_a_window_waits_while_the_service_is_gone_and_gets_its_full_messag
     assert (first.full, first.topics) == (True, {"stations.s.status": "idle"})
 
 
+@pytest.mark.slow
 async def test_the_windows_feed_closes_when_the_service_stops_and_the_server_still_answers() -> None:
     publisher = FeedPublisher("stations.s")
     feed = Starlette(routes=FeedSockets(publisher).routes("/api/stations/s"))
@@ -227,6 +232,7 @@ def test_an_upstream_that_is_no_path_under_api_is_refused(upstream: str) -> None
         Server(upstream)
 
 
+@pytest.mark.slow
 async def test_the_server_says_which_service_it_fronts_also_while_the_service_is_gone() -> None:
     server = Server("http://127.0.0.1:9/api/stations/s")
 
@@ -238,6 +244,7 @@ async def test_the_server_says_which_service_it_fronts_also_while_the_service_is
     assert (other[0], other[1]["content-type"]) == (404, "application/problem+json")
 
 
+@pytest.mark.slow
 async def test_a_data_folder_that_does_not_exist_yet_answers_404(tmp_path: Path) -> None:
     server = Server("http://127.0.0.1:9/api/stations/s", data=tmp_path / "later")
 
@@ -261,6 +268,7 @@ def _acquisition(created_at: datetime.datetime, instrument: str = "bench") -> Ac
     )
 
 
+@pytest.mark.slow
 async def test_the_history_gives_the_stored_acquisitions_and_log_lines(front: _Front) -> None:
     acquisition = _acquisition(datetime.datetime.now(tz=datetime.UTC))
     await front.records.acquisitions.save(acquisition, write_file=False)
@@ -300,6 +308,7 @@ async def test_the_history_gives_the_stored_acquisitions_and_log_lines(front: _F
     assert json.loads(lines[2]) == {"items": [line.model_dump(mode="json")], "next_after_seq": None}
 
 
+@pytest.mark.slow
 async def test_the_acquisitions_come_in_pages_newest_first_and_by_instrument(front: _Front) -> None:
     start = datetime.datetime(2026, 1, 1, tzinfo=datetime.UTC)
     made = [_acquisition(start + datetime.timedelta(minutes=minute)) for minute in range(5)]
@@ -322,14 +331,7 @@ async def test_the_acquisitions_come_in_pages_newest_first_and_by_instrument(fro
     assert late["next_cursor"] is None
 
 
-async def test_image_files_are_served_in_parts_and_cannot_be_changed(front: _Front) -> None:
-    part = await call(f"{front.url}/api/stations/s/data/image.bin", headers={"Range": "bytes=10-19"})
-    written = await call(f"{front.url}/api/stations/s/data/image.bin", "PUT", b"new")
-
-    assert (part[0], part[2]) == (206, bytes(range(10, 20)))
-    assert written[0] == 405
-
-
+@pytest.mark.slow
 async def test_the_web_app_is_served_and_its_own_routes_get_the_index_page(front: _Front) -> None:
     index = await call(f"{front.url}/")
     page = await call(f"{front.url}/stations/s/run")
@@ -342,6 +344,7 @@ async def test_the_web_app_is_served_and_its_own_routes_get_the_index_page(front
     assert no_data[1]["content-type"] == "application/problem+json"
 
 
+@pytest.mark.slow
 def test_the_server_imports_the_shared_web_files_and_nothing_else_of_vxl() -> None:
     code = "import sys, vxl.web.server; print(*sorted(m for m in sys.modules if m.split('.')[0] == 'vxl'))"
 

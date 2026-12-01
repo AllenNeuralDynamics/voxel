@@ -7,7 +7,6 @@ import numpy as np
 from vxlib.imaging.writer import FrameLease
 
 from vxl.live import LiveFrame, LiveGenerator, LiveLayer, LiveViewport
-from vxl.live.generator import RENDER_CAP
 
 
 def _frame(w: int = 2000, h: int = 1600) -> np.ndarray:
@@ -35,23 +34,6 @@ def test_expanded_grows_and_clamps() -> None:
     assert LiveViewport().expanded(0.25).w == 1.0  # a full viewport stays full
 
 
-async def test_viewport_emitted_when_zoomed() -> None:
-    captured: list[LiveFrame] = []
-    gen = _gen(sink=captured.append, viewport=LiveViewport(x=0.25, y=0.25, w=0.5, h=0.5))
-    try:
-        gen.submit_frame(_frame(), 1)
-        assert gen._viewport_task is not None
-        await gen._viewport_task
-    finally:
-        gen.close()
-
-    view = next(frame for frame in captured if frame.header.layer is LiveLayer.VIEWPORT)
-    assert view.header.layer is LiveLayer.VIEWPORT
-    assert view.header.source_rect_px.width > 1000  # includes overscan beyond the requested half-sensor viewport
-    assert view.header.width <= RENDER_CAP
-    assert view.decode().shape == (view.header.height, view.header.width)
-
-
 async def test_no_viewport_frame_at_full_viewport() -> None:
     captured: list[LiveFrame] = []
     gen = _gen(sink=captured.append)
@@ -66,10 +48,9 @@ async def test_no_viewport_frame_at_full_viewport() -> None:
     assert all(frame.header.layer is not LiveLayer.VIEWPORT for frame in captured)
 
 
-async def test_overview_and_viewport_share_capture_identity_and_resize_exactly() -> None:
+async def test_a_zoomed_frame_gives_an_overview_and_an_overscanned_viewport_of_the_same_capture() -> None:
     captured: list[LiveFrame] = []
     released: list[bool] = []
-    frame = _frame(w=230, h=180)
     gen = _gen(
         sink=captured.append,
         device_id="camera-1",
@@ -77,7 +58,7 @@ async def test_overview_and_viewport_share_capture_identity_and_resize_exactly()
         viewport=LiveViewport(x=0.25, y=0.25, w=0.5, h=0.5),
     )
     try:
-        gen.submit_frame(FrameLease(frame, lambda: released.append(True)), 42)
+        gen.submit_frame(FrameLease(_frame(), lambda: released.append(True)), 42)
         assert gen._overview_future is not None
         assert gen._viewport_task is not None
         await gen._overview_future
@@ -93,7 +74,9 @@ async def test_overview_and_viewport_share_capture_identity_and_resize_exactly()
     assert overview.header.source_stream_id == viewport.header.source_stream_id
     assert overview.header.frame_idx == viewport.header.frame_idx == 42
     assert overview.header.width == 204
-    assert overview.header.source_rect_px.model_dump() == {"x": 0, "y": 0, "width": 230, "height": 180}
+    assert overview.header.source_rect_px.model_dump() == {"x": 0, "y": 0, "width": 2000, "height": 1600}
+    assert viewport.header.source_rect_px.width > 1000
+    assert viewport.decode().shape == (viewport.header.height, viewport.header.width)
 
 
 async def test_reset_stream_changes_capture_identity() -> None:

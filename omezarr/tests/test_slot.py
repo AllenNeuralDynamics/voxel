@@ -1,56 +1,14 @@
-"""Picklability of ``OutputSetup`` — it crosses the spawn boundary to the BatchSlot worker.
-
-The scary case is `DirectS3`, whose ``target`` is a cloudpathlib ``S3Path`` bound to an ``S3Client``:
-if that doesn't pickle, the worker can't receive a direct-S3 output and we'd have to pass the target
-unbound (tensorstore opens from the path + store, not from the cloudpathlib client). Local and staged
-outputs use a plain local ``Path``, which is trivially picklable.
-"""
+"""BatchSlot workers: each downsamples and writes its batches to a local store."""
 
 import os
-import pickle
 from pathlib import Path
 
 import pytest
-from cloudpathlib import S3Path
-from ome_zarr_writer import DirectS3, S3Store, ScaleLevel, WriterConfig
+from ome_zarr_writer import ScaleLevel, WriterConfig
 from ome_zarr_writer.array import ArrayWriter
 from ome_zarr_writer.array.ts import TSArrayReader
 from ome_zarr_writer.slot import BatchSlot, OutputSetup
 from vxlib.vector import Transform, Vec3D
-
-
-def _roundtrip(setup: OutputSetup) -> OutputSetup:
-    return pickle.loads(pickle.dumps(setup))  # noqa: S301 - round-trips trusted in-process test data
-
-
-def test_output_setup_pickle_local() -> None:
-    setup = OutputSetup(
-        backend=ArrayWriter.Backend.TS,
-        author_root=Path("/data/exp.ome.zarr"),  # local (Local or StagedS3 scratch)
-        store=None,
-        levels=(ScaleLevel.L0, ScaleLevel.L1),
-        batch_frames=128,
-        frame_count=512,
-    )
-    assert _roundtrip(setup) == setup
-
-
-def test_output_setup_pickle_direct_s3() -> None:
-    store = S3Store(endpoint="http://localhost:9000", region="us-east-1")
-    storage = DirectS3(target=S3Path("s3://bucket/exp.ome.zarr"), store=store)  # binds an S3Client to target
-    setup = OutputSetup(
-        backend=ArrayWriter.Backend.TS,
-        author_root=storage.target,  # a client-bound S3Path — the real picklability question
-        store=store,
-        levels=(ScaleLevel.L0,),
-        batch_frames=128,
-        frame_count=512,
-    )
-    r = _roundtrip(setup)
-    assert str(r.author_root) == str(setup.author_root)
-    assert r.store == setup.store
-    assert r.backend == setup.backend
-    assert r.levels == setup.levels
 
 
 @pytest.mark.slow

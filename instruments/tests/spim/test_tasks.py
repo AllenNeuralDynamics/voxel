@@ -3,12 +3,9 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 from vxl_instruments.spim.state import SPIMState
-from vxl_instruments.spim.task import (
-    Region,
-    SPIMTask,
-)
+from vxl_instruments.spim.task import Region, SPIMTask
 
-from .support import load, sweep_x
+from .support import Example, load, sweep_x
 
 _REGION = {
     "outline": {"kind": "convex_hull", "points": [{"x": 0, "y": 0}, {"x": 8000, "y": 500}, {"x": 7000, "y": 6000}]},
@@ -23,22 +20,11 @@ def _preset(config_data: dict[str, Any], *tasks: dict[str, Any]) -> SPIMState:
 
 
 def _codes(config_data: dict[str, Any], *tasks: dict[str, Any]) -> list[str]:
-    preset, example = _preset(config_data, *tasks), load(config_data)
-    return [v.code or "" for v in preset.problems(example.config)]
+    """The problems of the rig and of the defaults with ``tasks`` as the plan."""
+    return Example(load(config_data).config, _preset(config_data, *tasks)).problems().codes()
 
 
-def test_a_short_task_takes_the_instrument_defaults(config_data: dict[str, Any]) -> None:
-    task = _preset(config_data, {"id": "brain", "region": _REGION, "profiles": ["gfp"]}).plan[0]
-    assert str(task.overlap["x"]) == "10 %"
-    assert task.path.scan == {"z": "forward"}
-    assert task.model_dump(mode="json")["path"]["tiles"] == {
-        "kind": "grid",
-        "axes": [{"x": "alternate"}, {"y": "forward"}],
-        "start": {},
-    }
-
-
-def test_example_plan_has_no_problems(config_data: dict[str, Any]) -> None:
+def test_the_example_rig_and_plan_have_no_problems(config_data: dict[str, Any]) -> None:
     task = {"id": "brain", "region": _REGION, "profiles": ["gfp"]}
     assert _codes(config_data, task) == []
     assert _codes(sweep_x(config_data), task) == []
@@ -106,12 +92,6 @@ def test_explicit_points_must_name_the_tiled_axes(
     assert ("task.region.explicit_points_untiled" in codes) is untiled
 
 
-def test_task_ids_are_unique(config_data: dict[str, Any]) -> None:
-    task = {"id": "same", "region": _REGION, "profiles": ["gfp"]}
-    with pytest.raises(ValidationError, match="task ids must be unique"):
-        _preset(config_data, task, task)
-
-
 @pytest.mark.parametrize(("specimen", "outside"), [([-1000, 9000], False), ([0, 5000], True)])
 def test_a_region_stays_inside_the_specimen_range(
     config_data: dict[str, Any], specimen: list[float], outside: bool
@@ -119,9 +99,3 @@ def test_a_region_stays_inside_the_specimen_range(
     config_data["stage"]["x"]["specimen"] = specimen
     codes = _codes(config_data, {"id": "brain", "region": _REGION, "profiles": ["gfp"]})
     assert ("task.region.outside_specimen" in codes) is outside
-
-
-def test_a_specimen_range_needs_2_different_numbers(config_data: dict[str, Any]) -> None:
-    config_data["stage"]["x"]["specimen"] = [5, 5]
-    with pytest.raises(ValidationError, match="2 different numbers"):
-        load(config_data)

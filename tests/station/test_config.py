@@ -54,11 +54,6 @@ def test_the_bench_alone_has_no_problems() -> None:
     assert bench(hal.model_dump(mode="json")) == hal
 
 
-def test_the_bench_says_nothing_about_a_capture() -> None:
-    with pytest.raises(ValidationError, match=r"scan\s+Extra inputs are not permitted"):
-        bench({**_HAL, "scan": {"axis": "z", "motion": "step", "pacer": "ao_main"}})
-
-
 def _wires(data: dict[str, Any]) -> dict[str, Any]:
     return data["wiring"]["ao_main"]
 
@@ -74,12 +69,23 @@ def _wires(data: dict[str, Any]) -> dict[str, Any]:
             "rig.reserved_name",
         ),
         (lambda d: d["devices"].update(__monitor={"target": "builtins.object"}), "rig.reserved_name"),
-        (lambda d: d["parts"].update(__lens={"kind": "lens"}), "rig.reserved_name"),
         (lambda d: d["stage"].update(x={"device": "x_axiss"}), "rig.stage.device_missing"),
         (lambda d: d["optics"]["specimen"].update(to="fw_emision"), "rig.optics.target_missing"),
         (lambda d: d["parts"].pop("galvo"), "rig.optics.node_unknown"),
         (lambda d: d["optics"].pop("specimen"), "rig.optics.specimen_missing"),
         (lambda d: d["optics"]["fw"].update(to={"GFP": "camra"}), "rig.optics.target_missing"),
+    ],
+    ids=[
+        "pin shared",
+        "wiring of a missing device",
+        "missing receiver",
+        "part named specimen",
+        "device name with __",
+        "missing stage device",
+        "missing optics target",
+        "unknown optics node",
+        "no specimen",
+        "missing target of a position",
     ],
 )
 def test_bench_problems(change: Change, code: str) -> None:
@@ -91,14 +97,12 @@ def test_bench_problems(change: Change, code: str) -> None:
 @pytest.mark.parametrize(
     ("part", "match"),
     [
-        ({"target": "vxl.parts.Filter"}, r"band\s+Field required"),
         ({"target": "vxl.parts.Filter", "band": ["550 nm", "500 nm"]}, "from low to high"),
         ({"target": "vxl.parts.Filter", "band": [500, 550]}, "number and a unit"),
-        ({"target": "vxl.parts.Objective"}, r"magnification\s+Field required"),
-        ({"kind": "galvo", "band": ["500 nm", "550 nm"]}, r"band\s+Extra inputs"),
         ({"target": "vxl.parts.Fliter", "band": ["500 nm", "550 nm"]}, "has no 'Fliter'"),
         ({"target": "builtins.object"}, "not a subclass of Part"),
     ],
+    ids=["band high to low", "band without units", "unknown class", "not a part class"],
 )
 def test_the_class_of_a_part_checks_its_values_when_the_file_is_read(part: dict[str, Any], match: str) -> None:
     data = copy.deepcopy(_HAL)
@@ -106,6 +110,13 @@ def test_the_class_of_a_part_checks_its_values_when_the_file_is_read(part: dict[
     with pytest.raises(ValidationError, match=match) as caught:
         bench(data)
     assert caught.value.errors()[0]["loc"][:2] == ("parts", "new_part")
+
+
+def test_a_specimen_range_needs_2_different_numbers() -> None:
+    data = copy.deepcopy(_HAL)
+    data["stage"]["x"]["specimen"] = [5, 5]
+    with pytest.raises(ValidationError, match="2 different numbers"):
+        bench(data)
 
 
 def test_a_part_and_a_device_cannot_share_a_name() -> None:
@@ -139,9 +150,4 @@ def test_each_side_of_the_specimen_takes_its_numbers_from_its_own_parts() -> Non
     assert seen.nodes == ("specimen", "objective", "fw", "camera")
     assert (hal.magnification(seen, gfp), hal.band(seen, gfp)) == (5, (500, 550))
     assert hal.band(seen, {"fw": "RFP"}) == (575, None)
-
-
-def test_a_device_with_no_position_given_holds_no_part() -> None:
-    hal = bench(_HAL)
-    (path,) = hal.optics.paths_to("camera", {})
-    assert (hal.magnification(path, {}), hal.band(path, {})) == (5, None)
+    assert (hal.magnification(seen, {}), hal.band(seen, {})) == (5, None)

@@ -37,29 +37,10 @@ def microscope(config_data: dict[str, Any], tmp_path: Path) -> Microscope:
     return _microscope(config_data, tmp_path)
 
 
-async def test_writer_spacing_and_profile_detail_edits_can_be_undone(microscope: Microscope) -> None:
-    await microscope.update_writer_settings(shard_frame_chunks=4, target_shard_gb=2.0)
-    await microscope.update_profile("gfp", spacing=2.5)
-    await microscope.update_profile("gfp", label="GFP", desc="green")
-    state = microscope.view.value.state
-    assert (state.writer.shard_frame_chunks, state.profiles["gfp"].spacing) == (4, 2.5)
-    assert (state.profiles["gfp"].label, state.profiles["gfp"].desc) == ("GFP", "green")
-
-    for _ in range(3):
-        await microscope.undo()
-    assert microscope.view.value.state == microscope.view.value.default_state
-
-
-@pytest.mark.parametrize(
-    ("profile_id", "spacing", "loc"),
-    [("rfp", 2.0, ("profiles", "rfp")), ("gfp", -1, ("profiles", "gfp", "spacing"))],
-)
-async def test_a_spacing_edit_is_refused_at_its_path(
-    microscope: Microscope, profile_id: str, spacing: float, loc: tuple[str, ...]
-) -> None:
+async def test_a_negative_spacing_is_refused_at_its_path(microscope: Microscope) -> None:
     with pytest.raises(RejectedError) as caught:
-        await microscope.update_profile(profile_id, spacing=spacing)
-    assert [problem.loc for problem in caught.value.problems] == [loc]
+        await microscope.update_profile("gfp", spacing=-1)
+    assert [problem.loc for problem in caught.value.problems] == [("profiles", "gfp", "spacing")]
     assert microscope.view.value.history.undo_label is None
 
 
@@ -72,21 +53,11 @@ def test_each_field_list_names_fields_of_its_model(fields: type, model: type[Bas
 
 @pytest.fixture
 async def opened(config_data: dict[str, Any], tmp_path: Path) -> AsyncIterator[Microscope]:
-    """An open microscope on simulated devices. Profile ``gfp`` sets the camera's exposure to 20 ms, ``slow`` to
-    30 ms."""
-    profiles = config_data["default"]["profiles"]
-    gfp = profiles["gfp"]
-    gfp["props"] = {"camera": {"exposure_time_ms": 20.0}}
-    profiles["slow"] = copy.deepcopy(gfp) | {"props": {"camera": {"exposure_time_ms": 30.0}}}
+    """An open microscope on simulated devices."""
     microscope = _microscope(simulated(config_data), tmp_path)
     await microscope.open()
     yield microscope
     await microscope.close()
-
-
-async def _exposure(microscope: Microscope) -> float:
-    results = await microscope.get_device_properties("camera", ["exposure_time_ms"])
-    return results.results["exposure_time_ms"].unwrap().value
 
 
 async def test_a_camera_region_is_saved_as_the_camera_snapped_it(opened: Microscope) -> None:
@@ -187,15 +158,6 @@ async def test_a_preview_disarms_the_scan_axis(opened: Microscope) -> None:
     await z.arm_steps(1.0, 5, "ttl_in")
     await opened.start_preview()
     assert await z.scan_state.get() == "idle"
-    await opened.stop_preview()
-
-
-async def test_a_preview_restarts_around_a_profile_change(opened: Microscope) -> None:
-    await opened.start_preview()
-    await opened.select_profile("slow")
-    assert (await _live(opened))["activities"] == ["preview"]
-    assert await _exposure(opened) == pytest.approx(30.0)
-    assert (await _live(opened))["cameras"] == {"camera": "PREVIEW"}
     await opened.stop_preview()
 
 

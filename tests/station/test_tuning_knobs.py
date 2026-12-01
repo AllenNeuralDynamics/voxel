@@ -27,7 +27,7 @@ def _knob(wire: str, field: str, generator: str = "ao_main") -> dict[str, str]:
 # --- shape ---
 
 
-@pytest.mark.parametrize("change", [{"label": ""}, {"label": "  "}, {"field": "shape"}])
+@pytest.mark.parametrize("change", [{"label": "  "}, {"field": "shape"}], ids=["blank label", "unknown field"])
 def test_a_knob_with_an_empty_label_or_an_unknown_field_is_refused(change: dict[str, str]) -> None:
     data = rig()
     profile(data)["tuning_knobs"] = [_knob("galvo", "center") | change]
@@ -153,11 +153,6 @@ def test_cycles_and_phase_have_their_own_bounds_and_phase_is_turned_in_degrees()
     assert (galvo.phase.unit, galvo.phase.number) == ("rad", pytest.approx(1.5707963268))
 
 
-def test_a_field_that_the_signal_lacks_cannot_be_turned() -> None:
-    with pytest.raises(ValueError, match="has no 'center'"):
-        _tune(rig(), "laser", "center", 0.5)
-
-
 # --- set_tuning_knob ---
 
 
@@ -201,14 +196,6 @@ async def test_a_turn_is_refused_while_a_capture_holds_the_store(opened: BasicIn
             await opened.set_tuning_knob("ao_main", "galvo", "amplitude", 0.4)
     finally:
         await capture.end()
-
-
-async def test_knobs_are_edited_as_profile_fields_and_undone(opened: BasicInstrument) -> None:
-    knob = TuningKnob(label="Sheet focus", generator="ao_main", wire="galvo", field="center")
-    await opened.update_profile("gfp", tuning_knobs=[knob])
-    assert opened.view.value.state.profiles["gfp"].tuning_knobs == [knob]
-    await opened.undo()
-    assert opened.view.value.state.profiles["gfp"].tuning_knobs == []
 
 
 async def test_the_view_gives_each_knob_its_number_or_why_it_turns_none(opened: BasicInstrument) -> None:

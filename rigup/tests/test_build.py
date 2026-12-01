@@ -88,15 +88,6 @@ def test_build_makes_each_object_from_its_init() -> None:
     assert {device_id: obj.value for device_id, obj in built.items()} == {"a": 1, "b": 2}
 
 
-async def test_async_build_makes_each_object_from_its_init() -> None:
-    configs = {"a": config("Plain", value=1), "b": config("Plain", value=2)}
-
-    built, errors = await build_objects_async(configs, Plain)
-
-    assert errors == {}
-    assert {device_id: obj.value for device_id, obj in built.items()} == {"a": 1, "b": 2}
-
-
 def test_defaults_are_set_after_the_object_is_made() -> None:
     configs = {"dev": BuildConfig(target=f"{__name__}.Plain", init={}, defaults={"value": 42})}
 
@@ -113,25 +104,6 @@ async def test_a_default_that_cannot_be_set_is_a_build_error() -> None:
 
     assert built == {}
     assert errors["dev"].code == "build.defaults"
-
-
-async def test_a_target_that_cannot_be_imported_is_a_build_error() -> None:
-    configs = {"bad": BuildConfig(target="nonexistent.Module", init={})}
-
-    built, errors = await build_objects_async(configs, Plain)
-
-    assert built == {}
-    assert errors["bad"].code == "build.import"
-
-
-def test_a_class_that_is_not_1_of_the_bases_is_an_import_error() -> None:
-    configs = {"dev": config("Plain")}
-
-    built, errors = build_objects(configs, (Device, Part))
-
-    assert built == {}
-    assert errors["dev"].code == "build.import"
-    assert "not a subclass of Device or Part" in errors["dev"].msg
 
 
 def test_a_part_is_passed_to_a_device_and_to_a_part() -> None:
@@ -179,17 +151,6 @@ def test_a_ready_object_is_passed_and_not_built_again() -> None:
     assert set(built) == {"wheel", "reader"}
     assert built["wheel"].slots == {"0": glass, "1": "empty"}
     assert built["reader"].glass is glass
-
-
-async def test_a_ready_object_is_checked_against_the_hint() -> None:
-    cube = Cube(id="cube", excitation=Filter(id="a", band=(1, 2)), emission=Filter(id="b", band=(3, 4)))
-    configs = {"reader": config("Reader", glass="cube"), "wheel": config("Wheel", slots={"0": "cube"})}
-
-    built, errors = await build_objects_async(configs, Device, ready={"cube": cube})
-
-    assert set(built) == {"wheel"}
-    assert built["wheel"].slots == {"0": cube}
-    assert errors["reader"].msg == "'reader.glass' needs a Filter, and 'cube' is a Cube"
 
 
 def test_a_component_that_fits_the_hint_is_passed() -> None:

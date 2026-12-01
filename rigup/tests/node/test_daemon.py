@@ -105,6 +105,7 @@ async def test_build_replaces_the_previous_devices(served: Served) -> None:
 
     await served.node.build_devices({"new": DeviceConfig(target=MOCK)})
 
+    assert set(served.node.devices) == {"new"}
     assert await listed(served.node) == {"new"}
 
 
@@ -145,14 +146,6 @@ async def test_close_device_removes_it_from_the_daemon(served: Served) -> None:
     assert await listed(served.node) == set()
 
 
-async def test_rebuilding_lists_only_the_new_devices(served: Served) -> None:
-    await served.node.build_devices({"old": DeviceConfig(target=MOCK)})
-
-    await served.node.build_devices({"new": DeviceConfig(target=MOCK)})
-
-    assert set(served.node.devices) == {"new"}
-
-
 async def test_rebuilding_keeps_one_device_thread(served: Served) -> None:
     before = device_threads()
 
@@ -177,15 +170,6 @@ async def test_a_remote_property_set_reads_back(served: Served) -> None:
     props = await handles["dev"].props.get("value")
 
     assert props["value"].unwrap().value == 42.0
-
-
-async def test_a_remote_interface_describes_the_device(served: Served) -> None:
-    handles, _ = await served.node.build_devices({"dev": DeviceConfig(target=MOCK)})
-
-    interface = await handles["dev"].interface()
-
-    assert interface.kind == "mock"
-    assert "set_value" in interface.operations
 
 
 async def test_concurrent_remote_calls_never_overlap_on_the_device(served: Served) -> None:

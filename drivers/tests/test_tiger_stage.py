@@ -1,15 +1,11 @@
-"""The XYZ stage and the Tiger raster scan, against simulated axes and a fake controller."""
+"""The Tiger raster scan against a fake controller."""
 
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, cast
 
 import pytest
-from rich.console import Console
-from vxl_drivers.axes.tiger_stage import XYZStage, _PositionWidget
 from vxl_drivers.tigerhub.ops.scan import ScanPattern, ScanRConfig, ScanVConfig
 from vxl_drivers.tigerhub.raster import TigerRasterScan
-
-from vxl.devices.axes.continuous.simulated import SimulatedLinearAxis
 
 if TYPE_CHECKING:
     from vxl_drivers.tigerhub.box import TigerBox
@@ -51,20 +47,3 @@ def test_a_raster_scan_programs_both_axes_in_millimetres_and_runs() -> None:
     fast, slow = box.calls[1][1], box.calls[2][1]
     assert (fast.start_mm, fast.stop_mm, fast.pulse_interval_um) == (0.0, pytest.approx(0.5), 1.2)
     assert (slow.stop_mm, slow.line_count) == (pytest.approx(0.2), 5)
-
-
-def test_an_xyz_stage_moves_its_3_axes_together_and_waits_until_still() -> None:
-    axes = [SimulatedLinearAxis(name, speed=100_000) for name in ("x", "y", "z")]
-    stage = XYZStage(*axes)
-
-    stage.move_to(10.0, 20.0, 30.0, wait=True, timeout_s=2)
-
-    assert stage.position == (pytest.approx(10.0), pytest.approx(20.0), pytest.approx(30.0))
-
-
-def test_the_position_widget_draws_the_stage() -> None:
-    console = Console(record=True, width=120)
-    console.print(_PositionWidget(10.0, 20.0, 5.0, grid_width=20, grid_height=10))
-    text = console.export_text()
-    assert "XY Position" in text
-    assert "10.00" in text

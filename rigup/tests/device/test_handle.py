@@ -8,7 +8,6 @@ from rigup.device.handle import Adapter, PropModels
 from rigup.interface import number, stream
 from rigup.node import LocalAdapter
 from rigup_fakes import MockDevice
-from vxlib.reactivity import ReactiveQuery
 
 
 def as_float(value: object) -> float:
@@ -60,23 +59,6 @@ async def test_a_streamed_change_reaches_a_property_subscriber(handle: DeviceHan
     assert value.value == 5.0
 
 
-async def test_a_streamed_change_recomputes_a_reactive_query(handle: DeviceHandle[MockDevice]) -> None:
-    value = handle.props.view("value", as_float)
-    await value.get()
-
-    async def compute() -> float:
-        return value.value or 0.0
-
-    query = ReactiveQuery(value, fn=compute)
-    recomputed = asyncio.Event()
-    query.subscribe(lambda new: recomputed.set() if new == 7.0 else None)
-
-    await handle.call("set_value", 7.0)
-
-    await asyncio.wait_for(recomputed.wait(), 2)
-    assert query.cache == 7.0
-
-
 async def test_writing_the_current_value_notifies_no_one(handle: DeviceHandle[MockDevice]) -> None:
     value = handle.props.view("value", as_float)
     await value.get()
@@ -110,23 +92,15 @@ async def test_a_failed_read_leaves_the_cache_and_subscribers_alone(handle: Devi
     assert "missing" not in handle.props.cache
 
 
-async def test_a_typed_handle_shares_the_property_cache(handle: DeviceHandle[MockDevice]) -> None:
+async def test_a_typed_handle_shares_the_property_cache_of_the_plain_handle(handle: DeviceHandle[MockDevice]) -> None:
     await handle.props.get("value")
-
     typed = TypedMockHandle.wrap(handle)
-
-    assert typed.props is handle.props
-    assert typed.value.value == 1.0
-
-
-async def test_a_typed_property_view_follows_writes_through_the_plain_handle(handle: DeviceHandle[MockDevice]) -> None:
-    typed = TypedMockHandle.wrap(handle)
-    await typed.value.get()
     observed: list[float] = []
     typed.value.subscribe(observed.append)
 
     await handle.props.set(value=4.0)
 
+    assert typed.props is handle.props
     assert typed.value.value == 4.0
     assert observed == [4.0]
 

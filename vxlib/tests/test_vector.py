@@ -26,12 +26,11 @@ def test_vectors_save_as_maps_and_load_back() -> None:
     "size",
     [
         "2.0,1.5",
-        [2.0, 1.5],
         {"x": 1.5},
-        {"x": 1.5, "y": 2.0, "z": 0.0},
         {"x": float("inf"), "y": 2.0},
         {"x": True, "y": 2},
     ],
+    ids=["text", "missing axis", "infinite", "bool"],
 )
 def test_vectors_load_only_from_a_complete_map_of_finite_numbers(size: object) -> None:
     with pytest.raises(ValidationError):

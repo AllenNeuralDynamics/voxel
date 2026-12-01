@@ -20,8 +20,14 @@ _CHAINS = {
 }
 """Each shipped template, with what starts by itself and the wires that start other devices in every profile."""
 
-_SIMULATED = ["z-step.yaml", "z-sweep.yaml", "z-step-4-cameras.yaml", "z-step-4-nodes.yaml", "x-sweep-oblique.yaml"]
-"""The templates on simulated drivers, which open on any computer."""
+_SIMULATED = [
+    "z-step.yaml",
+    "z-sweep.yaml",
+    "z-step-4-cameras.yaml",
+    pytest.param("z-step-4-nodes.yaml", marks=pytest.mark.slow),
+    "x-sweep-oblique.yaml",
+]
+"""The templates on simulated drivers, which open on any computer; the 4 nodes start node processes."""
 
 
 def test_every_template_is_listed() -> None:

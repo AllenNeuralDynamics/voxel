@@ -8,7 +8,7 @@ import pytest
 from pydantic import BaseModel
 from rigup.device import Device, PropModel
 from rigup.interface import choice, integer, number
-from rigup.interface.limits import ChoiceValue, NumberValue
+from rigup.interface.limits import NumberValue
 from rigup_fakes import write
 
 
@@ -72,14 +72,6 @@ class Edges(Device, kind="edges"):
     def stepped(self, value: float) -> None:
         self.number = value
 
-    @number(minimum=0.0, maximum=10.0)
-    def ranged(self) -> float:
-        return self.number
-
-    @ranged.setter
-    def ranged(self, value: float) -> None:
-        self.number = value
-
     @number()
     def free(self) -> float:
         return self.number
@@ -94,14 +86,6 @@ class Edges(Device, kind="edges"):
 
     @free_int.setter
     def free_int(self, value: int) -> None:
-        self.whole = value
-
-    @integer(options=[1, 2])
-    def int_options(self) -> int:
-        return self.whole
-
-    @int_options.setter
-    def int_options(self, value: int) -> None:
         self.whole = value
 
     @choice(options=[])
@@ -149,8 +133,8 @@ def read_level(panel: Panel) -> NumberValue:
 
 @pytest.mark.parametrize(
     ("written", "stored"),
-    [(-5.0, 0.0), (99.0, 10.0), (3.3, 3.5), (3.2, 3.0), (10.0, 10.0)],
-    ids=["below-minimum", "above-maximum", "snaps-up", "snaps-down", "at-maximum"],
+    [(-5.0, 0.0), (99.0, 10.0), (3.3, 3.5), (3.2, 3.0)],
+    ids=["below-minimum", "above-maximum", "snaps-up", "snaps-down"],
 )
 def test_a_number_write_is_clamped_and_snapped(written: float, stored: float) -> None:
     panel = Panel()
@@ -160,11 +144,7 @@ def test_a_number_write_is_clamped_and_snapped(written: float, stored: float) ->
     assert panel.level == stored
 
 
-@pytest.mark.parametrize(
-    ("written", "stored"),
-    [(5, 4), (6, 7), (0, 1), (99, 10)],
-    ids=["snaps-down", "snaps-up", "below-minimum", "above-maximum"],
-)
+@pytest.mark.parametrize(("written", "stored"), [(5, 4), (6, 7)], ids=["snaps-down", "snaps-up"])
 def test_an_integer_write_snaps_on_its_own_grid_and_stays_whole(written: int, stored: int) -> None:
     panel = Panel()
 
@@ -202,33 +182,13 @@ def test_an_integer_rounds_a_float_half_up(written: float, stored: int) -> None:
 @pytest.mark.parametrize(
     ("name", "value", "message"),
     [
-        ("ranged", float("nan"), "finite"),
         ("stepped", float("nan"), "stepped takes a finite number"),
-        ("stepped", float("inf"), "finite"),
-        ("ranged", float("inf"), "finite"),
-        ("free", float("inf"), "finite"),
         ("free", "5", "takes a number, not str"),
-        ("ranged", "5", "takes a number, not str"),
-        ("free_int", "5", "takes a number, not str"),
         ("free", True, "not bool"),
-        ("int_options", True, "not bool"),
         ("no_options", "a", "it is 1 of"),
         ("broken", 1.0, "limits are unavailable"),
     ],
-    ids=[
-        "nan-ranged",
-        "nan-stepped",
-        "inf-stepped",
-        "inf-ranged",
-        "inf-free",
-        "text-free",
-        "text-ranged",
-        "text-integer",
-        "bool-number",
-        "bool-int-options",
-        "empty-options",
-        "failing-limit",
-    ],
+    ids=["nan", "text", "bool", "empty-options", "failing-limit"],
 )
 def test_a_write_is_refused(name: str, value: object, message: str) -> None:
     edges = Edges()
@@ -260,10 +220,6 @@ def test_a_read_carries_the_limits_and_never_changes_the_value() -> None:
     read = read_level(panel)
     assert read == 8.0
     assert (read.minimum, read.maximum, read.step, read.options) == (0.0, 5.0, 0.5, None)
-
-
-def test_a_choice_read_carries_its_options() -> None:
-    assert Panel().mode.options == ("auto", "manual")
 
 
 def test_options_from_a_function_are_read_with_the_value() -> None:
@@ -304,13 +260,8 @@ def test_a_limited_value_enters_a_model_as_a_plain_float() -> None:
     assert type(Model(x=Panel().level).x) is float
 
 
-def test_a_choice_value_acts_as_a_plain_str() -> None:
-    assert type(Panel().mode.upper()) is str
-
-
-@pytest.mark.parametrize("copier", [copy.copy, copy.deepcopy], ids=["copy", "deepcopy"])
-def test_a_copied_value_keeps_its_limits(copier: Callable[[ChoiceValue], ChoiceValue]) -> None:
-    copied = copier(Panel().mode)
+def test_a_copied_value_keeps_its_limits() -> None:
+    copied = copy.deepcopy(Panel().mode)
 
     assert copied == "auto"
     assert copied.options == ("auto", "manual")

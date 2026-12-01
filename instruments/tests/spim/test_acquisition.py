@@ -131,6 +131,7 @@ async def test_a_step_scan_takes_every_frame_and_records_a_completed_visit(
     assert position == pytest.approx(stored.visits[0].images()["camera"].frames_total, abs=0.5)
 
 
+@pytest.mark.slow
 async def test_an_image_whose_close_fails_is_failed_at_its_location(
     stepping: Microscope, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -148,6 +149,7 @@ async def test_an_image_whose_close_fails_is_failed_at_its_location(
     assert (visit.image_status("camera"), visit.location_status("camera")) == ("completed", "failed")
 
 
+@pytest.mark.slow
 async def test_a_stop_while_the_images_close_lets_them_close_and_records_them_available(
     stepping: Microscope, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -171,6 +173,7 @@ async def test_a_stop_while_the_images_close_lets_them_close_and_records_them_av
     assert (visit.image_status("camera"), visit.location_status("camera")) == ("completed", "available")
 
 
+@pytest.mark.slow
 async def test_a_scan_that_fails_keeps_its_frame_count_and_its_closed_image(
     stepping: Microscope, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -193,6 +196,7 @@ async def test_a_scan_that_fails_keeps_its_frame_count_and_its_closed_image(
     assert (visit.image_status("camera"), visit.location_status("camera")) == ("partial", "available")
 
 
+@pytest.mark.slow
 async def test_a_camera_that_stops_answering_while_its_image_closes_fails_the_image_and_does_not_hang(
     stepping: Microscope, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -221,6 +225,7 @@ async def test_a_camera_that_stops_answering_while_its_image_closes_fails_the_im
     assert visit.location_status("camera") == "failed"
 
 
+@pytest.mark.slow
 async def test_a_sweep_takes_every_frame_on_the_stage_pulses(sweeping: Microscope) -> None:
     acquisition_id = await sweeping.start_acquisition(_STORAGE, "ana")
     await _finish(sweeping)
@@ -301,6 +306,7 @@ async def test_a_run_past_the_stage_limits_refuses_the_start(config_data: dict[s
     )
 
 
+@pytest.mark.slow
 async def test_the_start_runs_the_plan_that_was_shown_and_refuses_one_that_changed_since(stepping: Microscope) -> None:
     shown = stepping.view.value.plan_fingerprint
     await stepping.update_profile("gfp", spacing=2.0)
@@ -355,6 +361,7 @@ async def test_a_task_saved_before_the_open_is_planned_once_the_cameras_report(
         await again.close()
 
 
+@pytest.mark.slow
 async def test_a_step_scan_paced_by_the_program_takes_every_frame(config_data: dict[str, Any], tmp_path: Path) -> None:
     config_data["scan"] = {"axis": "z", "motion": "step", "pacer": "software"}
     microscope = await _open(_wired(config_data), tmp_path)
@@ -368,6 +375,7 @@ async def test_a_step_scan_paced_by_the_program_takes_every_frame(config_data: d
     assert [visit.image_status("camera") for visit in stored.visits] == ["completed"]
 
 
+@pytest.mark.slow
 async def test_progress_reaches_the_record_while_a_visit_runs(config_data: dict[str, Any], tmp_path: Path) -> None:
     microscope = await _open(_wired(config_data), tmp_path, depth_um=19)  # 20 frames of 100 ms: longer than 1 save
     written: list[int] = []
@@ -387,6 +395,7 @@ async def test_progress_reaches_the_record_while_a_visit_runs(config_data: dict[
     assert any(0 < frames < 20 for frames in written), written
 
 
+@pytest.mark.slow
 async def test_an_alternating_scan_steps_every_2nd_stop_back_down(config_data: dict[str, Any], tmp_path: Path) -> None:
     config_data["default"]["task"]["path"]["scan"] = {"z": "alternate"}
     microscope = await _open(_wired(config_data), tmp_path, points=((0, 0), (500, 0)))

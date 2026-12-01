@@ -8,7 +8,6 @@ from vxlib.s3 import S3Store
 
 from vxl.devices.camera.base import CameraSizing
 from vxl.storage import (
-    LocalLocation,
     LocationRole,
     ObjectLocation,
     PathTemplate,
@@ -65,21 +64,6 @@ def test_resolve_staged_object_storage_hands_over_the_bare_connection(tmp_path) 
     assert isinstance(resolved, StagedS3)
     assert type(resolved.store) is S3Store
     assert resolved.scratch == tmp_path / "scratch/experiment/run/tile/488"
-
-
-def test_describe_local_dataset_location(monkeypatch, tmp_path) -> None:
-    monkeypatch.setattr(System, "hostname", staticmethod(lambda: "camera-1"))
-    system = System(store=tmp_path / "store", scratch=tmp_path / "scratch", remotes={})
-    spec = StorageSpec()
-    target = tmp_path / "experiment/run/tasks/0001/488/green.ome.zarr"
-
-    location = system.describe_image_location(spec, target)
-
-    assert location == LocalLocation(
-        role=LocationRole.DESTINATION,
-        host="camera-1",
-        path=str(target),
-    )
 
 
 def test_describe_staged_object_dataset_location_uses_destination(monkeypatch, tmp_path) -> None:

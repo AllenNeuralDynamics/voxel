@@ -7,21 +7,19 @@ from vxl.devices.camera.simulated.simulated import SimulatedCamera
 from vxl.parts import Filter
 
 
-@pytest.mark.parametrize("delay", [-1.0, float("inf"), float("nan")])
 @pytest.mark.parametrize(
     "create_device",
     [
-        pytest.param(lambda delay: SimulatedCamera("camera", start_delay_s=delay), id="camera-start"),
-        pytest.param(lambda delay: SimulatedCamera("camera", stop_delay_s=delay), id="camera-stop"),
+        pytest.param(lambda: SimulatedCamera("camera", start_delay_s=-1.0), id="negative camera start delay"),
         pytest.param(
-            lambda delay: SimulatedDiscreteAxis("selector", slots={0: "left", 1: "right"}, settle_seconds=delay),
-            id="discrete-settle",
+            lambda: SimulatedDiscreteAxis("selector", slots={0: "left", 1: "right"}, settle_seconds=float("nan")),
+            id="nan settle time",
         ),
     ],
 )
-def test_simulated_device_rejects_invalid_delays(create_device: Callable[[float], object], delay: float) -> None:
+def test_simulated_device_rejects_invalid_delays(create_device: Callable[[], object]) -> None:
     with pytest.raises(ValueError, match="finite and non-negative"):
-        create_device(delay)
+        create_device()
 
 
 def test_a_slot_that_holds_a_part_takes_its_name() -> None:

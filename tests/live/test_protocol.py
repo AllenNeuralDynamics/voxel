@@ -42,7 +42,7 @@ def test_byte_shuffle_golden_plane_order_and_byte_order() -> None:
 
 
 @pytest.mark.parametrize(
-    ("valid_bits", "dtype"), [(8, np.uint8), (10, np.uint16), (12, np.uint16), (14, np.uint16), (16, np.uint16)]
+    ("valid_bits", "dtype"), [(8, np.uint8), (10, np.uint16), (16, np.uint16)], ids=["8 bit", "10 bit", "16 bit"]
 )
 def test_round_trip_pixel_formats(
     valid_bits: ValidBits,

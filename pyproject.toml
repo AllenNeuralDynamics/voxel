@@ -99,7 +99,7 @@ dev = [
 pythonpath = ["rigup/tests"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
-addopts = "--strict-markers"
+addopts = "--strict-markers --import-mode=importlib"
 norecursedirs = ["notes"]
 testpaths = [
     "tests",
@@ -116,7 +116,7 @@ markers = [
 
 [tool.pyrefly]
 # The folders pytest adds to the import path, so test helpers such as rigup_fakes resolve.
-search-path = ["src", ".", "rigup/tests", "rigup/tests/device", "omezarr/tests"]
+search-path = ["src", ".", "rigup/tests"]
 project-excludes = ["**/sdk/**", "**/vendor/**", "**/bench/**/analysis.py", "**/node_modules/**", "**/.venv/**"]
 
 [tool.pyright]

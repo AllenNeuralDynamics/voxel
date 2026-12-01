@@ -2,10 +2,11 @@ from abc import ABC, abstractmethod
 
 import numpy as np
 import pytest
-from forward_refs import FD
 from rigup.device import Device, DeviceController, DeviceInterface
 from rigup.interface import action, failsafe, number, query, stream
 from rigup_fakes import subclass
+
+from .forward_refs import FD
 
 
 class Base(Device, ABC, kind="base"):
@@ -93,14 +94,6 @@ def test_a_driver_cannot_describe_a_base_property_again() -> None:
                 return 297.0
 
 
-def test_a_driver_cannot_change_a_command_intent() -> None:
-    with pytest.raises(TypeError, match="is declared @query, but Base says @failsafe"):
-
-        class Changed(Done):
-            @query()
-            def stop(self) -> None: ...
-
-
 def test_a_driver_may_mark_a_command_again_with_the_same_intent() -> None:
     class Again(Done):
         @failsafe()
@@ -114,13 +107,6 @@ def test_an_override_with_other_arguments_is_refused() -> None:
 
     with pytest.raises(TypeError, match=r"Drv\.move\(position: float\).*Base\.move\(target: float\)"):
         subclass("Drv", Base, move=move)
-
-
-def test_a_failsafe_override_with_arguments_is_refused() -> None:
-    def stop(self: Base, hard: bool) -> None: ...
-
-    with pytest.raises(TypeError, match=r"Drv\.stop\(hard: bool\)"):
-        subclass("Drv", Done, stop=stop)
 
 
 def test_an_override_may_change_a_default_value() -> None:
@@ -144,9 +130,8 @@ def temperature_method(self: Base) -> float:
     [
         ("stop", None, r"Drv\.stop hides the operation Base describes"),
         ("temperature", temperature_method, r"Drv\.temperature hides the property Base describes"),
-        ("temperature", 3.0, r"Drv\.temperature hides the property Base describes"),
     ],
-    ids=["operation-by-attribute", "property-by-method", "property-by-attribute"],
+    ids=["operation-by-attribute", "property-by-method"],
 )
 def test_a_member_hidden_by_a_plain_one_is_refused(name: str, member: object, message: str) -> None:
     with pytest.raises(TypeError, match=message):

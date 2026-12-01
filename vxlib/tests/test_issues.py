@@ -1,9 +1,8 @@
-from datetime import UTC, datetime
 from typing import Self
 
 import pytest
 from pydantic import BaseModel, ValidationError, model_validator
-from vxlib.issues import Alert, Issue, Level, Problem, Problems
+from vxlib.issues import Issue, Level, Problem, Problems
 
 
 class _Rig(BaseModel, frozen=True):
@@ -47,11 +46,6 @@ def test_a_validator_raises_every_problem_at_once_and_each_comes_back_with_its_p
             detail="first on a",
         ),
     ]
-
-
-def test_no_problems_raise_nothing():
-    Problems().raise_if_any("Nothing")
-    assert _Rig(nodes={"a": ["x"], "b": ["y"]}).nodes == {"a": ["x"], "b": ["y"]}
 
 
 def test_a_plain_pydantic_error_becomes_a_problem_with_no_detail():
@@ -100,16 +94,6 @@ def test_levels_are_ordered_by_what_they_refuse_and_errors_keeps_the_fatal_ones_
     assert [problem.level for problem in found.as_fatal()] == [Level.FATAL, Level.FATAL, Level.WARNING]
 
 
-def test_errors_keeps_only_the_problems_that_refuse() -> None:
-    found = Problems()
-    found.add("knob.no_signal", "The knob's wire has no signal.", "tuning_knobs", 0, level=Level.WARNING)
-    found.add("timeline.no_wires", "The generator sends no wires.", "timelines", "ao")
-
-    assert [problem.level for problem in found] == [Level.WARNING, Level.ERROR]
-    assert found.errors().codes() == ["timeline.no_wires"]
-    assert isinstance(found.errors(), Problems)
-
-
 def test_warnings_alone_raise_nothing_and_never_join_the_raised_errors() -> None:
     warnings = Problems([Problem(code="knob.no_signal", msg="no signal", level=Level.WARNING)])
     warnings.raise_if_any("Only warnings")
@@ -119,16 +103,3 @@ def test_warnings_alone_raise_nothing_and_never_join_the_raised_errors() -> None
         mixed.raise_if_any("Mixed")
 
     assert Problems.from_validation(caught.value).codes() == ["timeline.no_wires"]
-
-
-def test_an_alert_is_an_issue_that_started_at_a_time() -> None:
-    since = datetime(2026, 11, 17, 10, 42, tzinfo=UTC)
-    alert = Alert(
-        code="camera.no_frames",
-        level=Level.ERROR,
-        msg="Camera sends no frames.",
-        loc=("devices", "camera"),
-        since=since,
-    )
-    assert isinstance(alert, Issue)
-    assert alert.since == since

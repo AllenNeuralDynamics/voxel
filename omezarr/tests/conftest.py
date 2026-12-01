@@ -10,45 +10,17 @@ import shutil
 import subprocess
 import time
 from collections.abc import Iterator
-from dataclasses import dataclass
-from typing import Any
 
-import boto3
 import pytest
-from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
-from ome_zarr_writer import S3Store
+
+from .minio_server import Minio
 
 _USER = "minioadmin"
 _PASSWORD = "minioadmin"  # noqa: S105 - disposable credential for the isolated test container
 _ENDPOINT = "http://127.0.0.1:9000"
 _CONTAINER = "voxel-minio-test"
 _BUCKET = "voxel-test"
-
-
-@dataclass(frozen=True)
-class Minio:
-    """Handle to the running MinIO: endpoint/credentials plus helpers tests use to reach it."""
-
-    endpoint: str
-    user: str
-    password: str
-    bucket: str
-
-    def client(self) -> Any:
-        """A boto3 S3 client with the root creds (for bucket setup/inspection, not the writer)."""
-        return boto3.client(
-            "s3",
-            endpoint_url=self.endpoint,
-            aws_access_key_id=self.user,
-            aws_secret_access_key=self.password,
-            region_name="us-east-1",
-            config=Config(s3={"addressing_style": "path"}),
-        )
-
-    def store(self) -> S3Store:
-        """An `S3Store` pointing at this MinIO (creds resolve from the ambient env)."""
-        return S3Store(endpoint=self.endpoint, region="us-east-1")
 
 
 def _await_ready(server: Minio, timeout_s: float = 30.0) -> None:

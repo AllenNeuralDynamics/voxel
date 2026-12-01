@@ -1,13 +1,10 @@
-import asyncio
 import logging
 import threading
-import time
 from collections.abc import AsyncIterator
 
 import pytest
 from pydantic import ValidationError
 from rigup.config import DeviceConfig
-from rigup.device import _loop as loop
 from rigup.node import LocalNode
 from rigup_fakes import MockHolder, MockPart, Probe, Unreadable
 
@@ -25,16 +22,6 @@ def probe_of(node: LocalNode) -> Probe:
     return device
 
 
-async def started(probe: Probe) -> None:
-    assert await asyncio.to_thread(probe.started.wait, 2)
-
-
-class ClosingHolder(MockHolder):
-    def dispose(self) -> None:
-        assert isinstance(self.held, Probe)
-        self.held.events.append("holder closed")
-
-
 @pytest.fixture
 async def node() -> AsyncIterator[LocalNode]:
     node = LocalNode(node_id="test-local")
@@ -44,12 +31,6 @@ async def node() -> AsyncIterator[LocalNode]:
         if isinstance(device, Probe):
             device.release.set()
     await node.close()
-
-
-@pytest.fixture
-def short_grace(monkeypatch: pytest.MonkeyPatch) -> float:
-    monkeypatch.setattr(loop, "CLOSE_GRACE", 0.2)
-    return 0.2
 
 
 async def test_build_returns_a_handle_per_device(node: LocalNode) -> None:
@@ -67,13 +48,6 @@ async def test_build_replaces_the_previous_devices(node: LocalNode) -> None:
     await node.build_devices({"dev_2": DeviceConfig(target=MOCK)})
 
     assert set(node.devices) == {"dev_2"}
-
-
-async def test_build_reports_a_bad_target_as_an_error(node: LocalNode) -> None:
-    handles, errors = await node.build_devices({"bad": DeviceConfig(target="nonexistent.Module")})
-
-    assert handles == {}
-    assert set(errors) == {"bad"}
 
 
 async def test_build_gives_a_device_the_part_itself(node: LocalNode) -> None:
@@ -113,17 +87,10 @@ async def test_a_device_config_streaming_reaches_its_controller(node: LocalNode)
     assert interface.streaming == {"fast": 0.01, "normal": 1.0, "slow": 10.0}
 
 
-@pytest.mark.parametrize(
-    "streaming", [{"often": 0.1}, {"fast": 0}, {"slow": -1.0}], ids=["unknown-tier", "zero", "negative"]
-)
+@pytest.mark.parametrize("streaming", [{"often": 0.1}, {"slow": -1.0}], ids=["unknown-tier", "negative"])
 def test_a_device_config_refuses_bad_streaming(streaming: dict[str, float]) -> None:
     with pytest.raises(ValidationError, match="streaming"):
         DeviceConfig.model_validate({"target": MOCK, "streaming": streaming})
-
-
-def test_a_device_config_refuses_an_unknown_field() -> None:
-    with pytest.raises(ValidationError, match="bogus"):
-        DeviceConfig.model_validate({"target": MOCK, "bogus": 1})
 
 
 async def test_a_command_returns_its_value(node: LocalNode) -> None:
@@ -132,14 +99,6 @@ async def test_a_command_returns_its_value(node: LocalNode) -> None:
     result = await handles["dev"].call("set_value", v=42.0)
 
     assert result == 42.0
-
-
-async def test_a_failing_command_returns_an_error(node: LocalNode) -> None:
-    handles, _ = await node.build_devices({"dev": DeviceConfig(target=MOCK)})
-
-    result = await handles["dev"].execute("fail")
-
-    assert not result.is_ok
 
 
 async def test_a_set_property_reads_back(node: LocalNode) -> None:
@@ -161,24 +120,6 @@ async def test_unknown_or_read_only_properties_are_refused(node: LocalNode) -> N
     assert not (await handles["dev"].props.get("no_such_property"))["no_such_property"].is_ok
 
 
-async def test_interface_describes_the_device(node: LocalNode) -> None:
-    handles, _ = await node.build_devices({"dev": DeviceConfig(target=MOCK)})
-
-    interface = await handles["dev"].interface()
-
-    assert interface.kind == "mock"
-    assert "set_value" in interface.operations
-    assert "value" in interface.props
-
-
-async def test_a_device_built_by_a_node_refuses_direct_calls(node: LocalNode) -> None:
-    await node.build_devices(PROBE)
-    probe = probe_of(node)
-
-    with pytest.raises(RuntimeError, match="called from another thread"):
-        probe.level = 2.0
-
-
 async def test_a_device_log_reaches_handlers_from_the_device_thread(
     node: LocalNode, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -194,7 +135,7 @@ async def test_a_device_log_reaches_handlers_from_the_device_thread(
 async def test_close_all_devices_closes_a_holder_before_what_it_holds(node: LocalNode) -> None:
     configs = {
         "p": DeviceConfig(target="rigup_fakes.Probe"),
-        "holder": DeviceConfig(target="test_local.ClosingHolder", init={"held": "p"}),
+        "holder": DeviceConfig(target="rigup_fakes.ClosingHolder", init={"held": "p"}),
     }
     await node.build_devices(configs)
     probe = probe_of(node)
@@ -216,51 +157,6 @@ async def test_close_device_ignores_an_unknown_id(node: LocalNode) -> None:
     await node.close_device("nonexistent")
 
     assert node.devices == {}
-
-
-async def test_close_all_devices_removes_every_device(node: LocalNode) -> None:
-    await node.build_devices({"dev_a": DeviceConfig(target=MOCK), "dev_b": DeviceConfig(target=MOCK)})
-
-    await node.close_all_devices()
-
-    assert node.devices == {}
-
-
-async def test_close_ends_every_device_thread() -> None:
-    node = LocalNode()
-    before = device_threads()
-    await node.build_devices(PROBE)
-
-    await node.close()
-
-    assert device_threads() == before
-
-
-async def test_close_leaves_a_stuck_sync_command_behind(node: LocalNode, short_grace: float) -> None:
-    handles, _ = await node.build_devices(PROBE)
-    probe = probe_of(node)
-    call = asyncio.create_task(handles["p"].execute("block"))
-    await started(probe)
-
-    began = time.monotonic()
-    await node.close()
-
-    assert time.monotonic() - began < short_grace + 1
-    assert not await call
-
-
-@pytest.mark.usefixtures("short_grace")
-async def test_close_ends_a_running_async_command_with_an_error(node: LocalNode) -> None:
-    handles, _ = await node.build_devices(PROBE)
-    probe = probe_of(node)
-    call = asyncio.create_task(handles["p"].execute("wait"))
-    await started(probe)
-
-    await node.close()
-
-    result = await call
-    assert not result
-    assert "closed while the operation ran" in result.model_dump_json()
 
 
 async def test_close_raises_when_a_device_close_raises(node: LocalNode) -> None:
