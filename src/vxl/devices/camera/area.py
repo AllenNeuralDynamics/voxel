@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import shutil
 import time
 from abc import abstractmethod
 from collections.abc import Mapping
@@ -10,11 +11,11 @@ from pathlib import PurePosixPath
 from typing import Literal, cast
 
 import numpy as np
-from ome_zarr_writer import OMEZarrWriter, Storage, WriterSettings
+from ome_zarr_writer import Local, OMEZarrWriter, StagedS3, Storage, WriterSettings
 from pydantic import BaseModel, Field, JsonValue
 from rigup.interface import StreamTier, action, choice, fact, failsafe, integer, number, query, stream
 from vxlib.dtype import Dtype
-from vxlib.imaging.writer import FrameLease, FrameRange, ImageMemory, ImageWriter, WhenFull, WriterProgress
+from vxlib.imaging.writer import FrameLease, FrameRange, ImageWriter, WhenFull, WriterProgress
 from vxlib.schema import FrozenModel
 from vxlib.vector import IVec2D, Transform, Vec2D
 
@@ -27,8 +28,10 @@ from vxl.devices.camera.base import (
     CameraController,
     CameraMode,
     CameraSensor,
+    CameraSizing,
     CaptureState,
     CaptureStatus,
+    ImageSpec,
     IntRange,
     PixelFormat,
     StreamInfo,
@@ -137,15 +140,39 @@ class AreaCameraController(CameraController["AreaCamera"], streaming={"fast": 0.
         return self._writer.progress if self._writer else WriterProgress()
 
     @query()
-    async def image_memory(
-        self, transform: Transform, settings: WriterSettings, pixel_format: PixelFormat | None = None
-    ) -> ImageMemory:
-        """What the writer would need for an image of ``transform`` with ``settings``, within this camera's share of
-        the host RAM: in ``pixel_format``, or the camera's own when it is ``None``."""
-        if pixel_format is None:
-            pixel_format = await self._run(lambda: cast("PixelFormat", str(self.device.pixel_format)))
+    async def write_sizing(
+        self, storage: StorageSpec, images: list[ImageSpec], settings: WriterSettings
+    ) -> CameraSizing:
+        """What writing ``images`` 1 after another into ``storage`` with ``settings`` takes, within this camera's
+        share of the host RAM, and the free space of the disk they fill: the storage root's, or the scratch folder's
+        when they are staged. Raise ``ValueError`` when ``images`` is empty."""
+        if not images:
+            raise ValueError("no images to size")
+        own = cast("PixelFormat", await self._run(lambda: str(self.device.pixel_format)))
         writer = self._writer if self._writer is not None else self.writer()
-        return writer.memory_for(PIXEL_FMT_TO_DTYPE[pixel_format], transform, settings, self.ram_budget_bytes())
+
+        def _size() -> CameraSizing:
+            target = self._system.resolve_storage(storage)
+            pairs = [(image.transform, PIXEL_FMT_TO_DTYPE[image.pixel_format or own]) for image in images]
+            sizing = writer.sizing_for(target, pairs, settings, self.ram_budget_bytes())
+            match target:
+                case StagedS3():
+                    disk = target.scratch
+                case Local():
+                    disk = target.target
+                case _:
+                    disk = None
+            measured = disk
+            while measured is not None and not measured.exists():  # a folder not made yet is on its parent's disk
+                measured = measured.parent
+            return CameraSizing(
+                **sizing.model_dump(),
+                host=self._system.hostname(),
+                disk=None if disk is None else str(disk),
+                free_bytes=-1 if measured is None else shutil.disk_usage(measured).free,
+            )
+
+        return await self._run(_size)
 
     @query()
     def batch_frames(self) -> int:

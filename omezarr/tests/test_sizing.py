@@ -9,7 +9,8 @@ from pathlib import Path
 
 import ome_zarr_writer.writer as writer_module
 import pytest
-from ome_zarr_writer import Local, OMEZarrWriter, ScaleLevel, WriterConfig
+from cloudpathlib import S3Path
+from ome_zarr_writer import DirectS3, Local, OMEZarrWriter, ScaleLevel, StagedS3, WriterConfig, WriterSettings
 from ome_zarr_writer.sizing import (
     MAX_SLOTS,
     MIN_SLOTS,
@@ -22,6 +23,7 @@ from ome_zarr_writer.sizing import (
 )
 from ome_zarr_writer.writer import _levels_that_fit
 from vxlib.dtype import Dtype
+from vxlib.s3 import S3Store
 from vxlib.vector import Transform, UIVec3D, Vec3D
 
 
@@ -221,3 +223,74 @@ def test_the_batch_rounds_up_to_whole_shards(wanted: int, rounded: int) -> None:
         batch_frames=wanted,
     )
     assert cfg.rounded_batch_frames == rounded
+
+
+# ── Image sizing ────────────────────────────────────────────────────────────────
+
+
+def _image(z: int, side: int = 64) -> Transform:
+    return Transform.grid((z, side, side), Vec3D(z=1.0, y=0.5, x=0.5))
+
+
+def test_raw_bytes_are_every_pyramid_level_without_compression() -> None:
+    """8 frames of 64 x 64 px fill whole chunks at L0 to L2, so nothing is padded: each level's own voxels."""
+    cfg = WriterConfig(transform=_image(8), max_level=ScaleLevel.L2)
+    assert cfg.raw_bytes == (8 * 64 * 64 + 4 * 32 * 32 + 2 * 16 * 16) * 2
+
+
+def test_raw_bytes_pad_the_last_chunk_of_frames() -> None:
+    """A chunk is 4 frames deep at L0, so the 9th frame takes a whole chunk: 12 frames' room. L1 and L2 hold 4 and 2
+    frames, which fill their chunks."""
+    cfg = WriterConfig(transform=_image(9), max_level=ScaleLevel.L2)
+    assert cfg.raw_bytes == (12 * 64 * 64 + 4 * 32 * 32 + 2 * 16 * 16) * 2
+
+
+def _staged(tmp_path: Path) -> StagedS3:
+    store = S3Store(endpoint="http://127.0.0.1:9", region="us-east-1")
+    return StagedS3(target=S3Path("s3://bucket/run"), store=store, scratch=tmp_path / "scratch")
+
+
+def test_a_local_target_fills_its_disk_with_every_image(tmp_path: Path) -> None:
+    settings = WriterSettings(max_level=ScaleLevel.L2, batch_frames=4)
+    images = [(_image(8), Dtype.UINT16), (_image(12), Dtype.UINT8)]
+    sizing = OMEZarrWriter().sizing_for(Local(target=tmp_path), images, settings, ram_bytes=1 << 30)
+    configs = [OMEZarrWriter._config(dtype, transform, settings) for transform, dtype in images]
+    assert sizing.raw_bytes == sizing.needed_bytes == sum(cfg.raw_bytes for cfg in configs)
+
+
+def test_a_direct_object_store_fills_no_disk() -> None:
+    store = S3Store(endpoint="http://127.0.0.1:9", region="us-east-1")
+    target = DirectS3(target=S3Path("s3://bucket/run"), store=store)
+    settings = WriterSettings(max_level=ScaleLevel.L2, batch_frames=4)
+    sizing = OMEZarrWriter().sizing_for(target, [(_image(8), Dtype.UINT16)], settings, ram_bytes=1 << 30)
+    assert sizing.needed_bytes == 0 < sizing.raw_bytes
+
+
+def test_staged_scratch_holds_the_ring_and_the_waiting_uploads_of_1_image(tmp_path: Path) -> None:
+    """Closing an image waits for its uploads, so the largest image sets the need, not their sum."""
+    settings = WriterSettings(max_level=ScaleLevel.L2, batch_frames=4)
+    target = _staged(tmp_path)
+    small, large = (_image(8), Dtype.UINT16), (_image(8, side=128), Dtype.UINT16)
+    sizing = OMEZarrWriter(slots=3).sizing_for(target, [small, large, small], settings, ram_bytes=1 << 30)
+    batch = OMEZarrWriter._config(Dtype.UINT16, large[0], settings).batch_raw_bytes
+    assert sizing.needed_bytes == (3 + target.tuning.max_pending) * batch
+
+
+def test_staged_scratch_takes_the_ring_depth_that_the_ram_allows(tmp_path: Path) -> None:
+    settings = WriterSettings(max_level=ScaleLevel.L2, batch_frames=4)
+    target = _staged(tmp_path)
+    cfg = OMEZarrWriter._config(Dtype.UINT16, _image(8), settings)
+    slot = per_slot_bytes(cfg.batch_shape, cfg.max_level, cfg.dtype)
+    pending = target.tuning.max_pending
+
+    deep = OMEZarrWriter().sizing_for(target, [(_image(8), Dtype.UINT16)], settings, ram_bytes=3 * slot)
+    short = OMEZarrWriter().sizing_for(target, [(_image(8), Dtype.UINT16)], settings, ram_bytes=slot)
+
+    assert deep.needed_bytes == (3 + pending) * cfg.batch_raw_bytes
+    assert short.needed_bytes == (MIN_SLOTS + pending) * cfg.batch_raw_bytes  # the memory check reports this one
+    assert not short.memory_fits
+
+
+def test_sizing_no_images_is_refused(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="no images"):
+        OMEZarrWriter().sizing_for(Local(target=tmp_path), [], WriterSettings(), ram_bytes=1 << 30)

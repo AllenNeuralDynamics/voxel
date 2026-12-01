@@ -5,6 +5,7 @@ import logging
 from collections.abc import Collection, Mapping
 from typing import TYPE_CHECKING, Any
 
+from ome_zarr_writer import WriterSettings
 from pydantic import TypeAdapter
 from rigup.device import DeviceHandle, DeviceInterface, PropModel
 from rigup.device.handle import PropModels
@@ -20,6 +21,7 @@ from vxl.devices.axes.continuous.rotation import RotationAxisHandle
 from vxl.devices.axes.discrete.handle import DiscreteAxisHandle
 from vxl.devices.base import DeviceId, Pin
 from vxl.devices.camera import AreaCameraHandle
+from vxl.devices.camera.base import CameraSizing, ImageSpec
 from vxl.devices.camera.line import LineCameraHandle
 from vxl.devices.light import ControlMode, DimmableHandle, LaserHandle, ModulatorHandle, ShutterHandle
 from vxl.devices.node import NodeMonitorHandle
@@ -27,6 +29,7 @@ from vxl.devices.signals.generator.handle import GeneratorHandle
 from vxl.instrument.config import InstrumentConfig
 from vxl.optics import LightPath, SpecimenAxis
 from vxl.station.errors import NotFoundError, RejectedError, StartupError
+from vxl.storage import StorageSpec
 from vxl.wiring import PinRef
 
 if TYPE_CHECKING:
@@ -196,6 +199,17 @@ class HAL:
         """Where each device that sends the light a different way is now, by its slot's label: ``None`` while it is at
         no slot. Reads each device's state."""
         return {device_id: (await axis.state.get()).position for device_id, axis in self._routers.items()}
+
+    async def write_sizings(
+        self, storage: StorageSpec, images: Mapping[DeviceId, list[ImageSpec]], settings: WriterSettings
+    ) -> dict[DeviceId, CameraSizing]:
+        """What writing its images into ``storage`` with ``settings`` takes on each camera that has some."""
+        cameras = self.area_cameras
+        found = await gather_all(
+            *(cameras[camera].write_sizing(storage, specs, settings) for camera, specs in images.items()),
+            message="write sizes",
+        )
+        return dict(zip(images, found, strict=True))
 
     async def light_power_ranges(self) -> dict[DeviceId, tuple[Quantity, Quantity]]:
         """The lowest and highest power of each laser and modulator, in its own unit."""

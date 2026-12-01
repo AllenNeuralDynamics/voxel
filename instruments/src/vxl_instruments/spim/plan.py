@@ -14,6 +14,7 @@ from vxlib.vector import Span, Transform, Vec3D
 
 from vxl.devices.base import DeviceId
 from vxl.devices.camera import AreaROI, CameraSensor
+from vxl.devices.camera.base import ImageSpec
 from vxl.instrument.geometry import AxisRun, camera_frame
 from vxl.instrument.state import ProfileId, StageFollowRule, TaskId
 from vxl.optics import AxisPosition, SpecimenAxis
@@ -133,6 +134,17 @@ class TaskPlans:
         data = TypeAdapter(list[Volume]).dump_python(list(self.volumes), mode="json")
         text = json.dumps(data, sort_keys=True, separators=(",", ":"))
         return hashlib.sha256(text.encode()).hexdigest()[:12]
+
+    def images(self, profiles: Mapping[ProfileId, SPIMProfile]) -> dict[DeviceId, list[ImageSpec]]:
+        """The images that each camera writes for the plan: 1 for each volume that it takes part in, in the pixel
+        format of the volume's profile."""
+        images: dict[DeviceId, list[ImageSpec]] = {}
+        for volume in self.volumes:
+            profile = profiles[volume.profile]
+            for camera, transform in volume.transforms.items():
+                spec = ImageSpec(transform=transform, pixel_format=profile.pixel_format(camera))
+                images.setdefault(camera, []).append(spec)
+        return images
 
 
 class Planner:

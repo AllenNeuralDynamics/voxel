@@ -14,6 +14,7 @@ from vxlib.schema import FrozenModel, Key, UniqueList, identifier, repeated
 from vxlib.units import Quantity
 
 from vxl.devices.base import DeviceId
+from vxl.devices.camera.base import PixelFormat
 from vxl.instrument.config import InstrumentConfig, NotDefault
 from vxl.instrument.samples import render
 from vxl.instrument.signals import Timeline, TuningField
@@ -123,6 +124,11 @@ class Profile(FrozenModel):
     def lights(self) -> dict[DeviceId, DeviceId]:
         """Each camera of the profile, with the light it uses."""
         return {camera: light for cameras in self.channels.values() for camera, light in cameras.items()}
+
+    def pixel_format(self, camera: DeviceId) -> PixelFormat | None:
+        """The pixel format this profile sets on ``camera``, or None when it saves none and the camera keeps the one
+        it has."""
+        return self.props.get(camera, {}).get("pixel_format")
 
     def live_inputs(self, config: InstrumentConfig) -> dict[PinRef, Wire]:
         """Each pin that gets a signal in this profile, with the wire that feeds it: a wire of a generator that has a

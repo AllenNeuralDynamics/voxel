@@ -7,7 +7,7 @@ An image is a stack of 2D frames. Array axis 0 counts the frames; where each pix
 
 import threading
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager
 from typing import Any, Literal, Self
 
@@ -58,22 +58,20 @@ class WriterProgress(FrozenModel):
         return self
 
 
-class ImageMemory(FrozenModel):
-    """What 1 image needs of a writer's memory: the bytes of 1 batch buffer, the fewest buffers the writer needs to
-    open the image, and the ``budget`` it may use."""
+class WriterSizing(FrozenModel):
+    """What writing the images of a run takes: their bytes without compression, the most they fill the disk of
+    their target at once, and RAM for batch buffers: the bytes of the largest buffer, the fewest buffers the writer
+    needs, and the budget it may use."""
 
+    raw_bytes: int = Field(ge=0)
+    needed_bytes: int = Field(ge=0)
     buffer_bytes: int = Field(gt=0)
     min_buffers: int = Field(gt=0)
-    budget_bytes: int = Field(ge=0)
+    ram_budget_bytes: int = Field(ge=0)
 
     @property
-    def buffers(self) -> int:
-        """How many buffers fit in the budget."""
-        return self.budget_bytes // self.buffer_bytes
-
-    @property
-    def fits(self) -> bool:
-        return self.buffers >= self.min_buffers
+    def memory_fits(self) -> bool:
+        return self.ram_budget_bytes // self.buffer_bytes >= self.min_buffers
 
 
 class FrameLease:
@@ -131,9 +129,13 @@ class ImageWriter[S: BaseModel, T](ABC):
         metadata, each under its key. Raise ``ValueError`` when ``size`` does not match ``transform.shape[1:]``."""
 
     @abstractmethod
-    def memory_for(self, dtype: Dtype, transform: Transform, settings: S, ram_bytes: int) -> ImageMemory:
-        """What :meth:`open_image` would need for an image of ``transform`` with ``settings``, within ``ram_bytes``.
-        Free memory now is not counted: it can change before the image opens."""
+    def sizing_for(
+        self, target: T, images: Sequence[tuple[Transform, Dtype]], settings: S, ram_bytes: int
+    ) -> WriterSizing:
+        """What writing ``images`` 1 after another at ``target`` with ``settings`` would take, within ``ram_bytes``.
+        ``needed_bytes`` depends on how the writer writes at ``target``; memory is for the image with the largest
+        batch buffer. Free memory and free disk space now are not counted: they can change before the images open.
+        Raise ``ValueError`` when ``images`` is empty."""
 
     @property
     @abstractmethod

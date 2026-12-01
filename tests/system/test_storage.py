@@ -6,7 +6,16 @@ from cloudpathlib import S3Path
 from ome_zarr_writer import DirectS3, Local, StagedS3
 from vxlib.s3 import S3Store
 
-from vxl.storage import LocalLocation, LocationRole, ObjectLocation, PathTemplate, RemoteTarget, StorageSpec
+from vxl.devices.camera.base import CameraSizing
+from vxl.storage import (
+    LocalLocation,
+    LocationRole,
+    ObjectLocation,
+    PathTemplate,
+    RemoteTarget,
+    StorageSpace,
+    StorageSpec,
+)
 from vxl.system import Remote, System
 
 
@@ -136,3 +145,37 @@ def test_a_placeholder_shows_as_written_in_place_of_its_value() -> None:
     template = PathTemplate("run_{__start_time__:%Y}/x")
 
     assert template.fill({}, {"__start_time__": "{start time}"}) == PurePosixPath("run_{start time}/x")
+
+
+def _sizing(host: str, disk: str | None, raw: int, needed: int, free: int) -> CameraSizing:
+    return CameraSizing(
+        raw_bytes=raw,
+        needed_bytes=needed,
+        buffer_bytes=1,
+        min_buffers=2,
+        ram_budget_bytes=2,
+        host=host,
+        disk=disk,
+        free_bytes=free,
+    )
+
+
+def test_cameras_that_write_to_1_disk_of_1_computer_add_up() -> None:
+    sizings = {
+        "cam_1": _sizing("a", "/data", raw=600, needed=600, free=1000),
+        "cam_2": _sizing("a", "/data", raw=500, needed=500, free=1000),
+        "cam_3": _sizing("b", "/data", raw=600, needed=600, free=1000),
+    }
+
+    spaces = StorageSpace.of(sizings)
+
+    assert [(s.host, s.cameras, s.raw_bytes, s.needed_bytes, s.fits) for s in spaces] == [
+        ("a", ["cam_1", "cam_2"], 1100, 1100, False),
+        ("b", ["cam_3"], 600, 600, True),
+    ]
+
+
+def test_a_disk_of_unknown_free_space_always_fits() -> None:
+    (space,) = StorageSpace.of({"cam_1": _sizing("a", None, raw=10**15, needed=0, free=-1)})
+    assert space.fits
+    assert space.raw_bytes == 10**15

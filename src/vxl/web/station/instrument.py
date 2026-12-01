@@ -123,7 +123,7 @@ class InstrumentRouter(APIRouter):
         on_state = info.resource is not None and in_state(state, info.resource)
 
         async def endpoint(request: Request) -> Response:
-            args = self._query(request) if info.intent == "query" else await self._body(request)
+            args = self._query(request, info) if info.intent == "query" else await self._body(request)
             if info.key is not None and info.intent != "create":
                 key = request.path_params[info.key]
                 if on_state and info.resource is not None and info.intent in ("update", "delete"):
@@ -147,7 +147,14 @@ class InstrumentRouter(APIRouter):
             extra["parameters"] = [{"name": info.key, "in": "path", "required": True, "schema": key_schema}]
         if info.intent == "query":
             extra.setdefault("parameters", []).extend(
-                {"name": name, "in": "query", "required": name in required, "schema": schema}
+                {
+                    "name": name,
+                    "in": "query",
+                    "required": name in required,
+                    "content": {"application/json": {"schema": schema}},
+                }
+                if self._takes_json(schema)
+                else {"name": name, "in": "query", "required": name in required, "schema": schema}
                 for name, schema in properties.items()
             )
         elif properties:
@@ -321,16 +328,34 @@ class InstrumentRouter(APIRouter):
     def _not_json(constant: str) -> NoReturn:
         raise ValueError(f"{constant} is not a JSON value")
 
-    @staticmethod
-    def _query(request: Request) -> dict[str, Any]:
-        """The query string as arguments: a name given more than once becomes a list."""
+    @classmethod
+    def _query(cls, request: Request, info: OperationInfo) -> dict[str, Any]:
+        """The query string as arguments: a name given more than once becomes a list, and a parameter that takes an
+        object or a list of objects comes as 1 JSON value, as OpenAPI's ``content: application/json`` describes it.
+        The operation's schema decides which parameters are JSON, never the text. Refuse JSON that does not parse
+        with ``422``."""
+        declared: dict[str, Any] = info.params.get("properties", {})
         found: dict[str, Any] = {}
         for name, value in request.query_params.multi_items():
-            if name in found:
+            if cls._takes_json(declared.get(name, {})):
+                try:
+                    found[name] = json.loads(value, parse_constant=cls._not_json)
+                except (ValueError, RecursionError) as error:
+                    raise HTTPException(422, f"'{name}' is not JSON: {error}") from error
+            elif name in found:
                 found[name] = [*found[name], value] if isinstance(found[name], list) else [found[name], value]
             else:
                 found[name] = value
         return found
+
+    @classmethod
+    def _takes_json(cls, schema: Mapping[str, Any]) -> bool:
+        """Whether a parameter of ``schema`` holds an object, a list of objects, or either as an option."""
+        if "$ref" in schema or schema.get("type") == "object":
+            return True
+        if schema.get("type") == "array":
+            return cls._takes_json(schema.get("items", {}))
+        return any(cls._takes_json(option) for option in schema.get("anyOf", []))
 
 
 __all__ = ["InstrumentRouter"]

@@ -164,6 +164,19 @@ export interface StorageSpec {
   remote?: RemoteTarget | null;
 }
 
+/**
+ * What a run puts on 1 disk of 1 computer: the images' bytes without compression, and the most they fill the disk at
+ * once. `disk` is null and `free_bytes` -1 when the cameras write straight to an object store.
+ */
+export interface StorageSpace {
+  host: string;
+  disk: string | null;
+  cameras: string[];
+  raw_bytes: number;
+  needed_bytes: number;
+  free_bytes: number;
+}
+
 /** An object store every camera can write to. `roots` maps a label to a bucket or `bucket/prefix`. */
 export interface RemoteStore {
   roots: Record<string, string>;
@@ -286,6 +299,11 @@ export class SpimSession extends InstrumentSession<SpimInstrument> {
     fingerprint: string | null
   ): Promise<string> {
     return this.call<string>('start_acquisition', { storage, operator, name, plan_fingerprint: fingerprint });
+  }
+
+  /** What the plan would put on each disk if it started now into `storage`. */
+  acquisitionSpace(storage: StorageSpec): Promise<StorageSpace[]> {
+    return this.call<StorageSpace[]>('acquisition_space', { storage });
   }
 
   /** A running preview restarts. */

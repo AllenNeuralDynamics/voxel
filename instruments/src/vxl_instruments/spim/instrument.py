@@ -12,17 +12,18 @@ from typing import TYPE_CHECKING, Annotated, Any, Unpack
 
 from rigup.activity import Activity, ActivityInfo
 from rigup.device.handle import NotObservedError
-from rigup.interface import action, create, failsafe, update
+from rigup.interface import action, create, failsafe, query, update
 from vxlib.asyncio import gather_all, gather_in_order
 from vxlib.imaging.writer import WriterProgress
 from vxlib.issues import Issue, Problems
 from vxlib.reactivity import Cell, Computed, Derived, Readable
-from vxlib.vector import Span, Transform
+from vxlib.vector import Span
 
 from vxl.devices.axes.continuous.base import Pulses, Sweep
 from vxl.devices.axes.discrete.handle import DiscreteAxisHandle
 from vxl.devices.base import DeviceId
 from vxl.devices.camera import AreaROI, CameraSensor
+from vxl.devices.camera.base import CameraSizing
 from vxl.devices.camera.handle import AreaCameraHandle
 from vxl.devices.signals.generator.base import InputEdges, OwnClock
 from vxl.instrument.base import Instrument, InstrumentView, KeyedTopics
@@ -32,7 +33,7 @@ from vxl.instrument.store import ABSENT
 from vxl.optics import AxisPosition, SpecimenAxis
 from vxl.records import Acquisition, Image, Records, Visit, VisitRecording
 from vxl.station.errors import RejectedError, StaleError
-from vxl.storage import PathTemplate, StorageSpec
+from vxl.storage import PathTemplate, StorageSpace, StorageSpec
 from vxl.system import System
 
 from .config import SPIMConfig, SPIMProfile, TriggerChain
@@ -168,6 +169,14 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
         async with self._scheduler.run("stopping preview", requires=()):
             await self._end_preview()
 
+    @query(on="acquisition", verb="space")
+    async def acquisition_space(self, storage: StorageSpec) -> list[StorageSpace]:
+        """What the plan would put on each disk if it started now into ``storage``: its bytes without compression,
+        the most it fills the disk at once, and the disk's free space."""
+        state = self._store.value
+        images = self._plan.value.images(state.profiles)
+        return StorageSpace.of(await self._hal.write_sizings(storage, images, state.writer))
+
     @action(on="acquisition", verb="start")
     async def start_acquisition(
         self, storage: StorageSpec, operator: str, name: str | None = None, plan_fingerprint: str | None = None
@@ -175,9 +184,10 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
         """Acquire the plan in ``planned_tasks`` in the background into ``storage``, and give back the new
         acquisition's id once its record exists. ``name`` is the run's own, which its folder can carry. Refused while
         an issue is an error, such as a task with no plan, no stop, a run past the stage limits (a sweep's run-up
-        included), an empty required metadata field, a folder name that cannot be written, or a run folder that
-        already exists. With ``plan_fingerprint``, the plan must still be the one that it names. The preview stops
-        first, and every camera of the plan must be able to write ``storage``. While it runs, it holds every device
+        included), an empty required metadata field, a folder name that cannot be written, a run folder that already
+        exists, a camera's writer short of memory, or a disk that the run would fill. With ``plan_fingerprint``, the
+        plan must still be the one that it names. The preview stops first, and every camera of the plan must be able
+        to write ``storage``. While it runs, it holds every device
         and the state."""
         async with self._scheduler.run("starting acquisition", requires=()):
             if self._acquisition is not None:
@@ -201,7 +211,9 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
                 for found in self._travel_problems(plan, limits, run_ups)
                 if (found.code, found.loc, found.msg) not in shown
             )
-            problems += await self._memory_problems(plan.volumes, state)
+            sizings = await self._hal.write_sizings(storage, plan.images(state.profiles), state.writer)
+            problems += self._memory_problems(sizings, plan.volumes)
+            problems += self._space_problems(StorageSpace.of(sizings))
             if problems:
                 raise RejectedError(str(problems), problems)
             volumes = plan.volumes
@@ -478,37 +490,36 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
                 problems.add("task.plan.no_stops", f"{task.id}: no tile of it meets its region.", "plan", index)
         return problems
 
-    async def _memory_problems(self, volumes: Sequence[Volume], state: SPIMState) -> Problems:
-        """A ``writer.memory`` problem for each camera whose images would get fewer batch buffers than the writer
-        needs, within the camera's share of its host's RAM. A batch buffer depends only on the frame size, the pixel
-        format and the writer settings, so each camera is asked once for each frame size and pixel format, and the
-        problem names the profiles that use it."""
-        cameras = self._hal.area_cameras
-        images: dict[tuple[DeviceId, tuple[int, ...], str | None], tuple[Transform, list[ProfileId]]] = {}
-        for volume in volumes:
-            for camera, transform in volume.transforms.items():
-                pixel_format = state.profiles[volume.profile].props.get(camera, {}).get("pixel_format")
-                _, profiles = images.setdefault((camera, transform.shape[1:], pixel_format), (transform, []))
-                if volume.profile not in profiles:
-                    profiles.append(volume.profile)
-        found = await gather_all(
-            *(
-                cameras[camera].image_memory(transform, state.writer, pixel_format)
-                for (camera, _, pixel_format), (transform, _) in images.items()
-            ),
-            message="writer memory",
-        )
+    @staticmethod
+    def _memory_problems(sizings: Mapping[DeviceId, CameraSizing], volumes: Sequence[Volume]) -> Problems:
+        """A ``writer.memory`` problem for each camera whose largest batch buffer would get fewer buffers than the
+        writer needs, within the camera's share of its host's RAM. The problem names the profiles of its images."""
         problems = Problems()
-        for ((camera, _, _), (_, profiles)), memory in zip(images.items(), found, strict=True):
-            if not memory.fits:
-                needed = memory.min_buffers * memory.buffer_bytes
+        for camera, sizing in sizings.items():
+            if not sizing.memory_fits:
+                profiles = sorted({volume.profile for volume in volumes if camera in volume.transforms})
+                needed = sizing.min_buffers * sizing.buffer_bytes
                 msg = (
                     f"{camera} ({', '.join(profiles)}): not enough memory to write the images. Writing needs"
-                    f" {needed / 1e9:.1f} GB ({memory.min_buffers} batches of {memory.buffer_bytes / 1e9:.1f} GB);"
-                    f" this camera may use {memory.budget_bytes / 1e9:.1f} GB of its computer's RAM. Lower batch_frames"
-                    " or max_level in the writer settings."
+                    f" {needed / 1e9:.1f} GB ({sizing.min_buffers} batches of {sizing.buffer_bytes / 1e9:.1f} GB);"
+                    f" this camera may use {sizing.ram_budget_bytes / 1e9:.1f} GB of its computer's RAM. Lower"
+                    " batch_frames or max_level in the writer settings."
                 )
                 problems.add("writer.memory", msg, "writer")
+        return problems
+
+    @staticmethod
+    def _space_problems(spaces: Sequence[StorageSpace]) -> Problems:
+        """A ``storage.space`` problem for each disk that the run would fill past its free space."""
+        problems = Problems()
+        for space in spaces:
+            if not space.fits:
+                msg = (
+                    f"{space.host} {space.disk}: the run needs up to {space.needed_bytes / 1e9:.1f} GB"
+                    f" ({', '.join(space.cameras)}) and the disk has {space.free_bytes / 1e9:.1f} GB free."
+                    " Free some space or plan fewer tasks."
+                )
+                problems.add("storage.space", msg, "storage")
         return problems
 
     def _travel_problems(

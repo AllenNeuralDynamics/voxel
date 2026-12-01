@@ -6,6 +6,7 @@
     type DownscaleType,
     SpimInstrument,
     SpimSession,
+    type StorageSpace,
     type StorageSpec,
     type WriterSettings
   } from '$lib/core/spim.svelte';
@@ -115,6 +116,28 @@
     remote: store === LOCAL ? null : { store, root: root || (Object.values(roots)[0] ?? ''), stage }
   });
 
+  // Asked again a moment after the plan or the destination changes, as the run's folders are.
+  let spaces = $state.raw<StorageSpace[]>([]);
+  $effect(() => {
+    const current = session;
+    void current?.instrument.state.get('plan');
+    const spec = storage;
+    if (!current) return;
+    const timer = setTimeout(() => {
+      current.acquisitionSpace(spec).then(
+        (found) => (spaces = found),
+        () => (spaces = [])
+      );
+    }, 250);
+    return () => clearTimeout(timer);
+  });
+  const sizeText = (bytes: number): string =>
+    bytes >= 1e12 ? `${(bytes / 1e12).toFixed(2)} TB` : `${(bytes / 1e9).toFixed(1)} GB`;
+  const dataBytes = $derived(spaces.reduce((total, space) => total + space.raw_bytes, 0));
+  const shortSpaces = $derived(
+    spaces.filter((space) => space.free_bytes >= 0 && space.needed_bytes > space.free_bytes)
+  );
+
   const run = $derived(station.lastRun);
 
   const volumes = $derived(session?.plannedVolumes.length ?? 0);
@@ -133,6 +156,13 @@
           const text = task && alert.msg.startsWith(`${task}: `) ? alert.msg.slice(task.length + 2) : alert.msg;
           return { task, loc: alert.loc, text, level: alert.level };
         }),
+      ...shortSpaces.map((space) => ({
+        loc: ['storage'],
+        text:
+          `${space.host} ${space.disk}: the run needs up to ${sizeText(space.needed_bytes)}` +
+          ` (${space.cameras.join(', ')}) and the disk has ${sizeText(space.free_bytes)} free`,
+        level: 'error' as const
+      })),
       ...(Prefs.operator.get().trim()
         ? []
         : [{ loc: ['operator'], text: 'Operator is empty', level: 'error' as const }])
@@ -189,7 +219,7 @@
 {#snippet row(label: string, value: string, onclick: () => void, disabled = false, problem = '')}
   <button
     type="button"
-    class="grid w-full cursor-pointer grid-cols-[6rem_minmax(0,1fr)_auto] items-center gap-x-3 rounded-sm px-1.5 py-0.5 text-left hover:bg-element-hover focus-visible:outline-2 focus-visible:outline-focus disabled:cursor-default disabled:hover:bg-transparent"
+    class="grid w-full cursor-pointer grid-cols-[6rem_minmax(0,1fr)_auto] items-start gap-x-3 rounded-sm px-1.5 py-0.5 text-left hover:bg-element-hover focus-visible:outline-2 focus-visible:outline-focus disabled:cursor-default disabled:hover:bg-transparent"
     title={problem || undefined}
     {disabled}
     {onclick}
@@ -202,8 +232,10 @@
         <span class="sr-only">{problem}</span>
       {/if}
     </span>
-    <span class="truncate font-mono">{value}</span>
-    <ChevronDown class="size-3.5 -rotate-90 text-fg-muted" aria-hidden="true" />
+    <span class="min-w-0 font-mono wrap-anywhere"
+      >{#each value.split(/(?<=[/_])/) as part, i (i)}{part}<wbr />{/each}</span
+    >
+    <ChevronDown class="size-3.5 -rotate-90 self-center text-fg-muted" aria-hidden="true" />
   </button>
 {/snippet}
 
@@ -413,6 +445,12 @@
               <div class={FACTS}>
                 <span class="text-fg-muted">Volumes</span>
                 <span class="tabular-nums">{volumes}</span>
+              </div>
+              <div class={FACTS}>
+                <span class="text-fg-muted">Data</span>
+                <span class={['tabular-nums', shortSpaces.length > 0 && 'text-danger-fg']}
+                  >{spaces.length > 0 ? `≤ ${sizeText(dataBytes)}` : '-'}</span
+                >
               </div>
               {@render row('Writes to', storageLabel(storage, folders.run), () => (open = 'destination'))}
               {@render row('Format', writer?.compression ?? '-', () => (open = 'format'), !session || !writer)}

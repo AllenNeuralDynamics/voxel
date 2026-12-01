@@ -10,13 +10,22 @@ from pydantic import JsonValue, TypeAdapter
 from rigup.device import DeviceHandle
 from rigup.device.handle import Adapter, PropView
 from vxlib.coalescer import Coalescer
-from vxlib.imaging.writer import FrameRange, ImageMemory, WhenFull, WriterProgress
+from vxlib.imaging.writer import FrameRange, WhenFull, WriterProgress
 from vxlib.vector import Transform, Vec2D
 
 from vxl.devices.camera.area import AreaCamera, AreaROI
-from vxl.devices.camera.base import Camera, CameraSensor, CaptureState, CaptureStatus, TriggerMode, TriggerPolarity
+from vxl.devices.camera.base import (
+    Camera,
+    CameraSensor,
+    CameraSizing,
+    CaptureState,
+    CaptureStatus,
+    ImageSpec,
+    TriggerMode,
+    TriggerPolarity,
+)
 from vxl.live import LiveViewport
-from vxl.storage import ImageLocation, StorageSpec, StorageStatus
+from vxl.storage import ImageLocation, StorageSpec
 
 _IMAGE_LOCATION_ADAPTER = TypeAdapter(ImageLocation)
 _REMOTE_STORES_ADAPTER = TypeAdapter(dict[str, str])
@@ -29,11 +38,9 @@ _RECHECK_S = 5.0
 class CameraHandle[D: Camera](DeviceHandle[D]):
     """Any camera's handle: its node's storage."""
 
-    async def check_writable(self, storage: StorageSpec) -> StorageStatus:
-        """Preflight: prove this camera's node can write ``storage``. Raises if not. Returns the
-        node's storage status (host, resolved root, free bytes)."""
-        result = await self.call("check_writable", storage=storage)
-        return StorageStatus.model_validate(result)
+    async def check_writable(self, storage: StorageSpec) -> None:
+        """Preflight: prove this camera's node can write ``storage``. Raise if it cannot."""
+        await self.call("check_writable", storage=storage)
 
     async def remote_stores(self) -> dict[str, str]:
         """Return this camera host's configured object stores as name-to-fingerprint mappings."""
@@ -173,13 +180,12 @@ class AreaCameraHandle(CameraHandle[AreaCamera]):
         if raise_on_error and status.error is not None:
             raise RuntimeError(f"{self.id} capture failed: {status.error}")
 
-    async def image_memory(
-        self, transform: Transform, settings: WriterSettings, pixel_format: str | None = None
-    ) -> ImageMemory:
-        """What the writer would need for an image of ``transform`` with ``settings``, within this camera's share of
-        the host RAM: in ``pixel_format``, or the camera's own when it is ``None``."""
-        result = await self.call("image_memory", transform=transform, settings=settings, pixel_format=pixel_format)
-        return ImageMemory.model_validate(result)
+    async def write_sizing(
+        self, storage: StorageSpec, images: list[ImageSpec], settings: WriterSettings
+    ) -> CameraSizing:
+        """What writing ``images`` into ``storage`` takes on this camera, and the free space of the disk they fill."""
+        result = await self.call("write_sizing", storage=storage, images=images, settings=settings)
+        return CameraSizing.model_validate(result)
 
     async def batch_frames(self) -> int:
         """The frames in 1 batch of the open image's writer: a step scan arms the camera for at most this many."""

@@ -25,7 +25,7 @@ import json
 import logging
 import math
 import threading
-from collections.abc import Generator, Iterator, Mapping
+from collections.abc import Generator, Iterator, Mapping, Sequence
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -39,7 +39,7 @@ import psutil
 from cloudpathlib import S3Path
 from pydantic import BaseModel, ConfigDict, Field
 from vxlib.dtype import Dtype as PixelType
-from vxlib.imaging.writer import FrameLease, FrameRange, ImageMemory, ImageWriter, WhenFull, WriterProgress
+from vxlib.imaging.writer import FrameLease, FrameRange, ImageWriter, WhenFull, WriterProgress, WriterSizing
 from vxlib.vector import IVec2D, Transform, UIVec3D
 
 from ome_zarr_writer.array import ArrayWriter
@@ -53,9 +53,15 @@ from ome_zarr_writer.dataset import (
     Zarr3ArrayMeta,
     Zarr3GroupMeta,
 )
-from ome_zarr_writer.sizing import MIN_SLOTS, RingSizingError, per_slot_bytes, slots_for_budget
+from ome_zarr_writer.sizing import (
+    MIN_SLOTS,
+    RingBudgetExceededError,
+    RingSizingError,
+    per_slot_bytes,
+    slots_for_budget,
+)
 from ome_zarr_writer.slot import BatchResult, BatchSlot, OutputSetup, SlotStage
-from ome_zarr_writer.storage import Local, S3Store, StagedS3, StagingConfig, Storage
+from ome_zarr_writer.storage import DirectS3, Local, S3Store, StagedS3, StagingConfig, Storage
 from ome_zarr_writer.transfer import TransferJob, run_s5cmd
 
 log = logging.getLogger(__name__)
@@ -150,6 +156,24 @@ class WriterConfig(WriterSettings):
             y=min(yc, max(1, v_shape.y // c_size_y)) * c_size_y,
             x=min(xc, max(1, v_shape.x // c_size_x)) * c_size_x,
         )
+
+    @cached_property
+    def raw_bytes(self) -> int:
+        """The image's bytes without compression: every pyramid level, each padded to whole chunks."""
+        return self._padded_bytes(self.volume_shape)
+
+    @cached_property
+    def batch_raw_bytes(self) -> int:
+        """1 batch's bytes without compression, counted as :attr:`raw_bytes` is."""
+        return self._padded_bytes(self.batch_shape)
+
+    def _padded_bytes(self, shape: UIVec3D) -> int:
+        total = 0
+        for level in self.max_level.levels:
+            size, chunk = level.scale(shape), level.scale(self.chunk_shape)
+            chunks = math.ceil(size.z / chunk.z) * math.ceil(size.y / chunk.y) * math.ceil(size.x / chunk.x)
+            total += chunks * self.dtype.calc_nbytes(chunk)
+        return total
 
     @cached_property
     def batch_shape(self) -> UIVec3D:
@@ -877,15 +901,40 @@ class OMEZarrWriter(ImageWriter[WriterSettings, Storage]):
         dataset = self.open_dataset(config, target, ram_bytes=ram_bytes, when_full=when_full, attributes=attributes)
         return target.model_copy(update={"target": dataset.target})
 
-    def memory_for(
-        self, dtype: PixelType, transform: Transform, settings: WriterSettings, ram_bytes: int
-    ) -> ImageMemory:
-        """What :meth:`open_image` would need: 1 slot of the image's batch shape and pyramid, within ``ram_bytes``.
+    def sizing_for(
+        self, target: Storage, images: Sequence[tuple[Transform, PixelType]], settings: WriterSettings, ram_bytes: int
+    ) -> WriterSizing:
+        """Written locally, every image fills the disk; written straight to an object store, none does. Staged, 1
+        image is in scratch at a time, since closing an image waits for its uploads: at most the batches of its ring
+        and the batches that wait for upload. Each image gets its own ring depth, as :meth:`open_dataset` gives it.
         A writer with fixed ``slots`` uses exactly those, whatever ``ram_bytes`` says, so its budget is their size."""
-        config = self._config(dtype, transform, settings)
-        slot = per_slot_bytes(config.batch_shape, config.max_level, config.dtype)
+        if not images:
+            raise ValueError("no images to size")
+        configs = [self._config(dtype, transform, settings) for transform, dtype in images]
+        slot = max(per_slot_bytes(c.batch_shape, c.max_level, c.dtype) for c in configs)
         budget = self._slots * slot if self._slots is not None else ram_bytes
-        return ImageMemory(buffer_bytes=slot, min_buffers=MIN_SLOTS, budget_bytes=budget)
+        raw = sum(config.raw_bytes for config in configs)
+        match target:
+            case Local():
+                needed = raw
+            case StagedS3():
+                pending = target.tuning.max_pending
+                needed = max((self._depth(c, ram_bytes) + pending) * c.batch_raw_bytes for c in configs)
+            case DirectS3():
+                needed = 0
+        return WriterSizing(
+            raw_bytes=raw, needed_bytes=needed, buffer_bytes=slot, min_buffers=MIN_SLOTS, ram_budget_bytes=budget
+        )
+
+    def _depth(self, config: WriterConfig, ram_bytes: int) -> int:
+        """The ring depth that an image of ``config`` gets: the fixed ``slots``, else as many as fit in ``ram_bytes``.
+        Too little RAM gives MIN_SLOTS here, as the memory check reports that case."""
+        if self._slots is not None:
+            return self._slots
+        try:
+            return slots_for_budget(config.batch_shape, config.max_level, config.dtype, budget_bytes=ram_bytes)
+        except RingBudgetExceededError:
+            return MIN_SLOTS
 
     @staticmethod
     def _config(dtype: PixelType, transform: Transform, settings: WriterSettings) -> WriterConfig:

@@ -36,6 +36,7 @@ _EXAMPLES: dict[str, Mapping[str, Any] | Callable[[Microscope], Mapping[str, Any
     "set_camera_region": {"camera": "camera", "region": None},
     "start_preview": {},
     "stop_preview": {},
+    "acquisition_space": {"storage": {}},
     "start_acquisition": {"storage": {}, "operator": "ana", "name": "beads"},
     "stop_acquisition": {},
 }

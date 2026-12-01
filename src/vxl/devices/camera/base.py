@@ -1,21 +1,20 @@
 """What area and line cameras share: the sensor, triggers, stream and capture states, pixel formats."""
 
 import logging
-import shutil
 from collections.abc import Mapping
 from enum import StrEnum
-from pathlib import Path
 from typing import Literal
 
 from pydantic import BaseModel
 from rigup.device import Device, DeviceController
 from rigup.interface import StreamTier, query
 from vxlib.dtype import Dtype
+from vxlib.imaging.writer import WriterSizing
 from vxlib.schema import FrozenModel
-from vxlib.vector import IVec2D, Vec2D
+from vxlib.vector import IVec2D, Transform, Vec2D
 
 from vxl.live import ValidBits
-from vxl.storage import StorageSpec, StorageStatus
+from vxl.storage import StorageSpec
 from vxl.system import System, remote_store_fingerprint
 
 log = logging.getLogger(__name__)
@@ -66,6 +65,7 @@ PIXEL_FMT_TO_DTYPE: dict[PixelFormat, Dtype] = {
     "MONO16": Dtype.UINT16,
 }
 
+
 PIXEL_FMT_TO_VALID_BITS: dict[PixelFormat, ValidBits] = {
     "MONO8": 8,
     "MONO10": 10,
@@ -73,6 +73,24 @@ PIXEL_FMT_TO_VALID_BITS: dict[PixelFormat, ValidBits] = {
     "MONO14": 14,
     "MONO16": 16,
 }
+
+
+class ImageSpec(FrozenModel):
+    """1 image that a camera will write: its frames and where each pixel sits, in ``pixel_format`` or the camera's
+    own when it is None."""
+
+    transform: Transform
+    pixel_format: PixelFormat | None = None
+
+
+class CameraSizing(WriterSizing):
+    """What writing a run's images takes on 1 camera, and the disk of its computer that they fill. ``disk`` is None
+    and ``free_bytes`` -1 when they fill no disk, as when writing straight to an object store."""
+
+    host: str
+    disk: str | None
+    free_bytes: int
+
 
 BINNING_OPTIONS = [1, 2, 4, 8]
 
@@ -119,24 +137,19 @@ class CameraController[D: Camera](DeviceController[D]):
         self._system = system if system is not None else System()
 
     @query()
-    async def check_writable(self, storage: StorageSpec) -> StorageStatus:
-        """Resolve ``storage`` on this node and prove write access with a round-trip marker write.
+    async def check_writable(self, storage: StorageSpec) -> None:
+        """Prove write access to ``storage`` on this node with a marker that is written and removed: the acquisition
+        preflight, so a run stops before any stage motion or capture. Raise with the reason when the destination is
+        unreachable or not writable."""
 
-        The acquisition preflight (before any task): raises with a clear reason if the destination
-        is unreachable or not writable, so the run aborts before any stage motion or capture.
-        """
-
-        def _check() -> StorageStatus:
-            dest = self._system.resolve_storage(storage)
-            root = dest.target  # client-bound path for S3, plain path for local
+        def _check() -> None:
+            root = self._system.resolve_storage(storage).target
             root.mkdir(parents=True, exist_ok=True)
             marker = root / f".voxel_write_check-{self.device.id}"
-            marker.write_text(self.device.id)  # raises on missing creds / no permission / unreachable
+            marker.write_text(self.device.id)
             marker.unlink(missing_ok=True)
-            free = shutil.disk_usage(root).free if isinstance(root, Path) else -1
-            return StorageStatus(host=self._system.hostname(), root=str(root), free_bytes=free)
 
-        return await self._run(_check)
+        await self._run(_check)
 
     @query()
     def remote_stores(self) -> dict[str, str]:
@@ -152,11 +165,12 @@ __all__ = [
     "CameraController",
     "CameraMode",
     "CameraSensor",
+    "CameraSizing",
     "CaptureState",
     "CaptureStatus",
+    "ImageSpec",
     "IntRange",
     "PixelFormat",
-    "StorageStatus",
     "StreamInfo",
     "TriggerMode",
     "TriggerPolarity",

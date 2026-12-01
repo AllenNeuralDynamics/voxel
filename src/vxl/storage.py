@@ -1,5 +1,5 @@
 """Where acquisitions write: the storage that a person asks for, the templates that name its folders, the places
-where each image lands, and a check that a computer can write there."""
+where each image lands, and the space a run needs on each disk."""
 
 import datetime
 import re
@@ -7,10 +7,15 @@ import string
 from collections.abc import Mapping
 from enum import StrEnum
 from pathlib import PurePosixPath
-from typing import Annotated, Any, Literal
+from typing import TYPE_CHECKING, Annotated, Any, Literal, Self
 
 from pydantic import Field
 from vxlib.schema import FrozenModel
+
+from vxl.devices.base import DeviceId
+
+if TYPE_CHECKING:
+    from vxl.devices.camera.base import CameraSizing
 
 
 class RemoteTarget(FrozenModel):
@@ -131,13 +136,39 @@ class PathTemplate:
         return self._UNSAFE.sub("-", text).strip("-.")
 
 
-class StorageStatus(FrozenModel):
-    """A computer's check that it can write a storage root. ``free_bytes`` is -1 when the space is unknown, as on
-    an object store."""
+class StorageSpace(FrozenModel):
+    """What a run puts on 1 disk of 1 computer, from the cameras that write there: their images' bytes without
+    compression, and the most they fill the disk at once. ``disk`` is None and ``free_bytes`` -1 when the cameras
+    write straight to an object store."""
 
     host: str
-    root: str
+    disk: str | None
+    cameras: list[DeviceId]
+    raw_bytes: int = Field(ge=0)
+    needed_bytes: int = Field(ge=0)
     free_bytes: int
+
+    @property
+    def fits(self) -> bool:
+        return self.free_bytes < 0 or self.needed_bytes <= self.free_bytes
+
+    @classmethod
+    def of(cls, sizings: Mapping[DeviceId, "CameraSizing"]) -> list[Self]:
+        """1 row for each disk of each computer, with the needs of the cameras that write there added up."""
+        groups: dict[tuple[str, str | None], list[DeviceId]] = {}
+        for camera, sizing in sizings.items():
+            groups.setdefault((sizing.host, sizing.disk), []).append(camera)
+        return [
+            cls(
+                host=host,
+                disk=disk,
+                cameras=cameras,
+                raw_bytes=sum(sizings[camera].raw_bytes for camera in cameras),
+                needed_bytes=sum(sizings[camera].needed_bytes for camera in cameras),
+                free_bytes=sizings[cameras[0]].free_bytes,
+            )
+            for (host, disk), cameras in groups.items()
+        ]
 
 
 class LocationRole(StrEnum):

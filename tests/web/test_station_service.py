@@ -9,6 +9,9 @@ from uuid import UUID, uuid4
 
 import pytest
 from fastapi import FastAPI
+from rigup.interface import OperationInfo
+from starlette.exceptions import HTTPException
+from starlette.requests import Request
 from vxlib.vector import Transform, Vec3D
 
 from vxl import system as system_module
@@ -170,6 +173,41 @@ async def test_the_routes_of_an_instrument_work_in_any_app_and_describe_themselv
     assert "/state/profiles/{profile_id}" in page[2]["paths"]
     assert "patch" in page[2]["paths"]["/state/profiles/{profile_id}"]
     assert "ProblemDetails" in page[2]["components"]["schemas"]
+
+
+_STORAGE_QUERY = OperationInfo(
+    name="space",
+    label="Space",
+    intent="query",
+    params={
+        "properties": {
+            "storage": {"$ref": "#/$defs/StorageSpec"},
+            "filters": {"type": "array", "items": {"anyOf": [{"$ref": "#/$defs/Filter"}, {"type": "null"}]}},
+            "name": {"type": "string"},
+            "tags": {"type": "array", "items": {"type": "string"}},
+        }
+    },
+)
+
+
+def _query(text: str) -> dict[str, object]:
+    request = Request({"type": "http", "query_string": text.encode(), "headers": []})
+    return InstrumentRouter._query(request, _STORAGE_QUERY)
+
+
+def test_a_query_takes_an_object_or_a_list_of_objects_as_json_and_the_rest_as_text() -> None:
+    found = _query("storage=%7B%22remote%22%3Anull%7D&filters=%5B%7B%22a%22%3A1%7D%5D&name=%7Bbraces%7D&tags=a&tags=b")
+
+    assert found == {"storage": {"remote": None}, "filters": [{"a": 1}], "name": "{braces}", "tags": ["a", "b"]}
+
+
+@pytest.mark.parametrize("text", ["storage=%7Bnope", "storage=NaN"])
+def test_a_query_refuses_an_object_that_is_not_json(text: str) -> None:
+    with pytest.raises(HTTPException) as caught:
+        _query(text)
+
+    assert caught.value.status_code == 422
+    assert "'storage' is not JSON" in caught.value.detail
 
 
 async def test_an_operation_that_gives_back_an_id_answers_it_as_text(service: StationService) -> None:

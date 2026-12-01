@@ -7,6 +7,7 @@ import shutil
 import uuid
 from collections.abc import AsyncIterator
 from pathlib import Path, PurePosixPath
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -413,6 +414,27 @@ async def test_a_writer_that_does_not_fit_in_memory_refuses_the_start_and_keeps_
 
     assert [(problem.code, problem.loc) for problem in caught.value.problems] == [("writer.memory", ("writer",))]
     assert [activity.kind for activity in stepping.view.value.activities] == ["preview"]
+
+
+async def test_a_local_run_needs_its_images_on_the_disk_of_the_cameras_computer(stepping: Microscope) -> None:
+    (space,) = await stepping.acquisition_space(_STORAGE)
+
+    assert space.disk is not None
+    assert space.cameras == ["camera"]
+    assert space.needed_bytes == space.raw_bytes > 0
+    assert space.fits
+
+
+async def test_a_run_that_would_fill_its_disk_refuses_the_start(
+    stepping: Microscope, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("vxl.devices.camera.area.shutil.disk_usage", lambda _path: SimpleNamespace(free=1000))
+
+    with pytest.raises(RejectedError, match=r"the disk has 0\.0 GB free") as caught:
+        await stepping.start_acquisition(_STORAGE, "ana")
+
+    assert [(problem.code, problem.loc) for problem in caught.value.problems] == [("storage.space", ("storage",))]
+    assert not stepping.view.value.activities
 
 
 async def test_the_folder_preview_names_the_run_and_each_task_with_a_placeholder_for_the_start_time(

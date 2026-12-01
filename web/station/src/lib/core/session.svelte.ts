@@ -76,9 +76,13 @@ export class InstrumentSession<I extends Instrument = Instrument> {
     const at = `${this.#base}${path}`;
     switch (operation.method) {
       case 'GET': {
+        // An object, or a list with objects in it, goes as 1 JSON value; the server decodes it by its schema.
         const query = new URLSearchParams();
         for (const [key, value] of Object.entries(rest)) {
-          for (const item of Array.isArray(value) ? value : [value]) query.append(key, String(item));
+          const isObject = (item: unknown): boolean => typeof item === 'object' && item !== null;
+          const structured = Array.isArray(value) ? value.some(isObject) : isObject(value);
+          if (structured) query.append(key, JSON.stringify(value));
+          else for (const item of Array.isArray(value) ? value : [value]) query.append(key, String(item));
         }
         const search = query.toString();
         return this.#client.get<T>(search ? `${at}?${search}` : at);
