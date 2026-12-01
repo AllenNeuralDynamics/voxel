@@ -120,7 +120,7 @@
     <div
       role="table"
       aria-label="Lights"
-      class="relative grid grid-cols-[minmax(0,1fr)_4rem_5rem] gap-x-2 gap-y-1.5 text-sm tabular-nums"
+      class="relative grid grid-cols-[minmax(0,1fr)_4rem_5rem] gap-x-2 gap-y-2.5 text-sm tabular-nums"
     >
       <div role="row" class="sr-only">
         <span role="columnheader">Light</span>

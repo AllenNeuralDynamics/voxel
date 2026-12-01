@@ -41,9 +41,6 @@
   const stores = $derived(session?.remoteStores ?? {});
 
   const folders = getRunFolders();
-  let store = $state(LOCAL);
-  let root = $state('');
-  let stage = $state(false);
   let open = $state<'destination' | 'format' | 'metadata' | null>(null);
   let starting = $state(false);
   // The station's metadata forms by name, and the operator and form as the Metadata dialog holds them until Save.
@@ -111,10 +108,19 @@
     if (formPick && formPick !== formPath) await reportFailure(session?.setMetadataForm(formPick));
   }
 
+  // The destination of the next run: this browser's unstarted pick, else where the last run wrote, else Local. A pick
+  // that names a store or root the station no longer has is passed over.
+  const usable = (spec: StorageSpec | undefined): StorageSpec | undefined =>
+    spec && (!spec.remote || Object.values(stores[spec.remote.store]?.roots ?? {}).includes(spec.remote.root))
+      ? spec
+      : undefined;
+  const storage = $derived<StorageSpec>(
+    usable(Prefs.destinationDrafts.get()[name]) ?? usable(station.lastRun?.storage) ?? { remote: null }
+  );
+  const store = $derived(storage.remote?.store ?? LOCAL);
   const roots = $derived(stores[store]?.roots ?? {});
-  const storage = $derived<StorageSpec>({
-    remote: store === LOCAL ? null : { store, root: root || (Object.values(roots)[0] ?? ''), stage }
-  });
+  const pick = (spec: StorageSpec): void =>
+    Prefs.destinationDrafts.set({ ...Prefs.destinationDrafts.get(), [name]: spec });
 
   // Asked again a moment after the plan or the destination changes, as the run's folders are.
   let spaces = $state.raw<StorageSpace[]>([]);
@@ -208,6 +214,10 @@
         folders.name.trim() || null,
         session.planFingerprint
       );
+      Prefs.destinationDrafts.set(
+        Object.fromEntries(Object.entries(Prefs.destinationDrafts.get()).filter(([instrument]) => instrument !== name))
+      );
+      folders.name = '';
     } catch (error) {
       reportFailure(error);
     } finally {
@@ -255,10 +265,17 @@
         value={store}
         options={[LOCAL, ...Object.keys(stores)]}
         formatLabel={(option) => (option === LOCAL ? 'Local' : option)}
-        onChange={(option) => {
-          store = option;
-          root = '';
-        }}
+        onChange={(option) =>
+          pick({
+            remote:
+              option === LOCAL
+                ? null
+                : {
+                    store: option,
+                    root: Object.values(stores[option]?.roots ?? {})[0] ?? '',
+                    stage: storage.remote?.stage ?? false
+                  }
+          })}
       />
     </Field.Row>
     {#if store !== LOCAL}
@@ -268,11 +285,15 @@
           value={storage.remote?.root ?? ''}
           options={Object.values(roots)}
           formatLabel={(value) => Object.keys(roots).find((label) => roots[label] === value) ?? value}
-          onChange={(value) => (root = value)}
+          onChange={(value) => storage.remote && pick({ remote: { ...storage.remote, root: value } })}
         />
       </Field.Row>
       <Field.Row label="Stage upload" controlsClass="min-h-ui-sm items-center *:grow-0 *:basis-auto">
-        <Checkbox value={stage} onChange={(value) => (stage = value)} aria-label="Stage upload" />
+        <Checkbox
+          value={storage.remote?.stage ?? false}
+          onChange={(value) => storage.remote && pick({ remote: { ...storage.remote, stage: value } })}
+          aria-label="Stage upload"
+        />
       </Field.Row>
     {/if}
     <Field.Row label="Name">

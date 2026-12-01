@@ -8,6 +8,7 @@ import type { LivePicture, LivePlane, PlanePoint, SpecimenAxis } from '$lib/core
 import { Prefs } from '$lib/ui/prefs';
 
 import type { AutoLevels, ChannelPrefs, Span } from './channel-prefs.svelte';
+import { FrameArrivals } from './frame-arrivals.svelte';
 import type { DecodedLiveFrame, LiveLayer, StagePosition } from './protocol';
 import { type LiveDraw, LiveGpuRenderer } from './render';
 import { LiveStream } from './stream';
@@ -92,6 +93,7 @@ export class LiveView {
   static readonly #VIEWPORT_DELAY_MS = 100;
 
   readonly cameras = new SvelteMap<string, LiveCamera>();
+  readonly arrivals = new FrameArrivals();
   readonly renderer: LiveGpuRenderer;
   /** Goes up with each frame uploaded, so the panels draw again. */
   frames = $state(0);
@@ -103,6 +105,8 @@ export class LiveView {
   // Not reactive: a panel makes its plane's view while it is drawn.
   readonly #views = new Map<string, PlaneView>();
   readonly #viewportTimers = new Map<string, number>();
+  readonly #onVisibility = (): void =>
+    document.hidden ? this.arrivals.hide(performance.now()) : this.arrivals.show(performance.now());
 
   constructor(station: Station, stationId: string, prefs: ChannelPrefs) {
     this.#station = station;
@@ -116,6 +120,7 @@ export class LiveView {
       (camera, layer) => this.#remove(camera, layer),
       () => this.#startOver()
     );
+    document.addEventListener('visibilitychange', this.#onVisibility);
   }
 
   get session(): InstrumentSession | undefined {
@@ -346,12 +351,14 @@ export class LiveView {
   }
 
   dispose(): void {
+    document.removeEventListener('visibilitychange', this.#onVisibility);
     for (const timer of this.#viewportTimers.values()) clearTimeout(timer);
     this.#stream.dispose();
     this.renderer.dispose();
   }
 
   async #show(frame: DecodedLiveFrame): Promise<void> {
+    this.arrivals.arrived(frame.camera, frame.layer, performance.now());
     if (!(await this.renderer.upload(frame))) return;
     let camera = this.cameras.get(frame.camera);
     if (!camera) {
