@@ -26,7 +26,7 @@ from vxl.devices.base import DeviceId
 from vxl.devices.camera import AreaROI, CameraSensor
 from vxl.devices.camera.base import CameraSizing
 from vxl.devices.camera.handle import AreaCameraHandle
-from vxl.devices.signals.generator.base import InputEdges, OwnClock
+from vxl.devices.signals.generator.base import Cycle, InputEdges, OwnClock
 from vxl.instrument.base import Instrument, InstrumentView, KeyedTopics
 from vxl.instrument.config import Stage
 from vxl.instrument.state import ProfileId, StageFollowRule, TaskId
@@ -769,18 +769,18 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
         axis_id = config.stage.device(config.scan.axis)
         axis = hal.stage[config.scan.axis]
         step_pin = chain.waits[axis_id].inputs_on(axis_id)[0]
-        generators = await self._load_generators(profile, chain)
         run, batch = volume.scan, await self._batch_frames(cameras)
         done = 0
         while done < run.count:
             count = min(batch, run.count - done)
+            cycles = await self._load_generators(profile, chain, count)
             batches = await gather_all(*(c.begin_batch(count) for c in cameras.values()), message="arm the cameras")
             self._check_spacing(await axis.arm_steps(run.spacing, count, step_pin), run.spacing)
             if done == 0:
                 await self._lights_on(profile)
-            await self._start_generators(generators, chain, count)
+            await self._start_generators(cycles, chain)
             await self._wait_for_batches(cameras, batches)
-            await self._wait_for_generators(generators, profile, count)
+            await self._wait_for_generators(cycles)
             done += count
 
     async def _software_scan(self, volume: Volume, profile: SPIMProfile, cameras: Cameras) -> None:
@@ -789,7 +789,7 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
         hal, config = self._hal, self._config
         axis = hal.stage[config.scan.axis]
         chain = profile.trigger_chain(config)
-        generators = await self._load_generators(profile, chain)
+        cycles = await self._load_generators(profile, chain, 1)
         run, batch = volume.scan, await self._batch_frames(cameras)
         done = 0
         while done < run.count:
@@ -799,24 +799,25 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
                 await self._lights_on(profile)
             for frame in range(done, done + count):
                 await axis.move_to(run.first + frame * run.spacing, wait=True)
-                await self._start_generators(generators, chain, 1)
-                await self._wait_for_generators(generators, profile, 1)
+                await self._start_generators(cycles, chain)
+                await self._wait_for_generators(cycles)
             await self._wait_for_batches(cameras, batches)
             done += count
 
     async def _sweep_scan(self, volume: Volume, profile: SPIMProfile, cameras: Cameras) -> None:
         """Sweep the scan axis once at the planned speed. Each of its pulses plays 1 cycle of every generator, which
-        triggers 1 frame. The stage cannot wait, so a batch that finds every buffer busy is dropped."""
+        triggers 1 frame; the stage sends the count of pulses, and the generators play until stopped. The stage cannot
+        wait, so a batch that finds every buffer busy is dropped."""
         hal, config = self._hal, self._config
         chain = profile.trigger_chain(config)
         axis = hal.stage[config.scan.axis]
         run = volume.scan
         if run.speed is None:  # refused at Start; narrows the type
             raise RejectedError(f"A sweep of '{volume.task}' has no speed")
-        generators = await self._load_generators(profile, chain)
+        cycles = await self._load_generators(profile, chain, run.count)
         batches = await gather_all(*(c.begin_batch(run.count) for c in cameras.values()), message="arm the cameras")
         await self._lights_on(profile)
-        await self._start_generators(generators, chain, run.count)
+        await self._start_generators(cycles, chain)
         last = run.first + run.spacing * (run.count - 1)
         pulses = Pulses(count=run.count, pin=self._pulse_pin(chain))
         sweep = await axis.sweep(Sweep(first=run.first, last=last, speed=run.speed, pulses=pulses))
@@ -824,7 +825,7 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
         travel = abs(sweep.last - sweep.first) + 2 * await axis.run_up(sweep.speed)
         await axis.wait_until_still(2 * travel / sweep.speed + _SWEEP_SLACK_S)
         await self._wait_for_batches(cameras, batches)
-        await self._wait_for_generators(generators, profile, run.count)
+        await self._wait_for_generators(cycles)
 
     def _check_spacing(self, ran: float | None, planned: float) -> None:
         """Raise when the scan axis runs a spacing other than the planned one, which the plan rounded to the resolution
@@ -852,30 +853,37 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
         camera."""
         return min(await gather_all(*(c.batch_frames() for c in cameras.values()), message="batch sizes"))
 
-    async def _load_generators(self, profile: SPIMProfile, chain: TriggerChain) -> tuple[DeviceId, ...]:
-        """Load each generator of ``profile``: on the pulses of the wire that ``chain`` says starts it, or on its own
-        clock when nothing does."""
+    async def _load_generators(self, profile: SPIMProfile, chain: TriggerChain, count: int) -> dict[DeviceId, Cycle]:
+        """Load each generator of ``profile`` and give back the cycles: on the pulses of the wire that ``chain`` says
+        starts it, whose sender counts them, or ``count`` cycles on its own clock when nothing does."""
+        cycles: dict[DeviceId, Cycle] = {}
         for generator, timeline in profile.timelines.items():
             wire = chain.waits.get(generator)
-            start = OwnClock() if wire is None else InputEdges(pin=wire.inputs_on(generator)[0])
-            await self._hal.signal_generator(generator).load(self._generator_cycle(generator, timeline, start))
-        return tuple(profile.timelines)
+            start = OwnClock(count=count) if wire is None else InputEdges(pin=wire.inputs_on(generator)[0])
+            cycles[generator] = self._generator_cycle(generator, timeline, start)
+            await self._hal.signal_generator(generator).load(cycles[generator])
+        return cycles
 
-    async def _start_generators(self, generators: DeviceIds, chain: TriggerChain, count: int) -> None:
-        """Start ``count`` cycles on each generator: those that wait for pulses first, then the starters of
-        ``chain``."""
+    async def _start_generators(self, cycles: Mapping[DeviceId, Cycle], chain: TriggerChain) -> None:
+        """Start each generator of ``cycles``: those that wait for pulses first, then the starters of ``chain``."""
         first = set(chain.starters)
-        handles = {g: self._hal.signal_generator(g) for g in generators}
-        await gather_all(*(h.start(count) for g, h in handles.items() if g not in first), message="arm the generators")
-        await gather_all(*(h.start(count) for g, h in handles.items() if g in first), message="start the generators")
+        handles = {g: self._hal.signal_generator(g) for g in cycles}
+        await gather_all(*(h.start() for g, h in handles.items() if g not in first), message="arm the generators")
+        await gather_all(*(h.start() for g, h in handles.items() if g in first), message="start the generators")
 
-    async def _wait_for_generators(self, generators: DeviceIds, profile: SPIMProfile, count: int) -> None:
-        """Wait until each generator has played its ``count`` cycles; that also stops it, ready for the next start."""
+    async def _wait_for_generators(self, cycles: Mapping[DeviceId, Cycle]) -> None:
+        """Wait until each generator on its own clock has played its count of cycles, which also stops it. Then stop
+        each generator that pulses start, 1 cycle after: the last pulse has come, and its cycle has ended."""
         hal = self._hal
-        cycle_s = max((float(timeline.duration) for timeline in profile.timelines.values()), default=0.0)
-        timeout_s = count * cycle_s + _GENERATOR_SLACK_S
-        waits = (hal.signal_generator(g).wait_until_done(timeout_s) for g in generators)
+        waits = (
+            hal.signal_generator(g).wait_until_done(c.start.count * c.duration + _GENERATOR_SLACK_S)
+            for g, c in cycles.items()
+            if isinstance(c.start, OwnClock) and c.start.count is not None
+        )
         await gather_all(*waits, message="generators")
+        if edged := {g: c for g, c in cycles.items() if isinstance(c.start, InputEdges)}:
+            await asyncio.sleep(max(c.duration for c in edged.values()))
+            await gather_all(*(hal.signal_generator(g).stop() for g in edged), message="generators")
 
     async def _wait_for_batches(self, cameras: Cameras, batches: Sequence[int]) -> None:
         """Wait until each camera's batch, numbered in ``batches``, is done. A batch that failed raises."""

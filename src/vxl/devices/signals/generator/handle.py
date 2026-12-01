@@ -25,9 +25,9 @@ class GeneratorHandle(DeviceHandle[Generator]):
         """Arm ``cycle``. A generator that was running plays it until it is stopped."""
         await self.call("load", cycle)
 
-    async def start(self, count: int | None = None) -> None:
-        """Play the loaded cycle ``count`` times, or until stopped."""
-        await self.call("start", count)
+    async def start(self) -> None:
+        """Play the loaded cycle, as it says how it starts."""
+        await self.call("start")
 
     async def stop(self) -> None:
         await self.call("stop")

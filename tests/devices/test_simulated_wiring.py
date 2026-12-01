@@ -70,8 +70,8 @@ def test_a_step_scan_takes_1_frame_and_1_step_for_each_cycle(rig: _Rig) -> None:
     rig.z_axis.arm_steps(spacing=2.0, count=5, pin="ttl_in")
     rig.camera.start(frame_count=5, trigger_mode=TriggerMode.ON)
     grabbing = rig.grab(5)
-    rig.generator.arm(rig.cycle(OwnClock()))
-    rig.generator.start(5)
+    rig.generator.arm(rig.cycle(OwnClock(count=5)))
+    rig.generator.start()
     rig.generator.wait_until_done(2.0)
     grabbing.join(2.0)
     rig.camera.stop()
@@ -81,8 +81,8 @@ def test_a_step_scan_takes_1_frame_and_1_step_for_each_cycle(rig: _Rig) -> None:
 
 
 def test_a_camera_started_after_the_generator_misses_its_triggers(rig: _Rig) -> None:
-    rig.generator.arm(rig.cycle(OwnClock()))
-    rig.generator.start(3)
+    rig.generator.arm(rig.cycle(OwnClock(count=3)))
+    rig.generator.start()
     rig.generator.wait_until_done(2.0)
     rig.camera.start(frame_count=3, trigger_mode=TriggerMode.ON)
 
@@ -95,10 +95,10 @@ def test_a_sweep_plays_1_cycle_for_each_pulse_and_takes_1_frame_each(rig: _Rig) 
     rig.camera.start(frame_count=4, trigger_mode=TriggerMode.ON)
     grabbing = rig.grab(4)
     rig.generator.arm(rig.cycle(InputEdges(pin="pfi0")))
-    rig.generator.start(4)
+    rig.generator.start()
     rig.z_axis.sweep(Sweep(first=0, last=300, speed=5_000, pulses=Pulses(count=4, pin="ttl_out")))
-    rig.generator.wait_until_done(2.0)
     grabbing.join(2.0)
+    rig.generator.stop()
     rig.camera.stop()
 
     assert rig.frames == 4

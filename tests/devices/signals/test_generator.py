@@ -61,8 +61,8 @@ async def test_a_new_cycle_while_running_keeps_running_with_only_its_own_pins() 
 
 async def test_a_counted_run_ends_by_itself() -> None:
     _, generator, controller = _controller()
-    await controller.load(_cycle())
-    await controller.start(count=3)  # 3 cycles of 4 samples at 1 kHz: 12 ms
+    await controller.load(_cycle(start=OwnClock(count=3)))
+    await controller.start()  # 3 cycles of 4 samples at 1 kHz: 12 ms
     await controller.wait_until_done(timeout_s=1.0)
     assert (controller.state, await controller._run(lambda: generator.running)) == ("loaded", False)
 
@@ -74,8 +74,9 @@ async def test_what_a_generator_cannot_do_is_refused() -> None:
     with pytest.raises(ValueError, match="no output pins"):
         await controller.load(_cycle({"ao9": [0.0]}))
     await controller.load(_cycle(start=InputEdges(pin="pfi0")))
-    with pytest.raises(NotImplementedError, match="cannot count"):
-        await controller.start(count=2)
+    await controller.start()
+    with pytest.raises(RuntimeError, match="not playing a counted run"):
+        await controller.wait_until_done(timeout_s=1.0)
 
 
 async def test_a_failed_load_leaves_the_generator_empty() -> None:

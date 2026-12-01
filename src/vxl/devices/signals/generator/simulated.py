@@ -9,17 +9,16 @@ from vxl.devices.base import Pin
 from vxl.devices.signals.cards.simulated import SimulatedDaqmx
 from vxl.devices.simulated import SimulatedWiring
 
-from .base import Cycle, Generator, InputEdges
+from .base import Cycle, Generator, InputEdges, OwnClock
 
 
 class SimulatedGenerator(Generator):
     """A generator on a simulated card. It reserves pins on the card as a real one would, keeps the armed cycle, and
-    plays in time: a run of ``count`` cycles takes ``count`` cycle lengths.
+    plays in time: a run of ``count`` cycles on its own clock takes ``count`` cycle lengths.
 
     With ``wiring``, it plays on the simulated wires: each cycle turns its digital wires on and off as its volts do,
-    and a cycle that starts on input edges plays once for each rising edge at its pin.
-    An edge that comes while a cycle plays is missed. Without ``wiring``, nothing sends it edges, so a cycle that
-    starts on input edges runs, but cannot be counted."""
+    and a cycle that starts on input edges plays once for each rising edge at its pin, until stopped. An edge that
+    comes while a cycle plays is missed. Without ``wiring``, nothing sends it edges."""
 
     def __init__(self, device_id: str, *, hub: SimulatedDaqmx, wiring: SimulatedWiring | None = None) -> None:
         super().__init__(device_id=device_id)
@@ -73,17 +72,16 @@ class SimulatedGenerator(Generator):
             ]
             self._edges = sorted(edges)
 
-    def start(self, count: int | None) -> None:
-        if self._armed is None:
+    def start(self) -> None:
+        cycle = self._armed
+        if cycle is None:
             raise RuntimeError(f"{self.id} has no cycle armed")
-        length = self._armed.samples / float(self._armed.sample_rate)
+        count = cycle.start.count if isinstance(cycle.start, OwnClock) else None
         if self._wiring is not None:
-            self._player = _Player(self, self._wiring, self._armed, self._edges, length, count)
+            self._player = _Player(self, self._wiring, cycle, self._edges, cycle.duration, count)
             self._running = True
             return
-        if count is not None and isinstance(self._armed.start, InputEdges):
-            raise NotImplementedError(f"{self.id} cannot count cycles that input edges start")
-        self._ends_at = None if count is None else time.monotonic() + count * length
+        self._ends_at = None if count is None else time.monotonic() + count * cycle.duration
         self._running = True
 
     def stop(self) -> None:

@@ -7,7 +7,7 @@ from collections.abc import Mapping
 from contextlib import suppress
 from typing import Annotated, Literal, Self
 
-from pydantic import Field, model_validator
+from pydantic import Field, PositiveInt, model_validator
 from rigup.device import Device, DeviceController
 from rigup.interface import StreamTier, action, fact, failsafe, stream
 from vxlib.schema import FrozenModel
@@ -21,13 +21,16 @@ type GeneratorState = Literal["empty", "loaded", "running"]
 
 
 class OwnClock(FrozenModel):
-    """Each cycle starts right after the one before, on the generator's own clock."""
+    """Each cycle starts right after the one before, on the generator's own clock: ``count`` cycles, or until stopped
+    when ``count`` is ``None``."""
 
     type: Literal["clock"] = "clock"
+    count: PositiveInt | None = None
 
 
 class InputEdges(FrozenModel):
-    """Each rising edge at ``pin``, an input of the generator, starts 1 cycle."""
+    """Each rising edge at ``pin``, an input of the generator, starts 1 cycle, until stopped. The sender of the edges
+    counts them."""
 
     type: Literal["edges"] = "edges"
     pin: str = Field(min_length=1)
@@ -52,6 +55,11 @@ class Cycle(FrozenModel):
     def samples(self) -> int:
         """The number of samples in 1 cycle."""
         return len(next(iter(self.volts.values())))
+
+    @property
+    def duration(self) -> float:
+        """The time 1 cycle takes, in s."""
+        return self.samples / float(self.sample_rate)
 
 
 class GeneratorController(DeviceController["Generator"], streaming={"fast": 0.1}):
@@ -91,7 +99,7 @@ class GeneratorController(DeviceController["Generator"], streaming={"fast": 0.1}
             await self._run(self.device.arm, cycle)
             self._loaded, self._state = cycle, "loaded"
             if running:
-                await self._run(self.device.start, None)
+                await self._run(self.device.start)
                 self._state = "running"
         except Exception:
             with suppress(Exception):
@@ -99,15 +107,13 @@ class GeneratorController(DeviceController["Generator"], streaming={"fast": 0.1}
             self._loaded, self._state = None, "empty"
             raise
 
-    @action(desc="Play the loaded cycle a number of times, or until stopped")
-    async def start(self, count: int | None = None) -> None:
+    @action(desc="Play the loaded cycle, as it says how it starts")
+    async def start(self) -> None:
         if self._state == "empty":
             raise RuntimeError(f"{self.device.id} has no cycle to start: load one first")
-        if count is not None and count < 1:
-            raise ValueError(f"a count of cycles must be at least 1, got {count}")
         if self._state == "running":
             return
-        await self._run(self.device.start, count)
+        await self._run(self.device.start)
         self._state = "running"
 
     @failsafe(desc="Stop playing; the cycle stays loaded")
@@ -144,8 +150,9 @@ class Generator(Device, kind=DeviceType.GENERATOR, controller=GeneratorControlle
         """Reserve what ``cycle`` needs, and check that it can be played. Raise when it cannot."""
 
     @abstractmethod
-    def start(self, count: int | None) -> None:
-        """Play the armed cycle ``count`` times, or until :meth:`stop` when ``count`` is ``None``."""
+    def start(self) -> None:
+        """Play the armed cycle as its start says: on the generator's own clock, its count of cycles or until
+        :meth:`stop`; or once for each edge at its input pin, until :meth:`stop`."""
 
     @abstractmethod
     def stop(self) -> None:
@@ -157,7 +164,7 @@ class Generator(Device, kind=DeviceType.GENERATOR, controller=GeneratorControlle
 
     @abstractmethod
     def wait_until_done(self, timeout_s: float) -> None:
-        """Wait until a run of a counted number of cycles ends. Raise when the run is not counted."""
+        """Wait until a run on the generator's own clock with a count ends. Raise when the run is not counted."""
 
     def dispose(self) -> None:
         self.release()

@@ -20,10 +20,9 @@ if TYPE_CHECKING:
 class NiGenerator(Generator):
     """A generator on an NI card: 1 analog output task, clocked at the cycle's sample rate.
 
-    - With :class:`OwnClock`, the task plays the cycle's samples over and over with no gap, forever or for a counted
-      number of cycles.
-    - With :class:`InputEdges`, each rising edge at the input pin starts 1 cycle. A run that input edges start cannot
-      be counted yet.
+    - With :class:`OwnClock`, the task plays the cycle's samples over and over with no gap, for its count of cycles or
+      until stopped.
+    - With :class:`InputEdges`, each rising edge at the input pin starts 1 cycle, until stopped.
 
     Arming reserves the cycle's pins and input on the card. The task itself is built when the generator starts, so
     its timing and samples are set once, before it runs."""
@@ -54,12 +53,10 @@ class NiGenerator(Generator):
         self._lease = self._hub.reserve_ao_task(self.id, tuple(cycle.volts), hardware_timed=True, input_pfis=inputs)
         self._armed = cycle
 
-    def start(self, count: int | None) -> None:
+    def start(self) -> None:
         cycle, lease = self._armed, self._lease
         if cycle is None or lease is None:
             raise RuntimeError(f"{self.id} has no cycle armed")
-        if count is not None and isinstance(cycle.start, InputEdges):
-            raise NotImplementedError(f"{self.id} cannot count cycles that input edges start yet")
         task = Task(f"{self.id}_ao")
         self._task = task
         try:
@@ -67,13 +64,13 @@ class NiGenerator(Generator):
                 task.ao_channels.add_ao_voltage_chan(path)
             rate = float(cycle.sample_rate)
             match cycle.start:
-                case OwnClock() if count is None:
+                case OwnClock(count=None):
                     task.timing.cfg_samp_clk_timing(
                         rate=rate, sample_mode=AcquisitionType.CONTINUOUS, samps_per_chan=cycle.samples
                     )
-                case OwnClock():
+                case OwnClock(count=int(count)):
                     task.timing.cfg_samp_clk_timing(
-                        rate=rate, sample_mode=AcquisitionType.FINITE, samps_per_chan=cycle.samples * (count or 1)
+                        rate=rate, sample_mode=AcquisitionType.FINITE, samps_per_chan=cycle.samples * count
                     )
                 case InputEdges():
                     task.timing.cfg_samp_clk_timing(
@@ -91,7 +88,7 @@ class NiGenerator(Generator):
         except Exception:
             self._close_task()
             raise
-        self._counted = count is not None
+        self._counted = isinstance(cycle.start, OwnClock) and cycle.start.count is not None
 
     def stop(self) -> None:
         if self._task is not None:
