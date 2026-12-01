@@ -2,11 +2,13 @@
 
 import importlib
 from collections.abc import Mapping
-from typing import Annotated, Any, Literal, get_args
+from typing import Annotated, Any, ClassVar, Literal, get_args
 
 from pydantic import BaseModel, BeforeValidator, Field, PlainSerializer
 from pydantic.fields import FieldInfo
 from pydantic.json_schema import GenerateJsonSchema, JsonSchemaMode
+
+from vxl.storage import PathTemplate
 
 BASE_METADATA_SCHEMA = "vxl.metadata.ExperimentMetadata"
 
@@ -45,9 +47,14 @@ class ExperimentMetadata(BaseModel):
     for fields that should remain editable after acquisition starts, and ``required()`` for fields that must be filled
     in before one starts. A nested model is a group of fields. At most 1
     field is made with ``key()``; a class with more raises :class:`TypeError` when it is defined.
+
+    ``path_template`` names the folders of each task inside the run's folder, as a :class:`~vxl.storage.PathTemplate`
+    of the run's values, ``{__task__}`` and the class's own fields, dotted into groups. A class whose template uses
+    another name raises :class:`TypeError` when it is defined.
     """
 
     model_config = {"extra": "forbid"}
+    path_template: ClassVar[str] = "{__task__}"
 
     notes: str = annotation(default="", description="Experiment notes")
 
@@ -56,6 +63,24 @@ class ExperimentMetadata(BaseModel):
         super().__pydantic_init_subclass__(**kwargs)
         if len(keys := cls._marked("isKey")) > 1:
             raise TypeError(f"{cls.__name__} has more than 1 key field: {sorted(keys)}")
+        try:
+            template = PathTemplate(cls.path_template)
+        except ValueError as error:
+            raise TypeError(f"{cls.__name__}.path_template: {error}") from error
+        allowed = PathTemplate.RUN_VALUES | {PathTemplate.TASK}
+        if unknown := sorted(name for name in template.names if name not in allowed and not cls._has_field(name)):
+            raise TypeError(f"{cls.__name__}.path_template names no field {', '.join(unknown)}")
+
+    @classmethod
+    def _has_field(cls, dotted: str) -> bool:
+        """Whether ``dotted`` names a field of the class, a dotted name a field of a group."""
+        form: type[BaseModel] | None = cls
+        for part in dotted.split("."):
+            info = None if form is None else form.model_fields.get(part)
+            if info is None:
+                return False
+            form = ExperimentMetadata._group(info)
+        return True
 
     @classmethod
     def _marked(cls, mark: str) -> set[str]:

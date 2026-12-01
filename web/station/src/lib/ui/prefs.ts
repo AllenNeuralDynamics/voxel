@@ -15,6 +15,7 @@ export class Prefs {
   static readonly stageView = new PrefGroup('stage-view');
   static readonly liveView = new PrefGroup('live-view');
   static readonly timingView = new PrefGroup('timing-view');
+  static readonly diagnostics = new PrefGroup('diagnostics');
 
   static readonly GROUPS: readonly { group: PrefGroup; label: string; deletes?: boolean }[] = [
     { group: appearancePrefs, label: 'Appearance' },
@@ -27,8 +28,13 @@ export class Prefs {
     { group: Prefs.stageView, label: 'Stage view' },
     { group: Prefs.liveView, label: 'Live view' },
     { group: Prefs.timingView, label: 'Timing view' },
+    { group: Prefs.diagnostics, label: 'Diagnostics' },
     { group: Prefs.myColormaps, label: 'Delete my colormaps and groups', deletes: true }
   ];
+
+  /** The log's lowest level shown, as a Python logging level, and whether long lines wrap. */
+  static readonly logLevel = Prefs.diagnostics.pref<10 | 20 | 30 | 40>('log-level', 20);
+  static readonly logWrap = Prefs.diagnostics.pref<boolean>('log-wrap', false);
 
   static readonly SPATIAL_UNITS: SpatialUnit[] = ['mm', 'um'];
 

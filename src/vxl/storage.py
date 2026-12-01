@@ -1,11 +1,15 @@
-"""Where acquisitions write: the storage that a person asks for, the places where each image lands, and a check
-that a computer can write there."""
+"""Where acquisitions write: the storage that a person asks for, the templates that name its folders, the places
+where each image lands, and a check that a computer can write there."""
 
+import datetime
+import re
+import string
+from collections.abc import Mapping
 from enum import StrEnum
 from pathlib import PurePosixPath
-from typing import Annotated, Literal, Self
+from typing import Annotated, Any, Literal
 
-from pydantic import Field, model_validator
+from pydantic import Field
 from vxlib.schema import FrozenModel
 
 
@@ -19,19 +23,112 @@ class RemoteTarget(FrozenModel):
 
 
 class StorageSpec(FrozenModel):
-    """Where an acquisition writes: ``path`` under each computer's storage root, or under ``remote``. It holds no
-    machine's paths, so every computer resolves it to its own."""
+    """Where an acquisition writes: each computer's own storage root, or ``remote``. It holds no machine's paths, so
+    every computer resolves it to its own; the folders under it come from :class:`PathTemplate`."""
 
-    path: PurePosixPath
     remote: RemoteTarget | None = None
 
-    @model_validator(mode="after")
-    def _check_path(self) -> Self:
-        if self.path.is_absolute() or ".." in self.path.parts:
-            raise ValueError("path must be relative and stay under the storage root")
-        if not self.path.parts:
-            raise ValueError("path must not be empty")
-        return self
+
+class PathTemplate:
+    """Text that names folders, with ``{name}`` places that :meth:`fill` fills in from values. ``/`` divides it into
+    levels, and a dotted name reaches into a group of values. A filled-in value has each run of characters other than
+    letters, digits, ``.``, ``_`` and ``-`` replaced by ``-``, so it never adds a level. An empty value takes 1
+    separator next to it along, the one before it first, and a level left empty is dropped. Only
+    ``{__start_time__}`` takes a format: time codes that every platform has, such as ``{__start_time__:%Y-%m-%d}``;
+    without one it is ``%Y%m%d-%H%M%S``. Raises :class:`ValueError` for text that is not a template."""
+
+    START_TIME = "__start_time__"
+    ACQUISITION = "__acquisition__"
+    INSTRUMENT = "__instrument__"
+    TASK = "__task__"
+    RUN_VALUES = frozenset({START_TIME, ACQUISITION, INSTRUMENT})
+    """The values of a run that every template may use: when it started, its name, and the instrument."""
+    RUN_FOLDER = "{__instrument__}_{__start_time__}_{__acquisition__}"
+    """The folder of a run when a station names none."""
+    TIME_FORMAT = "%Y%m%d-%H%M%S"
+    MAX_LEVEL_BYTES = 255
+    """The longest folder name that common file systems take."""
+
+    # The codes of the C89 standard, which every platform's strftime has.
+    _TIME_CODES = frozenset("aAbBcdHIjmMpSUwWxXyYZ%")
+    _SEPARATORS = "_-."
+    _UNSAFE = re.compile(r"[^\w.-]+")
+
+    def __init__(self, text: str) -> None:
+        self.text = text
+        self._levels: list[list[str | tuple[str, str]]] = [[]]
+        try:
+            parsed = list(string.Formatter().parse(text))
+        except ValueError as error:
+            raise ValueError(f"{text!r} is not a template: {error}") from error
+        for literal, name, given, conversion in parsed:
+            spec = given or ""
+            first, *rest = literal.split("/")
+            self._levels[-1].append(first)
+            self._levels += [list[str | tuple[str, str]]([part]) for part in rest]
+            if name is None:
+                continue
+            if not name or not all(part.isidentifier() for part in name.split(".")):
+                raise ValueError(f"{text!r}: {{{name}}} is not a name")
+            if conversion is not None:
+                raise ValueError(f"{text!r}: {{{name}!{conversion}}} takes no conversion")
+            if spec and name != self.START_TIME:
+                raise ValueError(f"{text!r}: only {{{self.START_TIME}}} takes a format, not {{{name}}}")
+            if bad := sorted(set(re.findall(r"%(.)", spec)) - self._TIME_CODES):
+                raise ValueError(f"{text!r}: time codes {', '.join('%' + code for code in bad)} differ by platform")
+            self._levels[-1].append((name, spec))
+        for level in self._levels:
+            if all(isinstance(piece, str) for piece in level) and "".join(map(str, level)) in ("", ".", ".."):
+                raise ValueError(f"{text!r} has a level that names no folder")
+
+    @property
+    def names(self) -> frozenset[str]:
+        """Each name it fills in, dotted as written."""
+        return frozenset(piece[0] for level in self._levels for piece in level if isinstance(piece, tuple))
+
+    @property
+    def depth(self) -> int:
+        """How many levels it has."""
+        return len(self._levels)
+
+    def fill(self, values: Mapping[str, Any], placeholders: Mapping[str, str] | None = None) -> PurePosixPath:
+        """The folders that ``values`` fill it in to. ``values[START_TIME]`` is a :class:`datetime.datetime`; a name
+        that ``values`` lacks is empty. A name in ``placeholders`` shows its text there as written, such as
+        ``{start time}`` for a value that is not known yet."""
+        folders = [folder for level in self._levels if (folder := self._fill_level(level, values, placeholders or {}))]
+        return PurePosixPath(*folders)
+
+    def _fill_level(
+        self, level: list[str | tuple[str, str]], values: Mapping[str, Any], placeholders: Mapping[str, str]
+    ) -> str:
+        pieces = [
+            piece if isinstance(piece, str) else placeholders.get(piece[0]) or self._value(piece, values)
+            for piece in level
+        ]
+        kinds = [isinstance(piece, str) for piece in level]
+        for at, piece in enumerate(pieces):
+            if kinds[at] or piece:
+                continue
+            before = next((i for i in range(at - 1, -1, -1) if kinds[i]), None)
+            after = next((i for i in range(at + 1, len(pieces)) if kinds[i]), None)
+            if before is not None and pieces[before][-1:] in tuple(self._SEPARATORS):
+                pieces[before] = pieces[before][:-1]
+            elif after is not None and pieces[after][:1] in tuple(self._SEPARATORS):
+                pieces[after] = pieces[after][1:]
+        return "".join(pieces)
+
+    def _value(self, place: tuple[str, str], values: Mapping[str, Any]) -> str:
+        name, spec = place
+        found: Any = values
+        for part in name.split("."):
+            found = found.get(part) if isinstance(found, Mapping) else None
+        if isinstance(found, datetime.datetime):
+            text = found.strftime(spec or self.TIME_FORMAT)
+        elif isinstance(found, list | tuple):
+            text = "-".join(str(item) for item in found)
+        else:
+            text = "" if found is None else str(found)
+        return self._UNSAFE.sub("-", text).strip("-.")
 
 
 class StorageStatus(FrozenModel):

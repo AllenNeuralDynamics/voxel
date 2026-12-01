@@ -2,17 +2,19 @@ import datetime
 import logging
 from collections.abc import AsyncIterator
 from pathlib import Path, PurePosixPath
-from typing import Any
+from typing import Any, ClassVar
 from uuid import UUID, uuid4
 
 import pytest
-from vxlib.issues import Problems
+from pydantic import ValidationError
+from vxlib.issues import Level, Problems
 from vxlib.vector import Transform, Vec3D
 
 from vxl import system as system_module
 from vxl.instrument.base import Instrument
 from vxl.instrument.config import InstrumentConfig
 from vxl.instrument.state import InstrumentState
+from vxl.metadata import ExperimentMetadata
 from vxl.records import Acquisition, Image, Visit
 from vxl.station.config import StationConfig
 from vxl.station.errors import NotFoundError, RejectedError
@@ -152,7 +154,8 @@ async def test_opening_the_station_keeps_its_log_and_ends_acquisitions_left_open
         operator="ana",
         host="rig",
         created_at=datetime.datetime.now(tz=datetime.UTC),
-        storage=StorageSpec(path=PurePosixPath("runs/1")),
+        storage=StorageSpec(),
+        folder=PurePosixPath("runs/1"),
         instrument_config={"id": "bench"},
         instrument_state={},
         visits=[Visit(task="a", profile="main", channels={"main": {"camera": Image(transform=_TRANSFORM)}})],
@@ -164,3 +167,30 @@ async def test_opening_the_station_keeps_its_log_and_ends_acquisitions_left_open
     logging.getLogger("vxl.test_station").warning("kept")
     await station.records.logs.mark()  # wait until the line is stored
     assert "kept" in [entry.message for entry in await station.records.logs.tail()]
+
+
+def test_a_run_folder_names_1_folder_from_the_run_values_with_its_start_time() -> None:
+    for text, match in [
+        ("{__instrument__}/{__start_time__}", "more than 1 folder"),
+        ("{subject_id}_{__start_time__}", "not values of a run"),
+        ("{__instrument__}", "needs {__start_time__}"),
+    ]:
+        with pytest.raises(ValidationError, match=match):
+            StationConfig(id=uuid4(), name="scope", run_folder=text)
+
+
+def test_a_metadata_form_that_names_no_class_is_left_out_with_a_warning() -> None:
+    config = StationConfig(id=uuid4(), name="scope", metadata_schemas={"Lab": "no_such_module.LabMetadata"})
+
+    assert config.metadata_menu() == {"Base": "vxl.metadata.ExperimentMetadata"}
+    assert [(problem.code, problem.level, problem.loc) for problem in config.problems()] == [
+        ("station.metadata_schema", Level.WARNING, ("metadata_schemas", "Lab"))
+    ]
+    assert Station(config).view.value.problems == list(config.problems())
+
+
+def test_a_metadata_class_whose_template_names_no_field_cannot_be_defined() -> None:
+    with pytest.raises(TypeError, match="names no field subject"):
+
+        class _Lab(ExperimentMetadata):
+            path_template: ClassVar[str] = "{subject}_{__task__}"

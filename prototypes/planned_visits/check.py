@@ -246,7 +246,7 @@ class Main:
         with tempfile.TemporaryDirectory() as d:
             tmp = Path(d)
             folder = InstrumentFolder.create(rig.data(), "bench", tmp)
-            records = Records(tmp / "r.sqlite3", resolve_root=lambda s: tmp / s.path.as_posix())
+            records = Records(tmp / "r.sqlite3", resolve_root=lambda _s: tmp / "data")
             system = System(store=tmp / "data", scratch=tmp / "s", remotes={}, max_ram_fraction=0.1)
             microscope = Microscope(folder, records=records, system=system)
             await microscope.open()

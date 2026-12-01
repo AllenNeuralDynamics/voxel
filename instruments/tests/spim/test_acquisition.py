@@ -2,6 +2,7 @@
 
 import asyncio
 import copy
+import json
 import shutil
 import uuid
 from collections.abc import AsyncIterator
@@ -30,7 +31,7 @@ from vxl.web.station.topics import StationTopics
 
 from .support import simulated, template
 
-_STORAGE = StorageSpec(path=PurePosixPath("runs/1"))
+_STORAGE = StorageSpec()
 
 
 def _wired(data: dict[str, Any]) -> dict[str, Any]:
@@ -62,7 +63,7 @@ async def _open(
     data: dict[str, Any], tmp_path: Path, *, depth_um: float = 4, points: tuple[tuple[float, float], ...] = ((0, 0),)
 ) -> Microscope:
     folder = InstrumentFolder.create(template(data), "left", tmp_path)
-    records = Records(tmp_path / "records.sqlite3", resolve_root=lambda spec: tmp_path / "data" / spec.path)
+    records = Records(tmp_path / "records.sqlite3", resolve_root=lambda _spec: tmp_path / "data")
     system = System(store=tmp_path / "data", scratch=tmp_path / "scratch", remotes={}, max_ram_fraction=0.1)
     microscope = Microscope(folder, records=records, system=system)
     await microscope.open()
@@ -96,8 +97,10 @@ async def _finish(microscope: Microscope) -> None:
             await asyncio.sleep(0.05)
 
 
-async def test_a_step_scan_takes_every_frame_and_records_a_completed_visit(stepping: Microscope) -> None:
-    acquisition_id = await stepping.start_acquisition(_STORAGE, "ana")
+async def test_a_step_scan_takes_every_frame_and_records_a_completed_visit(
+    stepping: Microscope, tmp_path: Path
+) -> None:
+    acquisition_id = await stepping.start_acquisition(_STORAGE, "ana", name="beads")
     assert [activity.kind for activity in stepping.view.value.activities] == ["acquisition"]
     await _finish(stepping)
 
@@ -105,7 +108,21 @@ async def test_a_step_scan_takes_every_frame_and_records_a_completed_visit(stepp
     assert stored.status == "completed"
     assert [visit.image_status("camera") for visit in stored.visits] == ["completed"]
     location = stored.visits[0].images()["camera"].locations[0]
-    assert "000000/gfp/gfp/camera" in str(location.model_dump())  # visit, profile, channel, camera
+    assert stored.name == "beads"
+    assert stored.folder.name.endswith("_beads")
+    assert stored.visits[0].folder == PurePosixPath("brain")
+    image = Path(location.model_dump()["path"])
+    assert image.as_posix().endswith(f"/{stored.folder}/brain/000000/gfp/gfp/camera.ome.zarr")
+    attributes = json.loads((image / "zarr.json").read_text())["attributes"]
+    assert attributes["voxel"] == {
+        "acquisition": str(acquisition_id),
+        "visit": 0,
+        "task": "brain",
+        "profile": "gfp",
+        "channel": "gfp",
+        "camera": "camera",
+    }
+    assert (tmp_path / "data" / stored.folder / ".voxel" / "acquisition.json").is_file()
     assert stored.visits[0].location_status("camera") == "available"
     assert stored.visits[0].images()["camera"].closed_at is not None
     assert stepping.view.value.power_mode == "full"
@@ -252,7 +269,7 @@ async def test_a_task_left_outside_a_narrowed_specimen_range_stops_only_the_star
     data["stage"]["x"]["specimen"] = [100, 200]
     folder = InstrumentFolder.create(template(data), "right", tmp_path)
     shutil.copy(tmp_path / "left.voxel" / "state.json", folder.home / "state.json")
-    records = Records(tmp_path / "records.sqlite3", resolve_root=lambda spec: tmp_path / "data" / spec.path)
+    records = Records(tmp_path / "records.sqlite3", resolve_root=lambda _spec: tmp_path / "data")
     system = System(store=tmp_path / "data", scratch=tmp_path / "scratch", remotes={}, max_ram_fraction=0.1)
     microscope = Microscope(InstrumentFolder.read(folder.home), records=records, system=system)
     await microscope.open()
@@ -293,8 +310,8 @@ async def test_the_start_runs_the_plan_that_was_shown_and_refuses_one_that_chang
     assert view.plan_fingerprint not in (None, shown)
 
     with pytest.raises(StaleError):
-        await stepping.start_acquisition(_STORAGE, "ana", shown)
-    acquisition_id = await stepping.start_acquisition(_STORAGE, "ana", view.plan_fingerprint)
+        await stepping.start_acquisition(_STORAGE, "ana", plan_fingerprint=shown)
+    acquisition_id = await stepping.start_acquisition(_STORAGE, "ana", plan_fingerprint=view.plan_fingerprint)
     await _finish(stepping)
 
     stored = await stepping._records.acquisitions.get(acquisition_id)
@@ -325,7 +342,7 @@ async def test_a_task_saved_before_the_open_is_planned_once_the_cameras_report(
     await first.close()
 
     folder = InstrumentFolder.read(next(tmp_path.rglob("rig.yaml")).parent)
-    records = Records(tmp_path / "again.sqlite3", resolve_root=lambda spec: tmp_path / "data" / spec.path)
+    records = Records(tmp_path / "again.sqlite3", resolve_root=lambda _spec: tmp_path / "data")
     system = System(store=tmp_path / "data", scratch=tmp_path / "scratch", remotes={}, max_ram_fraction=0.1)
     again = Microscope(folder, records=records, system=system)
     assert isinstance(again.view.value.planned_tasks["brain"], Unplanned)  # no camera has reported yet
@@ -396,3 +413,14 @@ async def test_a_writer_that_does_not_fit_in_memory_refuses_the_start_and_keeps_
 
     assert [(problem.code, problem.loc) for problem in caught.value.problems] == [("writer.memory", ("writer",))]
     assert [activity.kind for activity in stepping.view.value.activities] == ["preview"]
+
+
+async def test_the_folder_preview_names_the_run_and_each_task_with_a_placeholder_for_the_start_time(
+    stepping: Microscope,
+) -> None:
+    folders = await stepping.acquisition_folders("beads")
+
+    run, task = folders["brain"].split("/")
+    assert run == f"{stepping.view.value.config.name}_{{start time}}_beads"
+    assert task == "brain"
+    assert json.loads(json.dumps(folders)) == folders

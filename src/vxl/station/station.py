@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, Self
 from uuid import UUID, uuid4
 
 from pydantic import Field, SerializeAsAny, model_validator
+from vxlib.issues import Problem
 from vxlib.reactivity import Cell, Emitter, Readable
 from vxlib.schema import FrozenModel, check_identifier
 
@@ -57,11 +58,13 @@ class SessionView(FrozenModel):
 
 
 class StationView(FrozenModel):
-    """The live station as a screen sees it: its phase, its open session, and its last error."""
+    """The live station as a screen sees it: its phase, its open session, its last error, and what is wrong with its
+    config that it works around."""
 
     status: StationStatus = StationStatus.IDLE
     session: SessionView | None = None
     error: str | None = None
+    problems: list[Problem] = Field(default_factory=list[Problem])
 
     @model_validator(mode="after")
     def _validate_session_lifecycle(self) -> Self:
@@ -105,7 +108,8 @@ class Station:
         self._instrument: AnyInstrument | None = None
         self._session_info: SessionInfo | None = None
         self._session_teardowns: list[Teardown] = []
-        self._view = Cell(StationView())
+        self._problems = list(config.problems())
+        self._view = Cell(self._viewed())
         self._live = Emitter[LiveSourceEmission | LiveStreamEnded]()
         self._lifecycle_lock = asyncio.Lock()
         self._leases_released = asyncio.Condition(self._lifecycle_lock)
@@ -126,6 +130,10 @@ class Station:
     def view(self) -> Readable[StationView]:
         """The live station as a screen sees it."""
         return self._view
+
+    def _viewed(self, **fields: Any) -> StationView:
+        """A view of the station with ``fields``, keeping the config's problems."""
+        return StationView(problems=self._problems, **fields)
 
     @property
     def live(self) -> Subscribable[LiveSourceEmission | LiveStreamEnded]:
@@ -205,11 +213,13 @@ class Station:
             if not instrument_home.is_dir():
                 raise NotFoundError(f"No instrument '{instrument_name}' under {self.instruments_dir}")
 
-            await self._view.set(StationView(status=StationStatus.OPENING))
+            await self._view.set(self._viewed(status=StationStatus.OPENING))
             instrument: AnyInstrument | None = None
             try:
                 folder = self.inspect(instrument_name)
-                instrument = folder.instrument(records=self._records, system=self._config)
+                instrument = folder.instrument(
+                    records=self._records, system=self._config, run_folder=self._config.run_folder
+                )
                 await instrument.open()
                 self._instrument = instrument
                 session_id = uuid4()
@@ -224,7 +234,7 @@ class Station:
                 await self._teardown_failed_launch(instrument, launch_error)
                 raise
 
-            await self._view.set(StationView(status=StationStatus.ACTIVE, session=session_view))
+            await self._view.set(self._viewed(status=StationStatus.ACTIVE, session=session_view))
             return session_view.info
 
     @asynccontextmanager
@@ -278,7 +288,7 @@ class Station:
                 if self._log_capture is not None:
                     await self._log_capture.aclose()
                     self._log_capture = None
-            await self._view.set(StationView(status=StationStatus.CLOSED))
+            await self._view.set(self._viewed(status=StationStatus.CLOSED))
 
     async def _close_session_locked(self, expected_session_id: UUID | None = None) -> None:
         view = self._view.value
@@ -302,17 +312,17 @@ class Station:
             raise RuntimeError("cannot close an instrument session from a task holding its lease")
 
         try:
-            await self._view.set(StationView(status=StationStatus.CLOSING, session=session_view))
+            await self._view.set(self._viewed(status=StationStatus.CLOSING, session=session_view))
             async with asyncio.timeout(self._lease_drain_timeout_s):
                 await self._leases_released.wait_for(lambda: not self._instrument_leases)
         except TimeoutError as error:
             current_session = self._view.value.session or session_view
-            await self._view.set(StationView(status=StationStatus.ACTIVE, session=current_session))
+            await self._view.set(self._viewed(status=StationStatus.ACTIVE, session=current_session))
             msg = f"instrument session still has active leases after {self._lease_drain_timeout_s:g} seconds"
             raise BusyError(msg) from error
         except BaseException:
             current_session = self._view.value.session or session_view
-            await self._view.set(StationView(status=StationStatus.ACTIVE, session=current_session))
+            await self._view.set(self._viewed(status=StationStatus.ACTIVE, session=current_session))
             raise
 
         instrument = self._instrument
@@ -325,7 +335,7 @@ class Station:
         except BaseException as error:
             current_session = self._view.value.session or session_view
             await self._view.set(
-                StationView(
+                self._viewed(
                     status=StationStatus.FAULTED,
                     session=current_session,
                     error=_describe_error(error),
@@ -334,7 +344,7 @@ class Station:
             raise
 
         self._instrument = None
-        await self._view.set(StationView())
+        await self._view.set(self._viewed())
 
     async def _refresh_session_view(self, _value: object) -> None:
         instrument = self._instrument
@@ -344,7 +354,7 @@ class Station:
         if current.status not in {StationStatus.ACTIVE, StationStatus.CLOSING}:
             return
         await self._view.set(
-            StationView(
+            self._viewed(
                 status=current.status,
                 session=self._build_session_view(instrument),
                 error=current.error,
@@ -359,7 +369,7 @@ class Station:
 
         if instrument is None:
             self._instrument = None
-            await self._view.set(StationView(status=StationStatus.IDLE, error=_describe_error(launch_error)))
+            await self._view.set(self._viewed(status=StationStatus.IDLE, error=_describe_error(launch_error)))
             return
 
         try:
@@ -367,7 +377,7 @@ class Station:
         except BaseException as cleanup_error:
             self._instrument = instrument
             await self._view.set(
-                StationView(
+                self._viewed(
                     status=StationStatus.FAULTED,
                     error=(
                         f"session open failed ({_describe_error(launch_error)}); "
@@ -378,7 +388,7 @@ class Station:
             raise cleanup_error from launch_error
 
         self._instrument = None
-        await self._view.set(StationView(status=StationStatus.IDLE, error=_describe_error(launch_error)))
+        await self._view.set(self._viewed(status=StationStatus.IDLE, error=_describe_error(launch_error)))
 
     def _instrument_home(self, instrument_name: str) -> Path:
         try:

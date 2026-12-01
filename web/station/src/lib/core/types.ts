@@ -213,7 +213,14 @@ export interface LogEntry {
   message: string;
   node_id: string | null;
   attributes: Record<string, unknown>;
-  exception: unknown;
+  exception: LogException | null;
+}
+
+export interface LogException {
+  kind: string;
+  message: string;
+  traceback: string;
+  truncated: boolean;
 }
 
 /** A kind of activity can add fields. */

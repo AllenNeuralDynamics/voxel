@@ -32,6 +32,7 @@ _EXAMPLES: dict[str, Mapping[str, Any] | Callable[[BasicInstrument], Mapping[str
     "set_power": {"device": "laser", "value": 50.0},
     "set_dim_power": {"device": "laser", "value": 5.0},
     "stage_position": {},
+    "acquisition_folders": {"name": "beads"},
     "set_position_rule": {"device_id": "fw", "rule": "GFP"},
     "set_metadata_class": {"cls": "vxl.metadata.ExperimentMetadata"},
     "save_as_default_state": {"paths": [["positions"]]},

@@ -39,8 +39,8 @@ class _Writer:
     async def check_writable(self, _storage: StorageSpec) -> None:
         return
 
-    async def open_image(self, *, storage: StorageSpec, subpath: PurePosixPath, **_kwargs: object) -> LocalLocation:
-        target = self._root / storage.path.as_posix() / f"{subpath.as_posix()}.ome.zarr"
+    async def open_image(self, *, subpath: PurePosixPath, **_kwargs: object) -> LocalLocation:
+        target = self._root / f"{subpath.as_posix()}.ome.zarr"
         return LocalLocation(
             role=LocationRole.DESTINATION,
             status=LocationStatus.WRITING,

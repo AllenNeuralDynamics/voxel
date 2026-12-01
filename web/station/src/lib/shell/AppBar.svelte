@@ -258,11 +258,19 @@
         >Stop the acquisition first</span
       >{/if}
     <!-- The wrapper holds the tooltip, since a disabled button shows none in some browsers. -->
-    <span class="inline-flex shrink-0" title={fatal > 0 ? `Cannot open: ${plural(fatal, 'fatal problem')}` : undefined}>
+    {@const faulted = station.status === 'faulted'}
+    <span
+      class="inline-flex shrink-0"
+      title={faulted
+        ? 'Cannot open: the station is faulted'
+        : fatal > 0
+          ? `Cannot open: ${plural(fatal, 'fatal problem')}`
+          : undefined}
+    >
       <Button
         size="sm"
         class="shrink-0"
-        disabled={fatal > 0 || station.status === 'opening' || selection.running}
+        disabled={faulted || fatal > 0 || station.status === 'opening' || selection.running}
         onclick={() => closed && selection.askToOpen(closed)}
         >{station.status === 'opening' ? 'Opening…' : 'Open'}</Button
       >

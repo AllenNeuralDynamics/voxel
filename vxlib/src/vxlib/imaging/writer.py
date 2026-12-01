@@ -7,9 +7,9 @@ An image is a stack of 2D frames. Array axis 0 counts the frames; where each pix
 
 import threading
 from abc import ABC, abstractmethod
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from contextlib import AbstractContextManager
-from typing import Literal, Self
+from typing import Any, Literal, Self
 
 import numpy as np
 from pydantic import BaseModel, Field, model_validator
@@ -123,11 +123,12 @@ class ImageWriter[S: BaseModel, T](ABC):
         settings: S,
         ram_bytes: int,
         when_full: WhenFull = "wait",
+        attributes: Mapping[str, Any] | None = None,
     ) -> T:
         """Open 1 image at ``target``, of ``transform.shape[0]`` frames of ``size`` pixels, and give back where the
         image itself is written. Use at most ``ram_bytes`` of memory for buffers. ``when_full`` says what a batch
-        that finds every buffer busy does: wait, or drop all its frames. Raise ``ValueError`` when ``size`` does not
-        match ``transform.shape[1:]``."""
+        that finds every buffer busy does: wait, or drop all its frames. ``attributes`` go into the image's own
+        metadata, each under its key. Raise ``ValueError`` when ``size`` does not match ``transform.shape[1:]``."""
 
     @abstractmethod
     def memory_for(self, dtype: Dtype, transform: Transform, settings: S, ram_bytes: int) -> ImageMemory:

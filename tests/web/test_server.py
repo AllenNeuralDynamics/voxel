@@ -66,7 +66,7 @@ async def front(tmp_path: Path) -> AsyncIterator[_Front]:
         *FeedSockets(publisher).routes("/api/stations/s"),
         Route("/api/stations/s/{path:path}", _echo, methods=["PATCH"]),
     ]
-    records = Records(tmp_path / "records.sqlite3", resolve_root=lambda spec: tmp_path / "store" / spec.path)
+    records = Records(tmp_path / "records.sqlite3", resolve_root=lambda _spec: tmp_path / "store")
     (tmp_path / "store").mkdir()
     (tmp_path / "store" / "image.bin").write_bytes(bytes(range(100)))
     (tmp_path / "web").mkdir()
@@ -253,7 +253,8 @@ def _acquisition(created_at: datetime.datetime, instrument: str = "bench") -> Ac
         operator="ana",
         host="rig",
         created_at=created_at,
-        storage=StorageSpec(path=PurePosixPath("runs/1")),
+        storage=StorageSpec(),
+        folder=PurePosixPath("runs/1"),
         instrument_config={"id": instrument},
         instrument_state={},
         visits=[Visit(task="a", profile="main", channels={"main": {"camera": Image(transform=_TRANSFORM)}})],

@@ -48,7 +48,7 @@ async def test_a_simulated_template_opens(name: str, tmp_path: Path) -> None:
     assert folder.ok, folder.problems
     rig = (folder.home / "rig.yaml").read_text()
     assert (rig.count("&wiring"), rig.count("*wiring"), "# simulated drivers" in rig) == (1, 1, True)
-    records = Records(tmp_path / "records.sqlite3", resolve_root=lambda spec: tmp_path / spec.path.as_posix())
+    records = Records(tmp_path / "records.sqlite3", resolve_root=lambda _spec: tmp_path)
     system = System(store=tmp_path / "data", scratch=tmp_path / "scratch", remotes={}, max_ram_fraction=0.1)
     microscope = Microscope(folder, records=records, system=system)
     await microscope.open()

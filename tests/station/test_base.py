@@ -95,7 +95,7 @@ def _folder(
 
 
 def _instrument(tmp_path: Path, rig: dict[str, Any]) -> _Bench:
-    records = Records(tmp_path / "records.sqlite3", resolve_root=lambda spec: tmp_path / spec.path.as_posix())
+    records = Records(tmp_path / "records.sqlite3", resolve_root=lambda _spec: tmp_path)
     system = System(store=tmp_path / "data", scratch=tmp_path / "scratch", remotes={}, max_ram_fraction=0.1)
     return _Bench(_folder(tmp_path, rig, _Bench), records=records, system=system)
 
@@ -374,7 +374,7 @@ def test_a_state_file_whose_plan_cannot_be_read_keeps_the_instrument_from_openin
     folder = _create(tmp_path, f"{__name__}._Bench")
     task = {"id": "brain", "profiles": ["main"]}
     (folder.home / "state.json").write_text(json.dumps({**_DEFAULT, "plan": [task, task]}))
-    records = Records(tmp_path / "records.sqlite3", resolve_root=lambda spec: tmp_path / spec.path.as_posix())
+    records = Records(tmp_path / "records.sqlite3", resolve_root=lambda _spec: tmp_path)
     system = System(store=tmp_path / "data", scratch=tmp_path / "scratch", remotes={}, max_ram_fraction=0.1)
 
     with pytest.raises(StartupError) as caught:
@@ -385,7 +385,7 @@ def test_a_state_file_whose_plan_cannot_be_read_keeps_the_instrument_from_openin
 
 def test_the_folder_builds_the_instrument_of_its_kind(tmp_path: Path) -> None:
     folder = _create(tmp_path, f"{__name__}._Bench")
-    records = Records(tmp_path / "records.sqlite3", resolve_root=lambda spec: tmp_path / spec.path.as_posix())
+    records = Records(tmp_path / "records.sqlite3", resolve_root=lambda _spec: tmp_path)
     system = System(store=tmp_path / "data", scratch=tmp_path / "scratch", remotes={}, max_ram_fraction=0.1)
 
     assert type(folder.instrument(records=records, system=system)) is _Bench
@@ -643,7 +643,7 @@ def _basic(tmp_path: Path) -> BasicInstrument:
         FolderFile(data=None),
         Problems(),
     )
-    records = Records(tmp_path / "records.sqlite3", resolve_root=lambda spec: tmp_path / spec.path.as_posix())
+    records = Records(tmp_path / "records.sqlite3", resolve_root=lambda _spec: tmp_path)
     system = System(store=tmp_path / "data", scratch=tmp_path / "scratch", remotes={}, max_ram_fraction=0.1)
     return BasicInstrument(folder, records=records, system=system)
 

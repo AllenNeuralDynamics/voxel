@@ -1,6 +1,7 @@
 import type { Attachment } from 'svelte/attachments';
 import { SvelteSet } from 'svelte/reactivity';
 
+import { randomId } from '../utils/random-id';
 import { decimalsOf } from './numeric/decimals';
 
 /**
@@ -332,7 +333,7 @@ export class NumericModel extends BasePropModel<number> {
       if (!peer.disabled && !peer.#editId) {
         if (peer.#pending) peer.#setAndPublish(peer.#pending.value, {});
         peer.#releaseEdit ??= peer.#onEditStart?.();
-        peer.#editId = crypto.randomUUID();
+        peer.#editId = randomId();
       }
     }
   }

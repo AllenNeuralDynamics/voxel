@@ -11,7 +11,7 @@ from typing import Literal, cast
 
 import numpy as np
 from ome_zarr_writer import OMEZarrWriter, Storage, WriterSettings
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, JsonValue
 from rigup.interface import StreamTier, action, choice, fact, failsafe, integer, number, query, stream
 from vxlib.dtype import Dtype
 from vxlib.imaging.writer import FrameLease, FrameRange, ImageMemory, ImageWriter, WhenFull, WriterProgress
@@ -244,13 +244,15 @@ class AreaCameraController(CameraController["AreaCamera"], streaming={"fast": 0.
         transform: Transform,
         settings: WriterSettings,
         when_full: WhenFull = "wait",
+        attributes: dict[str, JsonValue] | None = None,
     ) -> ImageLocation:
         """Prepare the camera and its writer for 1 image, and give the image's location while it is written.
 
         ``storage`` is where the acquisition writes and ``subpath`` the image's place under it; this computer
         resolves them. ``transform`` gives the image's frame count and where each pixel sits; its frames must have
         the size the camera reads now. ``settings`` are the writer's own. ``when_full`` is what a batch of the
-        writer does when every buffer is busy: wait, or drop its frames. Batches start with :meth:`begin_batch`.
+        writer does when every buffer is busy: wait, or drop its frames. ``attributes`` go into the image's own
+        metadata, each under its key. Batches start with :meth:`begin_batch`.
         """
         if self._mode != CameraMode.IDLE:  # an image already open, or a preview → the mode is not IDLE
             raise RuntimeError(f"Cannot open an image: camera in {self._mode} mode")
@@ -273,7 +275,7 @@ class AreaCameraController(CameraController["AreaCamera"], streaming={"fast": 0.
             started = time.perf_counter()
             written = await self._run(
                 lambda: self._writer_or_fail().open_image(
-                    target, size, dtype, transform, settings, self.ram_budget_bytes(), when_full
+                    target, size, dtype, transform, settings, self.ram_budget_bytes(), when_full, attributes
                 )
             )
             log.info(

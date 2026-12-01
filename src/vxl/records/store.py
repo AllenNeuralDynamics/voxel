@@ -1,9 +1,9 @@
 """The station's acquisitions, kept in the records database as snapshots.
 
 The database is the truth. :meth:`AcquisitionStore.save` keeps a snapshot unless the database already has its
-revision or a newer one, then writes ``acquisition.json`` at the acquisition's storage root and tells subscribers. A
-file that cannot be written is logged and stops nothing: the next save writes the whole record again. At the end,
-``write_log`` puts the acquisition's log lines in ``acquisition.log.jsonl`` next to it.
+revision or a newer one, then writes ``acquisition.json`` in ``.voxel`` in the acquisition's folder and tells
+subscribers. A file that cannot be written is logged and stops nothing: the next save writes the whole record again.
+At the end, ``write_log`` puts the acquisition's log lines in ``acquisition.log.jsonl`` next to it.
 """
 
 import asyncio
@@ -33,6 +33,8 @@ logger = logging.getLogger(__name__)
 type RootResolver = Callable[[StorageSpec], Path | S3Path]
 """Where a storage request lands on this computer: a folder, or a place in an object store."""
 
+RECORD_FOLDER = ".voxel"
+"""The folder in each acquisition's own folder that holds its record files."""
 ACQUISITION_FILE = "acquisition.json"
 LOG_FILE = "acquisition.log.jsonl"
 
@@ -126,16 +128,20 @@ class AcquisitionStore:
         return ended
 
     async def write_log(self, acquisition_id: UUID, entries: Sequence[LogEntry]) -> None:
-        """Write the acquisition's log lines as ``acquisition.log.jsonl`` at its storage root. A failure is logged."""
+        """Write the acquisition's log lines as ``acquisition.log.jsonl`` with its record. A failure is logged."""
         acquisition = await self.get(acquisition_id)
         try:
-            await asyncio.to_thread(write_acquisition_log, self._resolve_root(acquisition.storage), entries)
+            await asyncio.to_thread(write_acquisition_log, self._record_folder(acquisition), entries)
         except Exception:
             logger.exception("The log of acquisition %s could not be written next to its images", acquisition_id)
 
+    def _record_folder(self, acquisition: Acquisition) -> Path | S3Path:
+        """Where the acquisition's record files go on this computer: ``.voxel`` in its own folder."""
+        return self._resolve_root(acquisition.storage) / acquisition.folder.as_posix() / RECORD_FOLDER
+
     async def _write_file(self, acquisition: Acquisition) -> None:
         try:
-            await asyncio.to_thread(write_acquisition_json, self._resolve_root(acquisition.storage), acquisition)
+            await asyncio.to_thread(write_acquisition_json, self._record_folder(acquisition), acquisition)
         except Exception:
             logger.exception(
                 "acquisition.json of %s (revision %d) could not be written; the next save writes it again",

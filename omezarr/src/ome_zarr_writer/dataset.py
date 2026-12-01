@@ -13,7 +13,7 @@ Contains:
 """
 
 import math
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from enum import IntEnum, StrEnum
 from functools import cached_property
 from itertools import pairwise
@@ -404,6 +404,10 @@ class OmeMeta(_NgffModel):
 
 
 class ZarrGroupAttributes(_NgffModel):
+    """The group's attributes: OME-NGFF's under ``ome``, and others beside it under their own keys."""
+
+    model_config = ConfigDict(serialize_by_alias=True, extra="allow")
+
     ome: OmeMeta
 
 
@@ -483,6 +487,17 @@ class OmeZarrDataset(SparseModel):
 
     group: Zarr3GroupMeta
     arrays: dict[ScaleLevel, Zarr3ArrayMeta]
+
+    def with_attributes(self, attributes: Mapping[str, Any]) -> "OmeZarrDataset":
+        """The dataset with ``attributes`` beside OME-NGFF's in its group, each under its own key. Raises
+        :class:`ValueError` for the key ``ome``."""
+        if "ome" in attributes:
+            raise ValueError("the attribute key 'ome' is OME-NGFF's own")
+        group = self.group.attributes
+        merged = ZarrGroupAttributes.model_validate(
+            {**group.model_dump(by_alias=False), **attributes, "ome": group.ome}
+        )
+        return self.model_copy(update={"group": self.group.model_copy(update={"attributes": merged})})
 
     @property
     def volume_shape(self) -> UIVec3D:

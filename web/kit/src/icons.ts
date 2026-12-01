@@ -32,6 +32,7 @@ export { default as Eye } from '~icons/lucide/eye';
 export { default as EyeOff } from '~icons/lucide/eye-off';
 export { default as FileCog } from '~icons/lucide/file-cog';
 export { default as Flashlight } from '~icons/lucide/flashlight';
+export { default as Folder } from '~icons/lucide/folder';
 export { default as Focus } from '~icons/lucide/focus';
 export { default as Fullscreen } from '~icons/lucide/fullscreen';
 export { default as GripVertical } from '~icons/lucide/grip-vertical';

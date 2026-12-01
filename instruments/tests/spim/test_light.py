@@ -72,7 +72,7 @@ async def microscope(config_data: dict[str, Any], tmp_path: Path) -> AsyncIterat
     }
 
     folder = InstrumentFolder.create(template(data), "left", tmp_path)
-    records = Records(tmp_path / "records.sqlite3", resolve_root=lambda spec: tmp_path / spec.path.as_posix())
+    records = Records(tmp_path / "records.sqlite3", resolve_root=lambda _spec: tmp_path)
     system = System(store=tmp_path / "data", scratch=tmp_path / "scratch", remotes={}, max_ram_fraction=0.1)
     microscope = Microscope(folder, records=records, system=system)
     await microscope.open()

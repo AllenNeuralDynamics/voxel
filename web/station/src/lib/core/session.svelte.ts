@@ -336,6 +336,11 @@ export class InstrumentSession<I extends Instrument = Instrument> {
     return this.call('update_viewport', { cameras, box });
   }
 
+  /** The folder of each task, by task id, under the storage root, if a run named `name` started now. */
+  acquisitionFolders(name: string | null): Promise<Record<string, string>> {
+    return this.call<Record<string, string>>('acquisition_folders', name ? { name } : {});
+  }
+
   undo(): Promise<void> {
     return this.edits.run(() => this.call('undo'));
   }

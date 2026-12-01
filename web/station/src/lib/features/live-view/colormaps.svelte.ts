@@ -1,5 +1,6 @@
 import { Prefs } from '$lib/ui/prefs';
 import { isValidHex } from '@voxel/kit/colors';
+import { randomId } from '@voxel/kit/random-id';
 
 /** Colors run darkest to brightest. `changed` marks an edited default. */
 export interface Colormap {
@@ -249,7 +250,7 @@ export class Colormaps {
   /** Raises an error unless `stops` is 1 or more hex colors. */
   create(name: string, stops: string[]): string {
     Colormaps.#checkStops(stops);
-    const id = `own-${crypto.randomUUID()}`;
+    const id = `own-${randomId()}`;
     this.#own.set({ ...this.#own.get(), [id]: { name, stops: [...stops] } });
     return id;
   }
@@ -285,7 +286,7 @@ export class Colormaps {
   }
 
   addGroup(label: string): string {
-    const id = `own-${crypto.randomUUID()}`;
+    const id = `own-${randomId()}`;
     this.#ownGroups.set({ ...this.#ownGroups.get(), [id]: { label, ids: [] } });
     const order = this.#order.get();
     if (order.length > 0) this.#order.set([id, ...order]);

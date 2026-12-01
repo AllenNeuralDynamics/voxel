@@ -6,11 +6,13 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from pydantic_settings import BaseSettings, EnvSettingsSource, PydanticBaseSettingsSource
+from vxlib.issues import Level, Problems
 
 from vxl import system
 from vxl._utils.files import save_yaml
 from vxl.metadata import BASE_METADATA_SCHEMA, resolve_metadata_class
 from vxl.station.errors import StationNotConfiguredError
+from vxl.storage import PathTemplate
 from vxl.system import System
 
 
@@ -57,21 +59,47 @@ class StationConfig(System):
     metadata_schemas: dict[str, str] = Field(
         default_factory=dict, description="menu name -> dotted path of an ExperimentMetadata subclass"
     )
+    run_folder: str = Field(
+        default=PathTemplate.RUN_FOLDER,
+        description="the folder of each run under the storage root, from the run's values",
+    )
     server: ServerSettings = Field(default_factory=ServerSettings)
 
-    @field_validator("metadata_schemas")
+    @field_validator("run_folder")
     @classmethod
-    def _check_metadata_schemas(cls, value: dict[str, str]) -> dict[str, str]:
-        for name, target in value.items():
-            try:
-                resolve_metadata_class(target)
-            except (ImportError, AttributeError, TypeError, ValueError) as error:
-                raise ValueError(f"'{name}': {error}") from error
+    def _check_run_folder(cls, value: str) -> str:
+        template = PathTemplate(value)
+        if template.depth != 1:
+            raise ValueError(f"{value!r} names more than 1 folder")
+        if unknown := sorted(template.names - PathTemplate.RUN_VALUES):
+            raise ValueError(f"{', '.join(unknown)} are not values of a run: use {sorted(PathTemplate.RUN_VALUES)}")
+        if PathTemplate.START_TIME not in template.names:
+            raise ValueError(f"{value!r} needs {{{PathTemplate.START_TIME}}}, so that each run has its own folder")
         return value
 
     def metadata_menu(self) -> dict[str, str]:
-        """The metadata forms that this station offers: the base form, then those of ``metadata_schemas``."""
-        return {"Base": BASE_METADATA_SCHEMA, **self.metadata_schemas}
+        """The metadata forms that this station offers: the base form, then each of ``metadata_schemas`` that
+        names a metadata class."""
+        found = {name: target for name, target in self.metadata_schemas.items() if self._metadata_error(target) is None}
+        return {"Base": BASE_METADATA_SCHEMA, **found}
+
+    def problems(self) -> Problems:
+        """What is wrong with the config that the station works around: each entry of ``metadata_schemas`` that
+        names no metadata class, left out of the menu."""
+        problems = Problems()
+        for name, target in self.metadata_schemas.items():
+            if (error := self._metadata_error(target)) is not None:
+                message = f"The metadata form '{name}' is left out: {error}"
+                problems.add("station.metadata_schema", message, "metadata_schemas", name, level=Level.WARNING)
+        return problems
+
+    @staticmethod
+    def _metadata_error(target: str) -> str | None:
+        try:
+            resolve_metadata_class(target)
+        except (ImportError, AttributeError, TypeError, ValueError) as error:
+            return str(error)
+        return None
 
     @classmethod
     def station_dir(cls) -> Path:

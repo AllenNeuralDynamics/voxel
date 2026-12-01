@@ -6,7 +6,7 @@ from contextlib import suppress
 from pathlib import PurePosixPath
 
 from ome_zarr_writer import WriterSettings
-from pydantic import TypeAdapter
+from pydantic import JsonValue, TypeAdapter
 from rigup.device import DeviceHandle
 from rigup.device.handle import Adapter, PropView
 from vxlib.coalescer import Coalescer
@@ -108,12 +108,20 @@ class AreaCameraHandle(CameraHandle[AreaCamera]):
         transform: Transform,
         settings: WriterSettings,
         when_full: WhenFull = "wait",
+        attributes: dict[str, JsonValue] | None = None,
     ) -> ImageLocation:
         """Prepare the camera and its writer for 1 image, and give the image's location while it is written.
         ``transform`` gives the frame count and where each pixel sits; ``settings`` are the writer's own;
-        ``when_full`` is what a batch does when every buffer is busy."""
+        ``when_full`` is what a batch does when every buffer is busy; ``attributes`` go into the image's own
+        metadata."""
         result = await self.call(
-            "open_image", storage=storage, subpath=subpath, transform=transform, settings=settings, when_full=when_full
+            "open_image",
+            storage=storage,
+            subpath=subpath,
+            transform=transform,
+            settings=settings,
+            when_full=when_full,
+            attributes=attributes,
         )
         return _IMAGE_LOCATION_ADAPTER.validate_python(result)
 

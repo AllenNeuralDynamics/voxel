@@ -13,6 +13,7 @@ from vxlib.vector import Transform, Vec3D
 from vxl.records import (
     ACQUISITION_FILE,
     LOG_FILE,
+    RECORD_FOLDER,
     Acquisition,
     CaptureError,
     Image,
@@ -37,7 +38,8 @@ def _acquisition(visits: int = 1) -> Acquisition:
         operator="ana",
         host="rig",
         created_at=datetime.datetime.now(tz=datetime.UTC),
-        storage=StorageSpec(path=PurePosixPath("runs/1")),
+        storage=StorageSpec(),
+        folder=PurePosixPath("runs/1"),
         instrument_config={"id": "exaspim-1"},
         instrument_state={"plan": [{"id": "brain", "metadata": {"notes": "left hemisphere"}}]},
         visits=[visit] * visits,
@@ -55,11 +57,11 @@ async def _fail(error: BaseException) -> None:
 
 @pytest.fixture
 def records(tmp_path: Path) -> Records:
-    return Records(tmp_path / "records.sqlite3", resolve_root=lambda spec: tmp_path / "data" / spec.path)
+    return Records(tmp_path / "records.sqlite3", resolve_root=lambda _spec: tmp_path / "data")
 
 
 def _file(tmp_path: Path, name: str = ACQUISITION_FILE) -> str:
-    return (tmp_path / "data" / "runs/1" / name).read_text(encoding="utf-8")
+    return (tmp_path / "data" / "runs/1" / RECORD_FOLDER / name).read_text(encoding="utf-8")
 
 
 async def test_an_acquisition_records_each_visit_and_its_file_adds_the_statuses(
@@ -227,7 +229,7 @@ async def test_a_file_that_cannot_be_written_does_not_stop_the_acquisition(
 ) -> None:
     blocked = tmp_path / "blocked"
     blocked.write_text("a file where a folder should be", encoding="utf-8")
-    records = Records(tmp_path / "records.sqlite3", resolve_root=lambda spec: blocked / spec.path)
+    records = Records(tmp_path / "records.sqlite3", resolve_root=lambda _spec: blocked)
     acquisition = _acquisition()
     async with records.record(acquisition) as run, run.visit(0) as visit:
         await _capture(visit, 10)

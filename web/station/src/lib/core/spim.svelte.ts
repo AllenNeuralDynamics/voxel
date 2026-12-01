@@ -159,9 +159,8 @@ export interface RemoteTarget {
   stage: boolean;
 }
 
-/** Where a run writes: `path` under each computer's storage root, or under `remote`. */
+/** Where a run writes: each computer's own storage root, or `remote`. The run's folders come from its templates. */
 export interface StorageSpec {
-  path: string;
   remote?: RemoteTarget | null;
 }
 
@@ -279,8 +278,14 @@ export class SpimSession extends InstrumentSession<SpimInstrument> {
   }
 
   /** Refused when the plan is no longer the one `fingerprint` names. Returns the new acquisition's id. */
-  startAcquisition(storage: StorageSpec, operator: string, fingerprint: string | null): Promise<string> {
-    return this.call<string>('start_acquisition', { storage, operator, plan_fingerprint: fingerprint });
+  /** `name` is the run's own, which its folder can carry. */
+  startAcquisition(
+    storage: StorageSpec,
+    operator: string,
+    name: string | null,
+    fingerprint: string | null
+  ): Promise<string> {
+    return this.call<string>('start_acquisition', { storage, operator, name, plan_fingerprint: fingerprint });
   }
 
   /** A running preview restarts. */

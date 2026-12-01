@@ -359,7 +359,7 @@ class System(BaseSettings):
 
     def resolve_storage(self, spec: StorageSpec, subpath: PurePosixPath | None = None) -> Storage:
         """Resolve portable storage against this machine's configuration."""
-        relpath = spec.path / (subpath or PurePosixPath())
+        relpath = subpath or PurePosixPath()
         if spec.remote is None:
             return Local(target=self.store / relpath)
 

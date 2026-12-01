@@ -31,6 +31,7 @@ export interface RunRecord {
   id: string;
   result?: RunResult;
   storage?: StorageSpec;
+  folder?: string;
   visits: RunVisit[];
 }
 
@@ -114,6 +115,7 @@ export class Station {
       id,
       result: this.topics.get<RunResult>('acquisition.result'),
       storage: this.topics.get<StorageSpec>('acquisition.storage'),
+      folder: this.topics.get<string>('acquisition.folder'),
       visits: this.topics
         .names('acquisition.visits')
         .sort((a, b) => Number(a) - Number(b))

@@ -17,8 +17,9 @@
   import * as Rail from '$lib/shell/rail';
   import StationMenu from '$lib/shell/StationMenu.svelte';
   import { Linger } from '$lib/ui/linger.svelte';
+  import { Prefs } from '$lib/ui/prefs';
   import { shortcutText, useShortcut } from '$lib/ui/shortcuts';
-  import { Button, Dialog, DropdownMenu } from '@voxel/kit';
+  import { Button, Dialog, DropdownMenu, Select, TextBox } from '@voxel/kit';
   import { cn } from '@voxel/kit/cn';
   import { reportFailure } from '@voxel/kit/failures';
   import { displayName } from '@voxel/kit/format';
@@ -39,6 +40,7 @@
     Route,
     Undo,
     Video,
+    WrapText,
     X
   } from '@voxel/kit/icons';
   import { AutoSplit, createPaneSize, Pane, PaneDivider, PaneGroup } from '@voxel/kit/pane';
@@ -171,9 +173,13 @@
   const alerts = $derived(station.session?.alerts ?? []);
   const failureList = getFailures();
   const failures = $derived(failureList.entries);
-  const issueCount = $derived(alerts.length + failures.length);
+  // A faulted station cannot recover without a restart.
+  const stationFault = $derived(
+    station.status === 'faulted' ? `Station faulted: ${station.error ?? 'unknown error'}. Restart the station.` : null
+  );
+  const issueCount = $derived(alerts.length + failures.length + (stationFault ? 1 : 0));
   const worstIssueLevel = $derived(
-    failures.length > 0 || alerts.some((alert) => alert.level !== 'warning') ? 'error' : 'warning'
+    stationFault || failures.length > 0 || alerts.some((alert) => alert.level !== 'warning') ? 'error' : 'warning'
   );
   // Stacked, the list is on top, so a new failure is not below the log.
   let split = $state<{ layout(): 'horizontal' | 'vertical' }>();
@@ -188,6 +194,20 @@
   const logLineColor = (level: number): string =>
     level >= 40 ? 'text-danger-fg' : level >= 30 ? 'text-warning-fg' : level >= 20 ? 'text-fg' : 'text-fg-faint';
   const logTime = (iso: string): string => new Date(iso).toLocaleTimeString([], { hour12: false });
+  const LOG_LEVELS = { 10: 'Debug', 20: 'Info', 30: 'Warning', 40: 'Error' } as const;
+  let logSource = $state('');
+  let logSearch = $state('');
+  const logSources = $derived([...new Set(station.log.map((line) => line.logger))].sort());
+  const shownLog = $derived.by(() => {
+    const words = logSearch.trim().toLowerCase();
+    const lowest = Prefs.logLevel.get();
+    return station.log.filter(
+      (line) =>
+        line.level >= lowest &&
+        (!logSource || line.logger === logSource) &&
+        (!words || line.message.toLowerCase().includes(words) || line.logger.toLowerCase().includes(words))
+    );
+  });
   const shortTime = (at: number): string =>
     new Date(at).toLocaleTimeString([], { hour12: false, hour: '2-digit', minute: '2-digit' });
 </script>
@@ -345,10 +365,22 @@
                 >
                   {#snippet issues()}
                     <div class="h-full min-h-0 overflow-y-auto px-2 pb-2 text-sm">
-                      {#if alerts.length > 0}
+                      {#if stationFault || alerts.length > 0}
                         <section aria-labelledby="alerts-heading">
                           <h3 id="alerts-heading" class={issueHeading}>Alerts</h3>
                           <ul>
+                            {#if stationFault}
+                              <li
+                                class="grid grid-cols-[0.5rem_minmax(0,1fr)] items-start gap-2 rounded-sm px-2 py-1 hover:bg-tint"
+                              >
+                                <span
+                                  class="mt-[0.45rem] size-2 rounded-full bg-danger-fg"
+                                  aria-label="Fatal"
+                                  role="img"
+                                ></span>
+                                <span class="min-w-0 wrap-break-word">{stationFault}</span>
+                              </li>
+                            {/if}
                             {#each alerts as alert (`${alert.code}:${alert.loc.join('.')}`)}
                               {@const place = selection.placeOf(alert.loc)}
                               <li
@@ -512,15 +544,66 @@
 </div>
 
 {#snippet logLines()}
+  {@const wrap = Prefs.logWrap.get()}
   <section class="flex h-full min-h-0 flex-col" aria-label="Log">
+    <div class="px-inset flex shrink-0 items-center gap-2 py-2">
+      <Select
+        class="min-w-32 flex-[0_1_13rem]"
+        prefix="Source"
+        value={logSource}
+        options={['', ...logSources]}
+        formatLabel={(source) => source || 'All'}
+        onChange={(source) => (logSource = source)}
+      />
+      <Select
+        class="flex-[0_0_9rem]"
+        prefix="Level ≥"
+        value={Prefs.logLevel.get()}
+        options={[10, 20, 30, 40] as const}
+        formatLabel={(level) => LOG_LEVELS[level]}
+        onChange={Prefs.logLevel.set}
+      />
+      <TextBox
+        class="min-w-28 flex-[0_1_15rem]"
+        live
+        placeholder="Search"
+        aria-label="Search the log"
+        value={logSearch}
+        onChange={(text) => (logSearch = text)}
+      />
+      <span class="flex-1"></span>
+      <Button
+        variant="quiet"
+        size="icon-sm"
+        aria-pressed={wrap}
+        title="Wrap long lines"
+        aria-label="Wrap long lines"
+        onclick={() => Prefs.logWrap.set(!wrap)}><WrapText class="size-4" /></Button
+      >
+    </div>
     <!-- Reversed so the newest line stays in view. -->
     <ol class="flex min-h-0 flex-1 flex-col-reverse overflow-y-auto py-2 font-mono text-sm">
-      {#each station.log.toReversed() as line (line.seq)}
-        <li class="px-inset grid grid-cols-[5rem_minmax(0,1fr)_auto] gap-3 hover:bg-tint">
+      {#each shownLog.toReversed() as line (line.seq)}
+        <li
+          class={cn('px-inset grid grid-cols-[5rem_minmax(0,1fr)_auto] gap-x-3 hover:bg-tint', wrap && 'items-start')}
+        >
           <time class="text-fg-faint" datetime={line.emitted_at}>{logTime(line.emitted_at)}</time>
-          <span class={cn('truncate', logLineColor(line.level))} title={line.message}>{line.message}</span>
+          <span
+            class={cn(wrap ? 'wrap-break-word whitespace-pre-wrap' : 'truncate', logLineColor(line.level))}
+            title={wrap ? undefined : line.message}>{line.message}</span
+          >
           <span class="max-w-48 truncate text-fg-faint">{line.logger}</span>
+          {#if line.exception}
+            <details class="col-span-2 col-start-2 pb-1">
+              <summary class={cn('cursor-pointer', logLineColor(line.level))}
+                >{line.exception.kind}: {line.exception.message}</summary
+              >
+              <pre class="overflow-x-auto text-fg-muted">{line.exception.traceback}</pre>
+            </details>
+          {/if}
         </li>
+      {:else}
+        <li class="px-inset font-sans text-fg-muted">{station.log.length ? 'No lines match' : 'No log lines'}</li>
       {/each}
     </ol>
   </section>

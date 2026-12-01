@@ -133,6 +133,12 @@ class AnalogWave(_Windowed):
     split: float = Field(default=0.5, ge=0, le=1)
     correction: Correction | None = None
 
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        if self.amplitude < 0:
+            raise ValueError("'amplitude' must not be negative")
+        return self
+
 
 class AnalogFollow(FrozenModel):
     """Another wire's volts * ``scale`` + ``offset``, ``delay`` later."""

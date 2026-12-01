@@ -1,9 +1,9 @@
 <script lang="ts">
-  import type { Snippet } from 'svelte';
+  import { onDestroy, type Snippet } from 'svelte';
 
   import { goto } from '$app/navigation';
   import { page as current } from '$app/state';
-  import { getInstrumentSelection, provideOutlineFocus, useAppBar } from '$lib/context.svelte';
+  import { getInstrumentSelection, provideOutlineFocus, provideRunFolders, useAppBar } from '$lib/context.svelte';
   import { LinearAxis } from '$lib/core/device.svelte';
   import { SpimInstrument, SpimSession, type SpimTask } from '$lib/core/spim.svelte';
   import type { SpecimenAxis } from '$lib/core/types';
@@ -25,6 +25,8 @@
   const name = $derived(current.params.instrument ?? '');
   const taskId = $derived(current.params.taskId);
   const focus = provideOutlineFocus();
+  const folders = provideRunFolders(() => session);
+  onDestroy(() => folders.dispose());
   // Points are by index, so another task starts with none active.
   $effect.pre(() => {
     void taskId;

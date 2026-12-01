@@ -8,6 +8,7 @@ for readers.
 import datetime
 from collections.abc import Sequence
 from enum import StrEnum
+from pathlib import PurePosixPath
 from typing import Annotated, Any, Literal, Self
 from uuid import UUID
 
@@ -99,11 +100,12 @@ class Image(FrozenModel):
 
 
 class Visit(FrozenModel):
-    """1 piece of the plan that runs on its own: 1 profile of 1 task, at 1 place. ``channels`` holds the image of each
-    camera of each channel."""
+    """1 piece of the plan that runs on its own: 1 profile of 1 task, at 1 place. ``folder`` is the folder of its
+    task inside the run's folder, and ``channels`` holds the image of each camera of each channel."""
 
     task: Name
     profile: Name
+    folder: PurePosixPath = PurePosixPath()
     started_at: AwareDatetime | None = None
     ended_at: AwareDatetime | None = None
     result: VisitResult | None = None
@@ -166,8 +168,10 @@ class Visit(FrozenModel):
 
 
 class Acquisition(FrozenModel):
-    """The record of 1 acquisition. ``instrument_config`` and ``instrument_state`` are what ran, frozen at Start, with
-    the metadata of each task in the plan. ``revision`` grows by 1 with each change."""
+    """The record of 1 acquisition. ``name`` is the one that a person gave it, if any, and ``folder`` its own folder
+    under the storage root, which holds the record in ``.voxel`` and the folders of its visits. ``instrument_config``
+    and ``instrument_state`` are what ran, frozen at Start, with the metadata of each task in the plan. ``revision``
+    grows by 1 with each change."""
 
     schema_name: Literal["voxel.acquisition/1"] = Field(default=SCHEMA, alias="schema")
     id: UUID
@@ -179,7 +183,9 @@ class Acquisition(FrozenModel):
     ended_at: AwareDatetime | None = None
     result: AcquisitionResult | None = None
     failures: list[Failure] = Field(default_factory=list)
+    name: str | None = None
     storage: StorageSpec
+    folder: PurePosixPath
     instrument_config: dict[str, JsonValue]
     instrument_state: dict[str, JsonValue]
     visits: list[Visit] = Field(min_length=1)
@@ -188,6 +194,11 @@ class Acquisition(FrozenModel):
     def _check(self) -> Self:
         if not isinstance(self.instrument_config.get("id"), str):
             raise ValueError("instrument_config must give the instrument's 'id'")
+        for folder in (self.folder, *(visit.folder for visit in self.visits)):
+            if folder.is_absolute() or ".." in folder.parts:
+                raise ValueError(f"folder {folder} must be relative and stay under the storage root")
+        if not self.folder.parts:
+            raise ValueError("an acquisition needs a folder of its own")
         if self.started_at is not None and self.started_at < self.created_at:
             raise ValueError("started_at must not come before created_at")
         if self.ended_at is not None and self.ended_at < (self.started_at or self.created_at):

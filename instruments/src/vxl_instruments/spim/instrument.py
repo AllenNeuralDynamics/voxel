@@ -8,7 +8,6 @@ from collections.abc import AsyncGenerator, Awaitable, Mapping, Sequence
 from contextlib import AsyncExitStack, asynccontextmanager, suppress
 from dataclasses import dataclass
 from functools import partial
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Annotated, Any, Unpack
 
 from rigup.activity import Activity, ActivityInfo
@@ -33,7 +32,7 @@ from vxl.instrument.store import ABSENT
 from vxl.optics import AxisPosition, SpecimenAxis
 from vxl.records import Acquisition, Image, Records, Visit, VisitRecording
 from vxl.station.errors import RejectedError, StaleError
-from vxl.storage import StorageSpec
+from vxl.storage import PathTemplate, StorageSpec
 from vxl.system import System
 
 from .config import SPIMConfig, SPIMProfile, TriggerChain
@@ -118,8 +117,15 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
     path that the lasers' light can take, but not the stage: a change to one of them restarts it, and the stage moves
     freely under it. The choices last while the instrument runs."""
 
-    def __init__(self, folder: SPIMInstrumentFolder, *, records: Records, system: System) -> None:
-        super().__init__(folder, records=records, system=system)
+    def __init__(
+        self,
+        folder: SPIMInstrumentFolder,
+        *,
+        records: Records,
+        system: System,
+        run_folder: str = PathTemplate.RUN_FOLDER,
+    ) -> None:
+        super().__init__(folder, records=records, system=system, run_folder=run_folder)
         self._preview_choices: dict[ProfileId, frozenset[DeviceId]] = {}
         self._preview_channels = Cell[tuple[DeviceId, ...]](self._preview_choice(self._active_profile.value))
         self._preview: _Preview | None = None
@@ -164,20 +170,27 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
 
     @action(on="acquisition", verb="start")
     async def start_acquisition(
-        self, storage: StorageSpec, operator: str, plan_fingerprint: str | None = None
+        self, storage: StorageSpec, operator: str, name: str | None = None, plan_fingerprint: str | None = None
     ) -> uuid.UUID:
         """Acquire the plan in ``planned_tasks`` in the background into ``storage``, and give back the new
-        acquisition's id once its record exists. Refused while an issue is an error, such as a task with no plan, no
-        stop, a run past the stage limits (a sweep's run-up included) or an empty required metadata field. With
-        ``plan_fingerprint``, the plan must still be the one that it names. The preview stops first, and every camera
-        of the plan must be able to write ``storage``. While it runs, it holds every device and the state."""
+        acquisition's id once its record exists. ``name`` is the run's own, which its folder can carry. Refused while
+        an issue is an error, such as a task with no plan, no stop, a run past the stage limits (a sweep's run-up
+        included), an empty required metadata field, a folder name that cannot be written, or a run folder that
+        already exists. With ``plan_fingerprint``, the plan must still be the one that it names. The preview stops
+        first, and every camera of the plan must be able to write ``storage``. While it runs, it holds every device
+        and the state."""
         async with self._scheduler.run("starting acquisition", requires=()):
             if self._acquisition is not None:
                 raise RejectedError("An acquisition is already running")
             state, plan = self._store.value, self._plan.value
             if not state.plan:
                 raise RejectedError("The plan has no tasks")
+            started = datetime.datetime.now().astimezone()
+            run_folder, task_folders, folder_problems = self._folders(name, started)
             problems = self._start_errors()
+            problems += folder_problems
+            if await asyncio.to_thread(self._system.resolve_storage(storage, run_folder).target.exists):
+                problems.add("acquisition.folder.exists", f"The run folder {run_folder} already exists.")
             limits: dict[SpecimenAxis, Span] = {axis: await self._hal.stage[axis].get_limits() for axis in Stage.axes()}
             speeds = {volume.scan.speed for volume in plan.volumes if volume.scan.speed is not None}
             scan_axis = self._hal.stage[self._config.scan.axis]
@@ -207,6 +220,7 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
                 Visit(
                     task=volume.task,
                     profile=volume.profile,
+                    folder=task_folders[volume.task],
                     channels={
                         channel: {camera: Image(transform=volume.transforms[camera]) for camera in channel_cameras}
                         for channel, channel_cameras in state.profiles[volume.profile].channels.items()
@@ -218,8 +232,10 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
                 id=uuid.uuid4(),
                 operator=operator,
                 host=self._system.hostname(),
-                created_at=datetime.datetime.now(tz=datetime.UTC),
+                created_at=started.astimezone(datetime.UTC),
+                name=name,
                 storage=storage,
+                folder=run_folder,
                 instrument_config=self._config.model_dump(mode="json"),
                 instrument_state=state.model_dump(mode="json"),
                 visits=visits,
@@ -577,7 +593,7 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
                     info = info.model_copy(update={"visit": index})
                     await activity.update(info)
                     async with run.visit(index) as visit:
-                        await self._visit(index, volume, acquisition.storage, visit)
+                        await self._visit(index, volume, acquisition, visit)
         except asyncio.CancelledError:
             logger.info("Acquisition %s stopped", acquisition.id)
         except BaseException as error:
@@ -600,10 +616,11 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
             if isinstance(result, BaseException):
                 logger.warning("The writer of %s was not released: %r", camera, result)
 
-    async def _visit(self, index: int, volume: Volume, storage: StorageSpec, visit: VisitRecording) -> None:
-        """Run 1 visit: set the devices to its profile and its stop, open 1 image on each camera, scan, stop the scan's
-        devices, save each camera's final counts, and close the images. Each cleanup step runs on every path, and its
-        failure never hides the error that ended the visit."""
+    async def _visit(self, index: int, volume: Volume, acquisition: Acquisition, visit: VisitRecording) -> None:
+        """Run 1 visit of ``acquisition``: set the devices to its profile and its stop, open 1 image on each camera in
+        the visit's folder, scan, stop the scan's devices, save each camera's final counts, and close the images. Each
+        image names its acquisition and its place in the run in its own metadata. Each cleanup step runs on every
+        path, and its failure never hides the error that ended the visit."""
         hal, scan = self._hal, self._config.scan
         profile = self._store.value.profiles[volume.profile]
         cameras = {camera: hal.area_camera(camera) for camera in volume.transforms}
@@ -618,14 +635,25 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
         opened: dict[DeviceId, AreaCameraHandle] = {}
         try:
             async with AsyncExitStack() as watching:
+                visit_folder = acquisition.folder / acquisition.visits[index].folder / f"{index:06d}"
                 for camera, handle in cameras.items():
-                    folder = PurePosixPath(f"{index:06d}", volume.profile, channel_of[camera], camera)
+                    channel = channel_of[camera]
                     location = await handle.open_image(
-                        storage=storage,
-                        subpath=folder,
+                        storage=acquisition.storage,
+                        subpath=visit_folder / volume.profile / channel / camera,
                         transform=volume.transforms[camera],
                         settings=settings,
                         when_full=when_full,
+                        attributes={
+                            "voxel": {
+                                "acquisition": str(acquisition.id),
+                                "visit": index,
+                                "task": volume.task,
+                                "profile": volume.profile,
+                                "channel": channel,
+                                "camera": camera,
+                            }
+                        },
                     )
                     opened[camera] = handle
                     await visit.image_opened(camera, location)

@@ -117,7 +117,7 @@
 
   const completed = $derived(record?.visits.filter((visit) => statusOf(visit) === 'completed').length ?? 0);
   const storage = $derived(
-    record ? [record.storage.remote ? JSON.stringify(record.storage.remote) : null, record.storage.path] : []
+    record ? [record.storage.remote ? JSON.stringify(record.storage.remote) : null, record.folder] : []
   );
   const plan = $derived((record?.instrument_state.plan ?? []) as { id: string; metadata?: Record<string, unknown> }[]);
   const now = $derived(selection.instrument);
@@ -173,7 +173,7 @@
                     class="grid size-ui-xs shrink-0 place-items-center rounded-sm text-fg-muted hover:bg-tint hover:text-fg"
                     title="Copy the path"
                     aria-label="Copy the path"
-                    onclick={() => navigator.clipboard.writeText(record?.storage.path ?? '')}
+                    onclick={() => navigator.clipboard.writeText(record?.folder ?? '')}
                   >
                     <Copy class="size-3" aria-hidden="true" />
                   </button>

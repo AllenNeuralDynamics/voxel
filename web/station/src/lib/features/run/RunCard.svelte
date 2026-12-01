@@ -1,6 +1,6 @@
 <script lang="ts">
   import { page } from '$app/state';
-  import { getInstrumentSelection, getVoxelStation } from '$lib/context.svelte';
+  import { getInstrumentSelection, getRunFolders, getVoxelStation } from '$lib/context.svelte';
   import {
     type Compression,
     type DownscaleType,
@@ -16,7 +16,7 @@
   import { Button, Checkbox, Dialog, Field, NumberBox, RadioList, Section, Select, TextBox } from '@voxel/kit';
   import { reportFailure } from '@voxel/kit/failures';
   import { displayName } from '@voxel/kit/format';
-  import { ChevronDown } from '@voxel/kit/icons';
+  import { ChevronDown, Copy } from '@voxel/kit/icons';
 
   const AXES: SpecimenAxis[] = ['x', 'y', 'z'];
   const LOCAL = 'local';
@@ -39,8 +39,7 @@
   const unit = $derived(SPATIAL_UNITS[Prefs.spatialUnit.get()]);
   const stores = $derived(session?.remoteStores ?? {});
 
-  const stamp = new Date().toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', '-');
-  let path = $state('');
+  const folders = getRunFolders();
   let store = $state(LOCAL);
   let root = $state('');
   let stage = $state(false);
@@ -113,7 +112,6 @@
 
   const roots = $derived(stores[store]?.roots ?? {});
   const storage = $derived<StorageSpec>({
-    path: path || `${name}/${stamp}`,
     remote: store === LOCAL ? null : { store, root: root || (Object.values(roots)[0] ?? ''), stage }
   });
 
@@ -140,8 +138,11 @@
         : [{ loc: ['operator'], text: 'Operator is empty', level: 'error' as const }])
     ];
   });
-  const storageLabel = (spec: StorageSpec | undefined): string =>
-    !spec ? '-' : spec.remote ? `${spec.remote.store}:${spec.remote.root}/${spec.path}` : spec.path;
+  const storageLabel = (spec: StorageSpec | undefined, folder?: string): string => {
+    if (!spec) return '-';
+    const place = spec.remote ? `${spec.remote.store}:${spec.remote.root}` : 'Local';
+    return folder ? `${place}/${folder}` : place;
+  };
   const ready = $derived(session !== undefined && problems.length === 0 && session.planFingerprint != null);
   // A task's problems show on its card, and the operator's at its box; the card lists the rest.
   const otherProblems = $derived(problems.filter((problem) => !problem.task && problem.loc[0] !== 'operator'));
@@ -171,7 +172,12 @@
     if (!session) return;
     starting = true;
     try {
-      await session.startAcquisition(storage, Prefs.operator.get().trim(), session.planFingerprint);
+      await session.startAcquisition(
+        storage,
+        Prefs.operator.get().trim(),
+        folders.name.trim() || null,
+        session.planFingerprint
+      );
     } catch (error) {
       reportFailure(error);
     } finally {
@@ -237,13 +243,20 @@
         <Checkbox value={stage} onChange={(value) => (stage = value)} aria-label="Stage upload" />
       </Field.Row>
     {/if}
-    <Field.Row label="Path">
+    <Field.Row label="Name">
       <TextBox
-        aria-label="Path"
-        value={path}
-        placeholder={`${name}/${stamp}`}
-        onChange={(value) => (path = value.trim())}
+        live
+        aria-label="Run name"
+        value={folders.name}
+        placeholder="None"
+        onChange={(value) => (folders.name = value)}
       />
+    </Field.Row>
+    <Field.Row label="Folder">
+      <!-- A break may come after each _, and anywhere in a part that is still too long. -->
+      <span class="min-w-0 py-0.5 font-mono wrap-anywhere text-fg-muted">
+        {#each (folders.run ?? '-').split(/(?<=_)/) as part, i (i)}{part}<wbr />{/each}
+      </span>
     </Field.Row>
   </Field.Rows>
 {/snippet}
@@ -364,9 +377,23 @@
               </div>
               <div class={FACTS}>
                 <span class="text-fg-muted">Writes to</span>
-                <span class="truncate font-mono"
-                  >{run?.id === acquisition.acquisition_id ? storageLabel(run.storage) : '-'}</span
-                >
+                {#if run?.id === acquisition.acquisition_id}
+                  {@const where = storageLabel(run.storage, run.folder)}
+                  <span class="flex min-w-0 items-center gap-1">
+                    <span class="truncate font-mono" title={where}>{where}</span>
+                    <button
+                      type="button"
+                      class="grid size-ui-xs shrink-0 place-items-center rounded-sm text-fg-muted hover:bg-tint hover:text-fg"
+                      title="Copy the path"
+                      aria-label="Copy the path"
+                      onclick={() => navigator.clipboard.writeText(where)}
+                    >
+                      <Copy class="size-3" aria-hidden="true" />
+                    </button>
+                  </span>
+                {:else}
+                  <span>-</span>
+                {/if}
               </div>
             </div>
           </div>
@@ -387,7 +414,7 @@
                 <span class="text-fg-muted">Volumes</span>
                 <span class="tabular-nums">{volumes}</span>
               </div>
-              {@render row('Writes to', storageLabel(storage), () => (open = 'destination'))}
+              {@render row('Writes to', storageLabel(storage, folders.run), () => (open = 'destination'))}
               {@render row('Format', writer?.compression ?? '-', () => (open = 'format'), !session || !writer)}
               {@render row('Metadata', formName, openMetadata, !session, noOperator ? 'Enter an operator' : '')}
             </div>

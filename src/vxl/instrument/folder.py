@@ -16,6 +16,7 @@ from vxl.instrument.config import InstrumentConfig, new_instrument_id
 from vxl.instrument.state import InstrumentState
 from vxl.records import Records
 from vxl.station.errors import RejectedError, StartupError
+from vxl.storage import PathTemplate
 from vxl.system import System
 
 
@@ -139,12 +140,14 @@ class InstrumentFolder[C: InstrumentConfig, S: InstrumentState]:
         update_yaml(home / "default.yaml", template["default"])
         return InstrumentFolder.read(home)
 
-    def instrument(self, *, records: Records, system: System) -> Instrument[C, S]:
-        """The instrument of this folder, of its kind, without opening hardware. Raise :class:`StartupError` when
-        the folder has a problem."""
+    def instrument(
+        self, *, records: Records, system: System, run_folder: str = PathTemplate.RUN_FOLDER
+    ) -> Instrument[C, S]:
+        """The instrument of this folder, of its kind, without opening hardware. ``run_folder`` names the folder of
+        each of its runs. Raise :class:`StartupError` when the folder has a problem."""
         if self.kind is None:
             raise StartupError(self.problems)
-        return self.kind(self, records=records, system=system)
+        return self.kind(self, records=records, system=system, run_folder=run_folder)
 
     @staticmethod
     def _kind(rig: object) -> type[Instrument[Any, Any]]:

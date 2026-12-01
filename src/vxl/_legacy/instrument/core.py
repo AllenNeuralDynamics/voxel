@@ -87,8 +87,9 @@ async def _stack_transform(camera: AreaCameraHandle, frames: int, z_step: float,
 
 
 def _new_storage(spec: StorageSpec) -> NewStorageSpec:
-    """The legacy storage request as the new type that the cameras and the system take."""
-    return NewStorageSpec.model_validate(spec.model_dump())
+    """The legacy storage request as the new type that the cameras and the system take. Its path is not in the new
+    type: it goes first in each subpath."""
+    return NewStorageSpec.model_validate({"remote": spec.model_dump().get("remote")})
 
 
 async def _gather_hardware[T](*calls: Awaitable[T]) -> list[T]:
@@ -1543,7 +1544,9 @@ class Instrument:
             logger.info(
                 "Acquisition complete: %d volumes → %s",
                 len(manifest.volumes),
-                self._system.resolve_storage(_new_storage(manifest.storage)).target,
+                self._system.resolve_storage(
+                    _new_storage(manifest.storage), PurePosixPath(manifest.storage.path)
+                ).target,
             )
         except asyncio.CancelledError:
             try:
@@ -1626,7 +1629,7 @@ class Instrument:
                 init_coros.append(
                     ch.camera.open_image(
                         storage=_new_storage(manifest.storage),
-                        subpath=subpath / ch_id,
+                        subpath=PurePosixPath(manifest.storage.path) / subpath / ch_id,
                         transform=transform,
                         settings=settings,
                     )

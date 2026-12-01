@@ -17,7 +17,7 @@ from vxl_instruments.spim.task import SPIMTask, SPIMTaskFields
 
 from vxl.devices.camera import AreaROI
 from vxl.instrument.folder import InstrumentFolder
-from vxl.live import LiveSourceEmission, LiveViewport, live_source_header
+from vxl.live import LiveSourceEmission, LiveStreamEnded, LiveViewport, live_source_header
 from vxl.records import Records
 from vxl.station.errors import RejectedError, StartupError
 from vxl.system import System
@@ -27,7 +27,7 @@ from .support import objective_turret, simulated, template, two_cameras
 
 def _microscope(config_data: dict[str, Any], tmp_path: Path) -> Microscope:
     folder = InstrumentFolder.create(template(config_data), "left", tmp_path)
-    records = Records(tmp_path / "records.sqlite3", resolve_root=lambda spec: tmp_path / spec.path.as_posix())
+    records = Records(tmp_path / "records.sqlite3", resolve_root=lambda _spec: tmp_path)
     system = System(store=tmp_path / "data", scratch=tmp_path / "scratch", remotes={}, max_ram_fraction=0.1)
     return Microscope(folder, records=records, system=system)
 
@@ -237,7 +237,9 @@ async def test_live_frames_come_with_their_stage_position_and_old_streams_drop(
     seen: list[tuple[str, str, int, object]] = []
     both_cameras, zoomed = asyncio.Event(), asyncio.Event()
 
-    async def take(emission: LiveSourceEmission) -> None:
+    async def take(emission: LiveSourceEmission | LiveStreamEnded) -> None:
+        if isinstance(emission, LiveStreamEnded):
+            return
         camera, layer, frame, position = emission
         seen.append((camera, layer.value, live_source_header(frame).frame_idx, position))
         if {entry[0] for entry in seen} == {"camera", "camera_2"}:
@@ -281,7 +283,9 @@ async def test_the_planes_follow_a_hand_moved_objective_and_a_zoom_keeps_its_box
     zoomed: list[int] = []
     new_zoom = asyncio.Event()
 
-    async def take(emission: LiveSourceEmission) -> None:
+    async def take(emission: LiveSourceEmission | LiveStreamEnded) -> None:
+        if isinstance(emission, LiveStreamEnded):
+            return
         _, layer, frame, _ = emission
         if layer.value == "viewport":
             zoomed.append(live_source_header(frame).source_rect_px.width)

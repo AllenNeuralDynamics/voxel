@@ -35,6 +35,13 @@ def test_a_knob_with_an_empty_label_or_an_unknown_field_is_refused(change: dict[
         load(data)
 
 
+def test_a_wave_with_a_negative_amplitude_is_refused() -> None:
+    data = rig()
+    signals(data)["galvo"] |= {"amplitude": "-1 V"}
+    with pytest.raises(ValidationError, match="'amplitude' must not be negative"):
+        load(data)
+
+
 # --- warnings ---
 
 

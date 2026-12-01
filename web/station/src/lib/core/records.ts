@@ -56,6 +56,8 @@ export interface ImageRecord {
 export interface VisitRecord {
   task: string;
   profile: string;
+  /** Its task's folder inside the run's folder. */
+  folder: string;
   started_at: string | null;
   ended_at: string | null;
   result: string | null;
@@ -78,7 +80,10 @@ export interface AcquisitionRecord {
   ended_at: string | null;
   result: string | null;
   failures: Alert[];
+  name?: string | null;
   storage: StorageSpec;
+  /** The run's own folder under the storage root. */
+  folder: string;
   instrument_config: Record<string, unknown>;
   instrument_state: Record<string, unknown>;
   visits: VisitRecord[];

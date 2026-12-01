@@ -168,6 +168,6 @@ def simulated(data: dict[str, Any]) -> dict[str, Any]:
 def basic(data: dict[str, Any], tmp_path: Path) -> BasicInstrument:
     """A :class:`BasicInstrument` made from ``data`` as a template, in ``tmp_path``. It is not open yet."""
     folder = InstrumentFolder.create(template(data), "left", tmp_path)
-    records = Records(tmp_path / "records.sqlite3", resolve_root=lambda spec: tmp_path / spec.path.as_posix())
+    records = Records(tmp_path / "records.sqlite3", resolve_root=lambda _spec: tmp_path)
     system = System(store=tmp_path / "data", scratch=tmp_path / "scratch", remotes={}, max_ram_fraction=0.1)
     return BasicInstrument(folder, records=records, system=system)

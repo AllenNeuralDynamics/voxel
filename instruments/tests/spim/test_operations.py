@@ -36,7 +36,7 @@ _EXAMPLES: dict[str, Mapping[str, Any] | Callable[[Microscope], Mapping[str, Any
     "set_camera_region": {"camera": "camera", "region": None},
     "start_preview": {},
     "stop_preview": {},
-    "start_acquisition": {"storage": {"path": "runs/1"}, "operator": "ana"},
+    "start_acquisition": {"storage": {}, "operator": "ana", "name": "beads"},
     "stop_acquisition": {},
 }
 """1 valid call of each operation that the SPIM microscope declares itself, in the order they run; a function
@@ -47,7 +47,7 @@ builds arguments that need the instrument."""
 async def opened(config_data: dict[str, Any], tmp_path: Path) -> AsyncIterator[Microscope]:
     """An open microscope on simulated devices."""
     folder = InstrumentFolder.create(template(simulated(config_data)), "left", tmp_path)
-    records = Records(tmp_path / "records.sqlite3", resolve_root=lambda spec: tmp_path / spec.path.as_posix())
+    records = Records(tmp_path / "records.sqlite3", resolve_root=lambda _spec: tmp_path)
     system = System(store=tmp_path / "data", scratch=tmp_path / "scratch", remotes={}, max_ram_fraction=0.1)
     microscope = Microscope(folder, records=records, system=system)
     await microscope.open()

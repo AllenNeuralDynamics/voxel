@@ -1,7 +1,7 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
-  import { getInstrumentSelection, getOutlineFocus } from '$lib/context.svelte';
+  import { getInstrumentSelection, getOutlineFocus, getRunFolders } from '$lib/context.svelte';
   import { LinearAxis } from '$lib/core/device.svelte';
   import {
     type AxisEnd,
@@ -34,7 +34,7 @@
   } from '@voxel/kit';
   import { reportFailure } from '@voxel/kit/failures';
   import { displayName } from '@voxel/kit/format';
-  import { Crosshair, GripVertical, Plus, X } from '@voxel/kit/icons';
+  import { Crosshair, Folder, GripVertical, Plus, X } from '@voxel/kit/icons';
   import * as Sortable from '@voxel/kit/sortable';
 
   const AXES: SpecimenAxis[] = ['x', 'y', 'z'];
@@ -51,6 +51,8 @@
 
   const selection = getInstrumentSelection();
   const focus = getOutlineFocus();
+  const folders = getRunFolders();
+  let taskOpen = $state(true);
   const pointRows: HTMLElement[] = [];
   // A point picked on the map shows its row.
   $effect(() => {
@@ -308,7 +310,7 @@
 {/snippet}
 
 {#if task}
-  <div class="flex page-body flex-col gap-4 pt-4">
+  <div class="flex h-full page-body flex-col gap-4 pt-4">
     {#if otherAlerts.length > 0 && !disabled}
       <ul class="flex flex-col gap-0.5 text-sm">
         {#each otherAlerts as alert, at (at)}
@@ -320,11 +322,21 @@
         {/each}
       </ul>
     {/if}
-    <Section heading="Task" variant="raised">
+    <CollapsibleSection bind:open={taskOpen}>
+      {#snippet heading()}
+        <span class="flex min-w-0 items-center gap-2">
+          <span class="text-fg-muted">Task</span>
+          <TextBox
+            size="inline"
+            value={task.id}
+            class="min-w-0 font-mono"
+            aria-label="Task name"
+            {disabled}
+            onChange={rename}
+          />
+        </span>
+      {/snippet}
       <Field.Rows>
-        <Field.Row label="Name">
-          <TextBox value={task.id} class="font-mono" aria-label="Task name" {disabled} onChange={rename} />
-        </Field.Row>
         {#each metaFields as { key, field } (key)}
           {#if field.properties}
             {@const values = (metadata[key] ?? {}) as Record<string, unknown>}
@@ -341,7 +353,15 @@
           {/if}
         {/each}
       </Field.Rows>
-    </Section>
+      <!-- Where the task writes, worked out from the fields above. A break may come after each / and _, and anywhere
+           in a part that is still too long. -->
+      <div class="mt-3 flex items-start gap-1.5 border-t border-line-faint pt-2.5 text-sm text-fg-muted">
+        <Folder class="mt-0.5 size-3.5 shrink-0" aria-label="Folder" />
+        <span class="min-w-0 font-mono wrap-anywhere">
+          {#each (folders.task(task.id) ?? '-').split(/(?<=[/_])/) as part, i (i)}{part}<wbr />{/each}
+        </span>
+      </div>
+    </CollapsibleSection>
     <Section heading="Outline" variant="raised">
       {#snippet trailing()}
         <Select

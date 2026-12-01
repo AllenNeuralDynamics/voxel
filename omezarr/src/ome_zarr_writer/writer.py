@@ -25,7 +25,7 @@ import json
 import logging
 import math
 import threading
-from collections.abc import Generator, Iterator
+from collections.abc import Generator, Iterator, Mapping
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -341,6 +341,7 @@ class DatasetWriter:
         *,
         backend: ArrayWriter.Backend,
         when_full: WhenFull = "wait",
+        attributes: Mapping[str, Any] | None = None,
     ) -> None:
         if not ring.matches(config.batch_shape, config.max_level, config.dtype):
             raise ValueError(
@@ -367,9 +368,10 @@ class DatasetWriter:
         # Author metadata (main process) before the workers open the arrays. When staging, arrays are
         # authored at scratch (mirroring the upload); else straight at the dataset target.
         scratch = storage.scratch if isinstance(storage, StagedS3) else None
-        config.dataset.write_metadata(self._target)
+        dataset = config.dataset.with_attributes(attributes) if attributes else config.dataset
+        dataset.write_metadata(self._target)
         if scratch is not None:
-            config.dataset.write_metadata(scratch)
+            dataset.write_metadata(scratch)
         author_root = scratch if scratch is not None else self._target
 
         # Point every slot's worker at this dataset's arrays. The worker does the downsample AND the
@@ -852,10 +854,12 @@ class OMEZarrWriter(ImageWriter[WriterSettings, Storage]):
         settings: WriterSettings,
         ram_bytes: int,
         when_full: WhenFull = "wait",
+        attributes: Mapping[str, Any] | None = None,
     ) -> Storage:
         """Open 1 image as a dataset under ``target`` and give back the dataset's own location. Its metadata says
-        where each pixel sits, from ``transform``. ``when_full`` is what a batch does when every slot is busy. A frame
-        too small for the pyramid of ``settings`` gets fewer levels, with a warning."""
+        where each pixel sits, from ``transform``, and holds ``attributes`` beside OME-NGFF's. ``when_full`` is what a
+        batch does when every slot is busy. A frame too small for the pyramid of ``settings`` gets fewer levels, with
+        a warning."""
         _, height, width = transform.shape
         if (height, width) != (size.y, size.x):
             raise ValueError(f"frames of {size.x} x {size.y} px do not match the image's {width} x {height}")
@@ -870,7 +874,7 @@ class OMEZarrWriter(ImageWriter[WriterSettings, Storage]):
                 target.target,
                 config.max_level,
             )
-        dataset = self.open_dataset(config, target, ram_bytes=ram_bytes, when_full=when_full)
+        dataset = self.open_dataset(config, target, ram_bytes=ram_bytes, when_full=when_full, attributes=attributes)
         return target.model_copy(update={"target": dataset.target})
 
     def memory_for(
@@ -894,7 +898,13 @@ class OMEZarrWriter(ImageWriter[WriterSettings, Storage]):
         return WriterConfig(**settings.model_dump(), transform=transform, dtype=dtype)
 
     def open_dataset(
-        self, config: WriterConfig, storage: Storage, *, ram_bytes: int | None = None, when_full: WhenFull = "wait"
+        self,
+        config: WriterConfig,
+        storage: Storage,
+        *,
+        ram_bytes: int | None = None,
+        when_full: WhenFull = "wait",
+        attributes: Mapping[str, Any] | None = None,
     ) -> DatasetWriter:
         """Open 1 dataset from a full ``config``, as :meth:`open_image` does from a transform, and give its writer.
         Reuse the kept ring when its geometry fits; otherwise release it and allocate one: of the fixed ``slots``
@@ -914,7 +924,9 @@ class OMEZarrWriter(ImageWriter[WriterSettings, Storage]):
                 max_level=config.max_level,
                 dtype=config.dtype,
             )
-        self._active = DatasetWriter(config, storage, self._ring, backend=self._backend, when_full=when_full)
+        self._active = DatasetWriter(
+            config, storage, self._ring, backend=self._backend, when_full=when_full, attributes=attributes
+        )
         return self._active
 
     @staticmethod

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import asynccontextmanager
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
 
@@ -63,7 +63,9 @@ class Station:
         self._records = records or SQLiteRecords(
             self._config.station_dir() / "records.sqlite3",
             resolve_root=lambda spec: (
-                self._config.resolve_storage(StorageSpec.model_validate(spec.model_dump())).target
+                self._config.resolve_storage(
+                    StorageSpec.model_validate({"remote": spec.model_dump().get("remote")}), PurePosixPath(spec.path)
+                ).target
             ),
         )
         self._instrument_factory = instrument_factory

@@ -7,6 +7,7 @@ from contextlib import asynccontextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from pathlib import PurePosixPath
 from types import get_original_bases
 from typing import TYPE_CHECKING, Any, ClassVar, TypeVar, Unpack, cast, get_args, get_origin
 
@@ -55,6 +56,7 @@ from vxl.metadata import ExperimentMetadata, MetadataCls, resolve_metadata_class
 from vxl.optics import AxisPosition, SpecimenAxis
 from vxl.records import Records
 from vxl.station.errors import NotFoundError, RejectedError, StartupError
+from vxl.storage import PathTemplate
 from vxl.system import Remote, System, remote_store_fingerprint
 from vxl.wiring import WireName
 
@@ -172,10 +174,18 @@ class Instrument[C: InstrumentConfig, S: InstrumentState, V: InstrumentView = In
         if hasattr(cls, "state_cls"):  # a kind that still has type parameters has no state class to check against
             cls.operations = check_operations(cls, cls.state_cls)
 
-    def __init__(self, folder: "InstrumentFolder[C, S]", *, records: Records, system: System) -> None:
-        """Construct the instrument of ``folder`` without opening hardware. Raise :class:`StartupError` when the
-        folder has a fatal problem, and :class:`TypeError` when another class runs it. Its errors are issues of the
-        open instrument, which refuse a start."""
+    def __init__(
+        self,
+        folder: "InstrumentFolder[C, S]",
+        *,
+        records: Records,
+        system: System,
+        run_folder: str = PathTemplate.RUN_FOLDER,
+    ) -> None:
+        """Construct the instrument of ``folder`` without opening hardware. ``run_folder`` names the folder of each
+        of its runs under the storage root. Raise :class:`StartupError` when the folder has a fatal problem, and
+        :class:`TypeError` when another class runs it. Its errors are issues of the open instrument, which refuse a
+        start."""
         config, default = folder.rig.model, folder.default.model
         if (blocking := folder.problems.fatal()) or config is None or default is None:
             raise StartupError(blocking)
@@ -185,6 +195,7 @@ class Instrument[C: InstrumentConfig, S: InstrumentState, V: InstrumentView = In
         self._store = InstrumentStore(folder.home, config, default, folder.state.model or default)
         self._records = records
         self._system = system
+        self._run_folder = PathTemplate(run_folder)
         self._hal = HAL(config)
         self._scheduler = ActivityScheduler(self._devices_resource_map(config))
         self._remote_stores = Cell[dict[str, Remote]]({})
@@ -361,6 +372,41 @@ class Instrument[C: InstrumentConfig, S: InstrumentState, V: InstrumentView = In
         stage = self._hal.stage
         at = await gather_all(*(axis.position.get() for axis in stage.values()), message="read the stage")
         return dict(zip(stage, at, strict=True))
+
+    # === Folders ===
+
+    @query(on="acquisition", verb="folders")
+    async def acquisition_folders(self, name: str | None = None) -> dict[TaskId, str]:
+        """Where each task of the plan writes when a run named ``name`` starts now: its folder under the storage
+        root, with ``/`` between levels. The start time is not known yet, so it shows as ``{start time}``."""
+        run, inside, _ = self._folders(name, None)
+        return {task: (run / folder).as_posix() for task, folder in inside.items()}
+
+    def _folders(
+        self, name: str | None, started: datetime | None
+    ) -> tuple[PurePosixPath, dict[TaskId, PurePosixPath], Problems]:
+        """The run's folder, the folder of each task inside it, and each folder name that cannot be written: too
+        long, or a level that a task leaves empty. Every template takes the local time when the run started; without
+        one, the time shows as ``{start time}``."""
+        state = self._store.value
+        run_values = {
+            PathTemplate.START_TIME: started,
+            PathTemplate.ACQUISITION: name,
+            PathTemplate.INSTRUMENT: self._config.name,
+        }
+        placeholders = {PathTemplate.START_TIME: "{start time}"} if started is None else None
+        run = self._run_folder.fill(run_values, placeholders)
+        inside_template = PathTemplate(state.metadata_cls.path_template)
+        problems, inside = Problems(), {}
+        for index, task in enumerate(state.plan):
+            folder = inside_template.fill({**task.metadata, **run_values, PathTemplate.TASK: task.id}, placeholders)
+            inside[task.id] = folder
+            if len(folder.parts) < inside_template.depth:
+                problems.add("task.folder.empty", f"{task.id}: a level of its folder is left empty.", "plan", index)
+            if any(len(level.encode()) > PathTemplate.MAX_LEVEL_BYTES for level in (*run.parts, *folder.parts)):
+                limit = PathTemplate.MAX_LEVEL_BYTES
+                problems.add("task.folder.long", f"{task.id}: a folder name is over {limit} bytes.", "plan", index)
+        return run, inside, problems
 
     # === Profiles ===
 

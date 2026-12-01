@@ -3,7 +3,7 @@ catalog. Only ``vxl legacy`` loads this module."""
 
 import asyncio
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import TextIO
 from uuid import UUID
 
@@ -105,7 +105,11 @@ def import_catalog(*, output: TextIO, errors: TextIO) -> int:
         station = LegacyStationConfig.load()
         records = SQLiteRecords(
             station.station_dir() / "records.sqlite3",
-            resolve_root=lambda spec: station.resolve_storage(StorageSpec.model_validate(spec.model_dump())).target,
+            resolve_root=lambda spec: (
+                station.resolve_storage(
+                    StorageSpec.model_validate({"remote": spec.model_dump().get("remote")}), PurePosixPath(spec.path)
+                ).target
+            ),
         )
         result = asyncio.run(records.acquisitions.import_legacy_file_catalog(station.station_dir() / "catalog"))
     except (OSError, RecordsError, ValidationError) as exc:
