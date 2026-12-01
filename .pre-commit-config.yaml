@@ -6,7 +6,7 @@
 #
 # Frontend (web/) hooks shell out to Vite+ and are scoped by `files:` so they
 # only fire when web sources are staged. Fast checks run pre-commit, slower
-# whole-project analysis runs pre-push — same split as ruff vs basedpyright.
+# whole-project analysis runs pre-push — same split as ruff vs basedpyright and pyrefly.
 #
 # First-time setup (per clone):
 #     uvx pre-commit install        # wires up both pre-commit and pre-push
@@ -19,7 +19,7 @@ default_install_hook_types: [pre-commit, pre-push]
 
 repos:
   - repo: https://github.com/astral-sh/uv-pre-commit
-    rev: 0.11.2
+    rev: 0.13.11
     hooks:
       - id: uv-lock
 
@@ -56,6 +56,15 @@ repos:
         require_serial: true
         stages: [pre-push]
 
+      - id: pyrefly
+        name: pyrefly
+        entry: uv run pyrefly check
+        language: system
+        types_or: [python, pyi]
+        pass_filenames: false
+        require_serial: true
+        stages: [pre-push]
+
       - id: pytest
         name: pytest (excluding @pytest.mark.slow)
         entry: uv run pytest -m "not slow"
@@ -65,9 +74,18 @@ repos:
         require_serial: true
         stages: [pre-push]
 
-      - id: oxlint
-        name: oxlint and frame classes (web)
-        entry: vp -C web run -r lint:code
+      - id: web-check
+        name: svelte-check, oxlint and frame classes (web)
+        entry: vp -C web run -r check
+        language: system
+        files: ^web/.*\.(ts|js|svelte|css|json|html)$
+        pass_filenames: false
+        require_serial: true
+        stages: [pre-push]
+
+      - id: web-test
+        name: node tests (web)
+        entry: vp -C web run -r test
         language: system
         files: ^web/.*\.(ts|js|svelte)$
         pass_filenames: false
