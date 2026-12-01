@@ -5,7 +5,6 @@
   import { page } from '$app/state';
   import { getInstrumentSelection, getVoxelStation } from '$lib/context.svelte';
   import { LinearAxis } from '$lib/core/device.svelte';
-  import { Prefs } from '$lib/core/prefs';
   import {
     type OutlineKind,
     type Point as TaskPoint,
@@ -15,6 +14,7 @@
   } from '$lib/core/spim.svelte';
   import type { SpecimenAxis } from '$lib/core/types';
   import { SPATIAL_UNITS } from '$lib/features/run/StageNumericField.svelte';
+  import { Prefs } from '$lib/ui/prefs';
   import { ContextMenu } from '@voxel/kit';
   import { reportFailure } from '@voxel/kit/failures';
 

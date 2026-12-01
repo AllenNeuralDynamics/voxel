@@ -11,6 +11,8 @@ from typing import Any
 import pytest
 from pydantic import TypeAdapter, ValidationError
 from rigup.activity import ActivityBusyError, ActivityInfo
+from rigup.device import OperationRequest
+from vxlib.issues import Level
 
 from vxl._utils.files import load_yaml
 from vxl.devices.signals.generator.base import OwnClock
@@ -646,14 +648,38 @@ async def test_the_hal_finds_an_area_camera_by_id(opened: BasicInstrument) -> No
 # --- what stops the opening ---
 
 
-async def test_a_position_that_names_no_slot_stops_the_opening(tmp_path: Path) -> None:
+async def test_saved_settings_that_the_devices_cannot_take_are_errors_that_apply_skips(tmp_path: Path) -> None:
     data = simulated(rig())
     profile(data)["positions"] = {"fw": "BFP"}
-    with pytest.raises(StartupError) as caught:
-        await basic(data, tmp_path).open()
-    assert [(p.code, p.loc) for p in caught.value.problems] == [
-        ("position.no_such_slot", ("profiles", "gfp", "positions", "fw"))
-    ]
+    profile(data)["props"] = {"camera": {"exposure_time_ms": 20.0, "warp_speed": 9, "sensor": {}}}
+    profile(data)["setup"] = {"camera": [{"attr": "self_destruct"}]}
+    instrument = basic(data, tmp_path)
+    await instrument.open()
+    try:
+        errors = {(alert.code, alert.loc) for alert in instrument.view.value.alerts if alert.level >= Level.ERROR}
+        assert errors == {
+            ("position.no_such_slot", ("profiles", "gfp", "positions", "fw")),
+            ("profile.props.no_such_property", ("profiles", "gfp", "props", "camera", "warp_speed")),
+            ("profile.props.read_only", ("profiles", "gfp", "props", "camera", "sensor")),
+            ("profile.setup.no_such_command", ("profiles", "gfp", "setup", "camera", 0)),
+        }
+        await instrument.apply_profile()
+        assert await _exposure(instrument) == 20.0
+    finally:
+        await instrument.close()
+
+
+async def test_an_update_of_a_device_edits_a_profile_that_is_not_active(opened: BasicInstrument) -> None:
+    first, second = OperationRequest(attr="reset_roi"), OperationRequest(attr="reset_live_stream")
+    await opened.update_profile_device("slow", "camera", setup=[first, second])
+    await opened.update_profile_device("slow", "camera", setup=[first])
+    with pytest.raises(RejectedError, match="A different profile sets 'fw'"):
+        await opened.update_profile_device("slow", "fw", position=None)
+
+    slow = opened.view.value.state.profiles["slow"]
+    assert slow.setup == {"camera": [first]}
+    assert slow.positions == {"fw": "GFP"}
+    assert opened.view.value.active_profile == "gfp"
 
 
 async def test_a_wire_on_a_pin_the_generator_does_not_have_stops_the_opening(tmp_path: Path) -> None:

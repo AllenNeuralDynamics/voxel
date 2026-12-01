@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any, cast
 from pydantic import BaseModel, JsonValue
 
 from vxl.instrument.base import KeyedTopics
-from vxl.live import LiveSourceEmission
+from vxl.live import LiveLayer, LiveSourceEmission, LiveStreamEnded
 from vxl.records import Acquisition, LogEntry, Records
 from vxl.station.config import StationInfo
 from vxl.station.station import StationStatus, StationView
@@ -33,7 +33,7 @@ class StationTopics:
         self,
         info: StationInfo,
         view: "Readable[StationView]",
-        live: "Subscribable[LiveSourceEmission]",
+        live: "Subscribable[LiveSourceEmission | LiveStreamEnded]",
         records: Records,
         publisher: FeedPublisher,
     ) -> None:
@@ -75,7 +75,10 @@ class StationTopics:
         else:
             self._publisher.publish(self._as_json(self._info, view, self._changes(last, self._parts)))
 
-    def _on_frame(self, emission: LiveSourceEmission) -> None:
+    def _on_frame(self, emission: LiveSourceEmission | LiveStreamEnded) -> None:
+        if isinstance(emission, LiveStreamEnded):
+            self._publisher.remove_frames(f"instrument.frames.{emission.camera}.{layer}" for layer in LiveLayer)
+            return
         camera, layer, frame, position = emission
         if self._view.status is StationStatus.ACTIVE:
             self._publisher.publish_frame(f"instrument.frames.{camera}.{layer}", frame, position)

@@ -28,6 +28,11 @@ export interface ViewTransform {
 /** The map's math: world µm with the second axis up, and canvas pixels with y down. */
 export class Geometry {
   /** For a group under the translated stage: world µm to pixels. */
+  /** The drawn radius of a point's handle or path dot, from its tile's side on screen: a sixth of it, within 2–3.5px. */
+  static dotRadius(sidePx: number): number {
+    return Math.min(3.5, Math.max(2, sidePx / 6));
+  }
+
   static world(scale: number): { scaleX: number; scaleY: number } {
     return { scaleX: scale, scaleY: -scale };
   }

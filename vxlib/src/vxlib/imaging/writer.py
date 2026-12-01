@@ -58,6 +58,24 @@ class WriterProgress(FrozenModel):
         return self
 
 
+class ImageMemory(FrozenModel):
+    """What 1 image needs of a writer's memory: the bytes of 1 batch buffer, the fewest buffers the writer needs to
+    open the image, and the ``budget`` it may use."""
+
+    buffer_bytes: int = Field(gt=0)
+    min_buffers: int = Field(gt=0)
+    budget_bytes: int = Field(ge=0)
+
+    @property
+    def buffers(self) -> int:
+        """How many buffers fit in the budget."""
+        return self.budget_bytes // self.buffer_bytes
+
+    @property
+    def fits(self) -> bool:
+        return self.buffers >= self.min_buffers
+
+
 class FrameLease:
     """Read-only access to 1 written frame. While it is held, the writer does not reuse the frame's memory; ``close``
     gives it back. Safe to close from any thread, and more than once."""
@@ -110,6 +128,11 @@ class ImageWriter[S: BaseModel, T](ABC):
         image itself is written. Use at most ``ram_bytes`` of memory for buffers. ``when_full`` says what a batch
         that finds every buffer busy does: wait, or drop all its frames. Raise ``ValueError`` when ``size`` does not
         match ``transform.shape[1:]``."""
+
+    @abstractmethod
+    def memory_for(self, dtype: Dtype, transform: Transform, settings: S, ram_bytes: int) -> ImageMemory:
+        """What :meth:`open_image` would need for an image of ``transform`` with ``settings``, within ``ram_bytes``.
+        Free memory now is not counted: it can change before the image opens."""
 
     @property
     @abstractmethod

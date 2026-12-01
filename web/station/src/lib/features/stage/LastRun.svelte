@@ -2,9 +2,9 @@
   import { onMount } from 'svelte';
   import { Group, Line } from 'svelte-konva';
 
-  import { Prefs } from '$lib/core/prefs';
   import type { RunRecord } from '$lib/core/station.svelte';
   import type { SpecimenAxis } from '$lib/core/types';
+  import { Prefs } from '$lib/ui/prefs';
   import { hexWithAlpha } from '@voxel/kit/colors';
 
   import { Plane } from './context';

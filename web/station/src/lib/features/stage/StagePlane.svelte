@@ -198,6 +198,7 @@
       const container = stage?.node.container();
       if (container) container.style.cursor = value;
     },
+    center,
     register(feature) {
       features.set(feature.id, feature);
       return () => features.delete(feature.id);

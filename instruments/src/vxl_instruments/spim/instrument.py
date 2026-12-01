@@ -18,7 +18,7 @@ from vxlib.asyncio import gather_all, gather_in_order
 from vxlib.imaging.writer import WriterProgress
 from vxlib.issues import Issue, Problems
 from vxlib.reactivity import Cell, Computed, Derived, Readable
-from vxlib.vector import Span
+from vxlib.vector import Span, Transform
 
 from vxl.devices.axes.continuous.base import Pulses, Sweep
 from vxl.devices.axes.discrete.handle import DiscreteAxisHandle
@@ -188,6 +188,7 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
                 for found in self._travel_problems(plan, limits, run_ups)
                 if (found.code, found.loc, found.msg) not in shown
             )
+            problems += await self._memory_problems(plan.volumes, state)
             if problems:
                 raise RejectedError(str(problems), problems)
             volumes = plan.volumes
@@ -459,6 +460,39 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
                 problems.add(planned.code, f"{task.id}: {planned.msg}", "plan", index)
             elif not planned.stops:
                 problems.add("task.plan.no_stops", f"{task.id}: no tile of it meets its region.", "plan", index)
+        return problems
+
+    async def _memory_problems(self, volumes: Sequence[Volume], state: SPIMState) -> Problems:
+        """A ``writer.memory`` problem for each camera whose images would get fewer batch buffers than the writer
+        needs, within the camera's share of its host's RAM. A batch buffer depends only on the frame size, the pixel
+        format and the writer settings, so each camera is asked once for each frame size and pixel format, and the
+        problem names the profiles that use it."""
+        cameras = self._hal.area_cameras
+        images: dict[tuple[DeviceId, tuple[int, ...], str | None], tuple[Transform, list[ProfileId]]] = {}
+        for volume in volumes:
+            for camera, transform in volume.transforms.items():
+                pixel_format = state.profiles[volume.profile].props.get(camera, {}).get("pixel_format")
+                _, profiles = images.setdefault((camera, transform.shape[1:], pixel_format), (transform, []))
+                if volume.profile not in profiles:
+                    profiles.append(volume.profile)
+        found = await gather_all(
+            *(
+                cameras[camera].image_memory(transform, state.writer, pixel_format)
+                for (camera, _, pixel_format), (transform, _) in images.items()
+            ),
+            message="writer memory",
+        )
+        problems = Problems()
+        for ((camera, _, _), (_, profiles)), memory in zip(images.items(), found, strict=True):
+            if not memory.fits:
+                needed = memory.min_buffers * memory.buffer_bytes
+                msg = (
+                    f"{camera} ({', '.join(profiles)}): not enough memory to write the images. Writing needs"
+                    f" {needed / 1e9:.1f} GB ({memory.min_buffers} batches of {memory.buffer_bytes / 1e9:.1f} GB);"
+                    f" this camera may use {memory.budget_bytes / 1e9:.1f} GB of its computer's RAM. Lower batch_frames"
+                    " or max_level in the writer settings."
+                )
+                problems.add("writer.memory", msg, "writer")
         return problems
 
     def _travel_problems(

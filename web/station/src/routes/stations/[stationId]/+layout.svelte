@@ -4,6 +4,7 @@
   import {
     provideChannelPrefs,
     provideColormaps,
+    provideFailures,
     provideInstrumentSelection,
     provideShownProfile,
     provideStationContext
@@ -19,8 +20,9 @@
   provideInstrumentSelection(station, () => params);
   provideChannelPrefs(station, provideColormaps());
   provideShownProfile(station);
+  const failures = provideFailures(station);
   handleFailures((error, options) => {
-    const failure = station.recordFailure(error, options);
+    const failure = failures.record(error, options);
     if (options.toast ?? true) toast.error(failure.title, { id: failure.key, description: failure.detail });
   });
   onMount(() => station.initialize(params.stationId));

@@ -1,9 +1,6 @@
 import { untrack } from 'svelte';
 
-import { errorMessage, type ReportOptions } from '@voxel/kit/failures';
-
-import { ApiError, Client, type ClientOptions, type HttpMethod, type Unsub } from './client.svelte';
-import { type Failure, FailureList } from './failures.svelte';
+import { Client, type ClientOptions, type Unsub } from './client.svelte';
 import { Instrument } from './instrument.svelte';
 import type { AcquisitionQuery, AcquisitionRecord, AcquisitionSummary, Page } from './records';
 import { InstrumentSession } from './session.svelte';
@@ -97,8 +94,6 @@ export class Station {
   inspections = $state.raw<Record<string, InstrumentInspection>>({});
   /** Oldest first, up to 500: from the feed, with gaps filled from the history. */
   log = $state.raw<LogEntry[]>([]);
-  /** A request that works later removes its failure. A new or closed instrument session clears them. */
-  readonly failures = new FailureList();
   #unsubs: Unsub[] = [];
 
   /** Names without the `stations.<id>.` prefix. */
@@ -138,11 +133,6 @@ export class Station {
 
   constructor(options: ClientOptions = {}) {
     this.#client = new Client(options);
-    this.#client.onSuccess((method, path) => this.failures.remove(Station.#requestKey(method, path)));
-    $effect(() => {
-      void this.#sessionId;
-      untrack(() => this.failures.clear());
-    });
     $effect(() => {
       const session = this.session;
       return () => session?.dispose();
@@ -152,18 +142,6 @@ export class Station {
       const entry = this.topics.get<LogEntry>('log');
       if (entry) untrack(() => void this.#addLog(entry));
     });
-  }
-
-  /** Adds a reported failure to `failures`. A failed request is keyed by its method and path, so a repeat counts. */
-  recordFailure(error: unknown, options: ReportOptions = {}): Failure {
-    const message = errorMessage(error);
-    const title = options.title ?? message;
-    const key = error instanceof ApiError ? Station.#requestKey(error.method, error.path) : title;
-    return this.failures.add(key, title, options.title === undefined ? undefined : message);
-  }
-
-  static #requestKey(method: HttpMethod, path: string): string {
-    return `${method} ${path}`;
   }
 
   sessionOf<T extends InstrumentSession>(type: new (...args: never[]) => T): T | null {

@@ -34,7 +34,7 @@ async def test_a_slow_reader_gets_1_message_with_the_newest_value_of_each_topic(
     assert first.merge(waiting) == publisher.snapshot()
 
 
-async def test_replace_starts_every_reader_over_and_drops_the_frames_that_wait() -> None:
+async def test_replace_starts_every_reader_over_and_drops_every_frame_kept() -> None:
     publisher = FeedPublisher("lab")
     publisher.publish({"a": 1, "b": 2})
 
@@ -47,25 +47,46 @@ async def test_replace_starts_every_reader_over_and_drops_the_frames_that_wait()
         left = [message async for message in frames]
         (last,) = [message async for message in state]
 
-    assert left == []
+    assert [(frame.full, frame.topics) for frame in left] == [(True, {})]
     assert last.full
     assert last.topics == {"lab.a": 3}
 
 
-async def test_a_frame_is_linked_to_the_state_and_goes_only_to_open_connections() -> None:
+async def test_a_new_frame_connection_starts_with_the_newest_frame_of_each_topic_linked_to_the_state() -> None:
     publisher = FeedPublisher("lab")
     position = StagePosition(x=1, y=2, z=3)
-    publisher.publish_frame("frames.camera.overview", b"nobody listens", None)
+    publisher.publish_frame("frames.camera.overview", b"before", None)
+    publisher.publish_frame("frames.camera.viewport", b"zoom", None)
     publisher.publish({"a": 1})
+    publisher.publish_frame("frames.camera.overview", b"newest", position)
 
     with publisher.connect_frames() as frames:
-        publisher.publish_frame("frames.camera.overview", b"first", None)
-        publisher.publish_frame("frames.camera.overview", b"second", position)
-        message = await anext(frames)
+        first = await anext(frames)
 
-    ((topic, value),) = message.topics.items()
-    assert (topic, value.frame, value.position_um) == ("lab.frames.camera.overview", b"second", position)
-    assert value.state == publisher.snapshot().cursor
+    assert first.full
+    assert {topic: value and value.frame for topic, value in first.topics.items()} == {
+        "lab.frames.camera.overview": b"newest",
+        "lab.frames.camera.viewport": b"zoom",
+    }
+    newest = first.topics["lab.frames.camera.overview"]
+    assert newest is not None
+    assert (newest.position_um, newest.state) == (position, publisher.snapshot().cursor)
+
+
+async def test_a_removed_frame_topic_goes_from_open_connections_and_from_new_ones() -> None:
+    publisher = FeedPublisher("lab")
+    publisher.publish_frame("frames.camera.overview", b"frame", None)
+    publisher.publish_frame("frames.other.overview", b"other", None)
+
+    with publisher.connect_frames() as frames:
+        await anext(frames)
+        publisher.remove_frames(["frames.camera.overview", "frames.camera.viewport"])
+        removed = await anext(frames)
+    with publisher.connect_frames() as frames:
+        first = await anext(frames)
+
+    assert removed.topics == {"lab.frames.camera.overview": None}
+    assert first.topics.keys() == {"lab.frames.other.overview"}
 
 
 async def test_close_ends_each_connection_after_its_last_message_and_refuses_new_ones() -> None:

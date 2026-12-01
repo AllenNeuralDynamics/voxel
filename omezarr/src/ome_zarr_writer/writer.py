@@ -39,7 +39,7 @@ import psutil
 from cloudpathlib import S3Path
 from pydantic import BaseModel, ConfigDict, Field
 from vxlib.dtype import Dtype as PixelType
-from vxlib.imaging.writer import FrameLease, FrameRange, ImageWriter, WhenFull, WriterProgress
+from vxlib.imaging.writer import FrameLease, FrameRange, ImageMemory, ImageWriter, WhenFull, WriterProgress
 from vxlib.vector import IVec2D, Transform, UIVec3D
 
 from ome_zarr_writer.array import ArrayWriter
@@ -859,21 +859,39 @@ class OMEZarrWriter(ImageWriter[WriterSettings, Storage]):
         _, height, width = transform.shape
         if (height, width) != (size.y, size.x):
             raise ValueError(f"frames of {size.x} x {size.y} px do not match the image's {width} x {height}")
-        levels = _levels_that_fit(min(height, width), settings.max_level)
-        if levels < settings.max_level:
+        config = self._config(dtype, transform, settings)
+        if config.max_level < settings.max_level:
             log.warning(
                 "Frames of %d x %d px allow %d pyramid levels, not %d: %s gets %d",
                 width,
                 height,
-                levels,
+                config.max_level,
                 settings.max_level,
                 target.target,
-                levels,
+                config.max_level,
             )
-            settings = settings.model_copy(update={"max_level": levels})
-        config = WriterConfig(**settings.model_dump(), transform=transform, dtype=dtype)
         dataset = self.open_dataset(config, target, ram_bytes=ram_bytes, when_full=when_full)
         return target.model_copy(update={"target": dataset.target})
+
+    def memory_for(
+        self, dtype: PixelType, transform: Transform, settings: WriterSettings, ram_bytes: int
+    ) -> ImageMemory:
+        """What :meth:`open_image` would need: 1 slot of the image's batch shape and pyramid, within ``ram_bytes``.
+        A writer with fixed ``slots`` uses exactly those, whatever ``ram_bytes`` says, so its budget is their size."""
+        config = self._config(dtype, transform, settings)
+        slot = per_slot_bytes(config.batch_shape, config.max_level, config.dtype)
+        budget = self._slots * slot if self._slots is not None else ram_bytes
+        return ImageMemory(buffer_bytes=slot, min_buffers=MIN_SLOTS, budget_bytes=budget)
+
+    @staticmethod
+    def _config(dtype: PixelType, transform: Transform, settings: WriterSettings) -> WriterConfig:
+        """The config of an image of ``transform``: a frame too small for the pyramid of ``settings`` gets fewer
+        levels."""
+        _, height, width = transform.shape
+        levels = _levels_that_fit(min(height, width), settings.max_level)
+        if levels < settings.max_level:
+            settings = settings.model_copy(update={"max_level": levels})
+        return WriterConfig(**settings.model_dump(), transform=transform, dtype=dtype)
 
     def open_dataset(
         self, config: WriterConfig, storage: Storage, *, ram_bytes: int | None = None, when_full: WhenFull = "wait"

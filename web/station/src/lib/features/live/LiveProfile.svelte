@@ -4,7 +4,6 @@
   import { page } from '$app/state';
   import { getChannelPrefs, getVoxelStation, provideLiveView } from '$lib/context.svelte';
   import { AreaCamera } from '$lib/core/device.svelte';
-  import { Prefs } from '$lib/core/prefs';
   import { LiveView } from '$lib/features/live-view/live-view.svelte';
   import LiveViewPanel from '$lib/features/live-view/LiveViewPanel.svelte';
   import ActivityButton from '$lib/features/live/ActivityButton.svelte';
@@ -14,6 +13,7 @@
   import PowerPane from '$lib/features/live/PowerPane.svelte';
   import StreamPane from '$lib/features/live/StreamPane.svelte';
   import ProfileSelect from '$lib/features/profiles/ProfileSelect.svelte';
+  import { Prefs } from '$lib/ui/prefs';
   import { ContextMenu } from '@voxel/kit';
   import { cn } from '@voxel/kit/cn';
   import { wavelengthToColor } from '@voxel/kit/colors';

@@ -110,11 +110,6 @@ export class DeviceSheet {
     return row.name in this.saved;
   }
 
-  /** A kept setting can leave the profile unless every write saves it again. */
-  removable(row: DeviceRow): boolean {
-    return this.inProfile(row) && !this.session?.autosaved(this.id, row.name);
-  }
-
   /** Each profile that uses the device, with what it keeps for it. */
   readonly profiles: { id: string; label: string; kept: [setting: string, value: unknown][] }[] = $derived.by(() => {
     const instrument = this.instrument;
@@ -180,11 +175,16 @@ export class DeviceSheet {
   }
 
   removeFromProfile(rows: DeviceRow[]): void {
+    const profileId = this.session?.activeProfile;
+    if (profileId === undefined) return;
+    const names = new Set(rows.map((row) => row.name));
+    const props = this.instrument?.state.profile(profileId)?.props[this.id] ?? {};
+    const kept = Object.fromEntries(Object.entries(props).filter(([name]) => !names.has(name)));
     reportFailure(
-      this.session?.removeFromProfile(
-        this.id,
-        rows.map((row) => row.name)
-      )
+      this.session?.updateProfileDevice(profileId, this.id, {
+        ...(Object.keys(kept).length < Object.keys(props).length ? { props: kept } : {}),
+        ...(names.has('position') ? { position: null } : {})
+      })
     );
   }
 

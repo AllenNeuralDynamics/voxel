@@ -4,8 +4,8 @@
 
   import { page } from '$app/state';
   import { getColormaps, getMarks, useAppBar } from '$lib/context.svelte';
-  import { Prefs } from '$lib/core/prefs';
   import type { MarkKey } from '$lib/features/stage/marks.svelte';
+  import { Prefs } from '$lib/ui/prefs';
   import { Button, Checkbox, ColorPicker, Dialog, RadioBar, toast } from '@voxel/kit';
   import { ChevronRight, LayoutDashboard, RotateCcw } from '@voxel/kit/icons';
   import { layoutPrefs } from '@voxel/kit/pane';

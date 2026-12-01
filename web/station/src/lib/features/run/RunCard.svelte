@@ -1,8 +1,6 @@
 <script lang="ts">
   import { page } from '$app/state';
   import { getInstrumentSelection, getVoxelStation } from '$lib/context.svelte';
-  import { LEVEL_ICONS } from '$lib/core/levels';
-  import { Prefs } from '$lib/core/prefs';
   import {
     type Compression,
     type DownscaleType,
@@ -11,8 +9,10 @@
     type StorageSpec,
     type WriterSettings
   } from '$lib/core/spim.svelte';
-  import type { MetadataField, MetadataSchema, SpecimenAxis } from '$lib/core/types';
+  import type { Alert, KeyPath, MetadataField, MetadataSchema, SpecimenAxis } from '$lib/core/types';
   import { SPATIAL_UNITS } from '$lib/features/run/StageNumericField.svelte';
+  import { LEVEL_ICONS } from '$lib/ui/levels';
+  import { Prefs } from '$lib/ui/prefs';
   import { Button, Checkbox, Dialog, Field, NumberBox, RadioList, Section, Select, TextBox } from '@voxel/kit';
   import { reportFailure } from '@voxel/kit/failures';
   import { displayName } from '@voxel/kit/format';
@@ -120,7 +120,28 @@
   const run = $derived(station.lastRun);
 
   const volumes = $derived(session?.plannedVolumes.length ?? 0);
-  const problems = $derived(session?.startProblems(Prefs.operator.get()) ?? []);
+  // What stops Start: the alerts at error or worse, no tasks, and no operator. A task's alert names that task, with
+  // its id taken off the front of the message. `loc` is where the problem is fixed.
+  const problems = $derived.by((): { task?: string; loc: KeyPath; text: string; level: Alert['level'] }[] => {
+    if (!session) return [];
+    const tasks = session.instrument.state.get('plan') ?? [];
+    return [
+      ...(tasks.length === 0 ? [{ loc: ['plan'], text: 'No tasks planned', level: 'error' as const }] : []),
+      ...session.alerts
+        .filter((alert) => alert.level !== 'warning')
+        .map((alert) => {
+          const task =
+            alert.loc[0] === 'plan' && typeof alert.loc[1] === 'number' ? tasks[alert.loc[1]]?.id : undefined;
+          const text = task && alert.msg.startsWith(`${task}: `) ? alert.msg.slice(task.length + 2) : alert.msg;
+          return { task, loc: alert.loc, text, level: alert.level };
+        }),
+      ...(Prefs.operator.get().trim()
+        ? []
+        : [{ loc: ['operator'], text: 'Operator is empty', level: 'error' as const }])
+    ];
+  });
+  const storageLabel = (spec: StorageSpec | undefined): string =>
+    !spec ? '-' : spec.remote ? `${spec.remote.store}:${spec.remote.root}/${spec.path}` : spec.path;
   const ready = $derived(session !== undefined && problems.length === 0 && session.planFingerprint != null);
   // A task's problems show on its card, and the operator's at its box; the card lists the rest.
   const otherProblems = $derived(problems.filter((problem) => !problem.task && problem.loc[0] !== 'operator'));
@@ -344,7 +365,7 @@
               <div class={FACTS}>
                 <span class="text-fg-muted">Writes to</span>
                 <span class="truncate font-mono"
-                  >{run?.id === acquisition.acquisition_id ? SpimSession.storageLabel(run.storage) : '-'}</span
+                  >{run?.id === acquisition.acquisition_id ? storageLabel(run.storage) : '-'}</span
                 >
               </div>
             </div>
@@ -366,7 +387,7 @@
                 <span class="text-fg-muted">Volumes</span>
                 <span class="tabular-nums">{volumes}</span>
               </div>
-              {@render row('Writes to', SpimSession.storageLabel(storage), () => (open = 'destination'))}
+              {@render row('Writes to', storageLabel(storage), () => (open = 'destination'))}
               {@render row('Format', writer?.compression ?? '-', () => (open = 'format'), !session || !writer)}
               {@render row('Metadata', formName, openMetadata, !session, noOperator ? 'Enter an operator' : '')}
             </div>

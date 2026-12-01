@@ -18,6 +18,7 @@
   },
   "dependencies": {
     "@bokuweb/zstd-wasm": "^0.0.27",
+    "@tanstack/svelte-hotkeys": "^0.9.1",
     "@voxel/kit": "workspace:*",
     "konva": "^10.9.0",
     "msgpackr": "^1.12.1",

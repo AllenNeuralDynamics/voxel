@@ -1,7 +1,9 @@
 <script lang="ts">
   import type Konva from 'konva';
-  import { Circle, Group, Line } from 'svelte-konva';
+  import { untrack } from 'svelte';
+  import { Circle, Group, Line, Text } from 'svelte-konva';
 
+  import { getOutlineFocus } from '$lib/context.svelte';
   import type { Point as TaskPoint } from '$lib/core/spim.svelte';
   import type { SpecimenAxis } from '$lib/core/types';
 
@@ -15,18 +17,35 @@
     /** Draws the hull through the points. */
     hull?: boolean;
     editable?: boolean;
+    /** The side of the task's tiles in µm, for the size of the handles. */
+    tileSide?: number;
     oncommit?: (points: TaskPoint[]) => void;
   }
 
-  let { points, axes, hull = false, editable = false, oncommit }: Props = $props();
+  let { points, axes, hull = false, editable = false, tileSide, oncommit }: Props = $props();
 
+  // The click area of a handle is this wide, however small it is drawn.
+  const HIT_PX = 12;
+  const ACTIVE_RADIUS = 4;
   const plane = Plane.get();
+  const focus = getOutlineFocus();
+  const radius = $derived(Geometry.dotRadius(tileSide === undefined ? Infinity : tileSide * plane.view.scale));
   const [h, v] = $derived(axes);
   const canEdit = $derived(editable && plane.interactionEnabled);
   let dragging = $state.raw<{ index: number; points: Point[] } | null>(null);
   const saved = $derived(points.map((point) => ({ x: point[h] ?? 0, y: point[v] ?? 0 })));
   const shown = $derived(dragging?.points ?? saved);
   const boundary = $derived(hull ? Geometry.hull(shown) : []);
+
+  // A point picked in the task page's list comes into view. Only a new pick pans, so the view stays free to move.
+  $effect(() => {
+    const index = focus.picked;
+    untrack(() => {
+      const picked = index === null ? undefined : saved[index];
+      const visible = plane.visibleBounds;
+      if (picked && visible && !Geometry.contains(visible, picked)) plane.center(picked);
+    });
+  });
 
   function move(index: number, event: Konva.KonvaEventObject<MouseEvent | PointerEvent | TouchEvent>) {
     const point = plane.unproject({ x: event.target.x(), y: event.target.y() });
@@ -46,6 +65,8 @@
   }
 </script>
 
+<svelte:window onkeydown={(event) => event.key === 'Escape' && (focus.picked = null)} />
+
 {#if boundary.length >= 3}
   <Group {...Geometry.world(plane.view.scale)} listening={false}>
     <Line
@@ -62,20 +83,40 @@
 <Group {...Geometry.screen(plane.view)}>
   {#each shown as point, index (index)}
     {@const at = plane.project(point)}
+    {@const active = focus.hovered === index || focus.picked === index}
+    {@const r = active ? ACTIVE_RADIUS : radius}
+    <Text
+      x={at.x + r + 1}
+      y={at.y - r - 11}
+      text={String(index + 1)}
+      fontSize={11}
+      fontFamily="IBM Plex Sans, ui-sans-serif, system-ui, sans-serif"
+      fill={active ? plane.colors.accent : plane.colors.fgFaint}
+      listening={false}
+    />
     <Circle
       name="task-handle"
       x={at.x}
       y={at.y}
-      radius={5}
-      fill={plane.colors.floating}
+      radius={r}
+      fill={active ? plane.colors.accent : plane.colors.floating}
       stroke={plane.colors.accent}
       strokeWidth={1.5}
-      listening={editable}
+      hitStrokeWidth={Math.max(1.5, HIT_PX - 2 * r)}
       draggable={canEdit}
       dragDistance={2}
-      onpointerenter={() => canEdit && plane.setCursor('move')}
-      onpointerleave={() => !dragging && plane.setCursor('grab')}
-      onpointerclick={(event) => (event.cancelBubble = true)}
+      onpointerenter={() => {
+        focus.hovered = index;
+        if (plane.interactionEnabled) plane.setCursor(canEdit ? 'move' : 'pointer');
+      }}
+      onpointerleave={() => {
+        if (focus.hovered === index) focus.hovered = null;
+        if (!dragging) plane.setCursor('grab');
+      }}
+      onpointerclick={(event) => {
+        event.cancelBubble = true;
+        focus.picked = index;
+      }}
       ondragstart={(event) => (event.cancelBubble = true)}
       ondragmove={(event) => move(index, event)}
       ondragend={(event) => finish(index, event)}

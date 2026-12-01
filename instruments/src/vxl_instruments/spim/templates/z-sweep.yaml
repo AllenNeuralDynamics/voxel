@@ -274,4 +274,5 @@ default:
 
   writer:
     max_level: 3
+    batch_frames: 8                               # 8 frames of 302 MB: about 3.75 GB per slot
     compression: blosc.lz4

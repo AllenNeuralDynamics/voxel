@@ -1,6 +1,6 @@
 import { Laser } from '$lib/core/device.svelte';
-import { Prefs } from '$lib/core/prefs';
 import type { Station } from '$lib/core/station.svelte';
+import { Prefs } from '$lib/ui/prefs';
 import { emissionToPreviewColor } from '@voxel/kit/colors';
 
 import { Colormaps } from './colormaps.svelte';

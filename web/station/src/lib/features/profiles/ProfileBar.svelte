@@ -5,7 +5,7 @@
   import { SpimSession } from '$lib/core/spim.svelte';
   import { Button, DropdownMenu } from '@voxel/kit';
   import { displayName } from '@voxel/kit/format';
-  import { Check } from '@voxel/kit/icons';
+  import { Check, RefreshCw } from '@voxel/kit/icons';
 
   /**
    * App bar for `<place>/<profile>` pages. With no or an unknown profile in the address, redirects to the shown profile,
@@ -37,6 +37,10 @@
     if (profileId !== undefined) void session?.selectProfile(profileId);
   }
 
+  function applyProfile(): void {
+    void session?.applyProfile();
+  }
+
   useAppBar(() => {
     if (profileId === undefined) return { crumbs: [{ label }] };
     return {
@@ -51,7 +55,13 @@
           }))
         }
       ],
-      actions: session && instrument?.state.profile(profileId) ? [{ bar: activate, menu: activateItem }] : []
+      actions:
+        session && instrument?.state.profile(profileId)
+          ? [
+              ...(active ? [{ label: 'Apply', icon: RefreshCw, disabled: running, onclick: applyProfile }] : []),
+              { bar: activate, menu: activateItem }
+            ]
+          : []
     };
   });
 

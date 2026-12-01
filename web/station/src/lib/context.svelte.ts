@@ -7,8 +7,10 @@ import { Colormaps } from '$lib/features/live-view/colormaps.svelte';
 import { LiveView } from '$lib/features/live-view/live-view.svelte';
 import { ShownProfile } from '$lib/features/profiles/shown-profile.svelte';
 import { Marks } from '$lib/features/stage/marks.svelte';
+import { OutlineFocus } from '$lib/features/stage/outline-focus.svelte';
 import { AppBar, type AppBarContent } from '$lib/shell/app-bar.svelte';
 import { InstrumentSelection } from '$lib/shell/selection.svelte';
+import { FailureList } from '$lib/ui/failures.svelte';
 
 const [getVoxelStation, setVoxelStation] = createContext<Station>();
 const [getInstrumentSelection, setInstrumentSelection] = createContext<InstrumentSelection>();
@@ -18,13 +20,17 @@ const [getColormaps, setColormaps] = createContext<Colormaps>();
 const [getMarks, setMarks] = createContext<Marks>();
 const [getShownProfile, setShownProfile] = createContext<ShownProfile>();
 const [getLiveView, setLiveView] = createContext<LiveView>();
+const [getFailures, setFailures] = createContext<FailureList>();
+const [getOutlineFocus, setOutlineFocus] = createContext<OutlineFocus>();
 
 export {
   getChannelPrefs,
   getColormaps,
+  getFailures,
   getInstrumentSelection,
   getLiveView,
   getMarks,
+  getOutlineFocus,
   getShownProfile,
   getVoxelStation
 };
@@ -41,8 +47,16 @@ export function provideInstrumentSelection(
   return setInstrumentSelection(new InstrumentSelection(station, params));
 }
 
+export function provideFailures(station: Station): FailureList {
+  return setFailures(new FailureList(station));
+}
+
 export function provideMarks(): Marks {
   return setMarks(new Marks());
+}
+
+export function provideOutlineFocus(): OutlineFocus {
+  return setOutlineFocus(new OutlineFocus());
 }
 
 export function provideColormaps(): Colormaps {

@@ -15,7 +15,7 @@ from vxl.instrument.basic import BasicInstrument
 from vxl.instrument.samples import tune
 from vxl.instrument.signals import AnalogWave, DigitalOn, TuningField
 from vxl.instrument.state import TuningKnob
-from vxl.station.errors import RejectedError
+from vxl.station.errors import NotFoundError, RejectedError
 
 from .support import basic, load, problems, profile, rig, signals, simulated
 
@@ -223,3 +223,14 @@ async def test_the_view_gives_each_knob_its_number_or_why_it_turns_none(opened: 
 
     await opened.set_tuning_knob("ao_main", "galvo", "amplitude", 0.4)
     assert opened.view.value.tuning[0].value == pytest.approx(0.4)
+
+
+async def test_a_profile_timeline_renders_each_wire_and_an_unknown_one_is_not_found(opened: BasicInstrument) -> None:
+    rendered = await opened.render_timeline("ao_main", "gfp")
+    timeline = opened.view.value.state.profiles["gfp"].timelines["ao_main"]
+    assert set(rendered.wires) == set(timeline.signals)
+    assert all(len(wire.volts) == timeline.samples for wire in rendered.wires.values())
+    assert set(rendered.windows) <= set(timeline.signals)
+    assert not rendered.problems
+    with pytest.raises(NotFoundError):
+        await opened.render_timeline("ao_other", "gfp")

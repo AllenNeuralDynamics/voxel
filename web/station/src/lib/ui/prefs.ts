@@ -14,6 +14,7 @@ export class Prefs {
   static readonly picks = new PrefGroup('picks');
   static readonly stageView = new PrefGroup('stage-view');
   static readonly liveView = new PrefGroup('live-view');
+  static readonly timingView = new PrefGroup('timing-view');
 
   static readonly GROUPS: readonly { group: PrefGroup; label: string; deletes?: boolean }[] = [
     { group: appearancePrefs, label: 'Appearance' },
@@ -22,9 +23,10 @@ export class Prefs {
     { group: Prefs.colormaps, label: 'Default colormaps and groups' },
     { group: Prefs.channelDisplay, label: 'Channel display' },
     { group: layoutPrefs, label: 'Layout' },
-    { group: Prefs.picks, label: 'Picked wires, nodes and devices' },
+    { group: Prefs.picks, label: 'Picked wires, nodes, devices and timing lanes' },
     { group: Prefs.stageView, label: 'Stage view' },
     { group: Prefs.liveView, label: 'Live view' },
+    { group: Prefs.timingView, label: 'Timing view' },
     { group: Prefs.myColormaps, label: 'Delete my colormaps and groups', deletes: true }
   ];
 
@@ -39,6 +41,7 @@ export class Prefs {
   static readonly wirePicks = Prefs.picks.pref<Record<string, string>>('wires', {});
   static readonly lightPicks = Prefs.picks.pref<Record<string, string>>('light', {});
   static readonly devicePicks = Prefs.picks.pref<Record<string, string>>('devices', {});
+  static readonly timingPicks = Prefs.picks.pref<Record<string, string>>('timing', {});
 
   /** What the stage view shows: its Layers and Tile colors picks. */
   static readonly stageTasks = Prefs.stageView.pref<boolean>('tasks', true);
@@ -51,6 +54,13 @@ export class Prefs {
   static readonly liveChannels = Prefs.liveView.pref<'overlay' | 'split'>('channels', 'overlay');
   static readonly liveColumns = Prefs.liveView.pref<'auto' | 1 | 2 | 3 | 4>('columns', 'auto');
   static readonly liveAxes = Prefs.liveView.pref<boolean>('axes', true);
+
+  /** What the timing plot shows: the cycles drawn, the sharp shape, sample dots, limit lines, and the unit. */
+  static readonly timingRepeats = Prefs.timingView.pref<1 | 2 | 3 | 4>('repeats', 2);
+  static readonly timingSharp = Prefs.timingView.pref<boolean>('sharp', false);
+  static readonly timingSamples = Prefs.timingView.pref<boolean>('samples', false);
+  static readonly timingLimits = Prefs.timingView.pref<boolean>('limits', true);
+  static readonly timingUnits = Prefs.timingView.pref<'wire' | 'volts'>('units', 'wire');
 
   static spatialUnitLabel(unit: SpatialUnit): string {
     return unit === 'um' ? 'µm' : unit;

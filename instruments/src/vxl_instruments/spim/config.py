@@ -57,11 +57,6 @@ class Scan(FrozenModel):
         """The stage axes that a capture does not move."""
         return [axis for axis in Stage.axes() if axis != self.axis]
 
-    def view(self) -> tuple[SpecimenAxis, SpecimenAxis]:
-        """The 2 axes of the view in which people first draw a region: the top for a Z scan, and otherwise the side
-        that shows the scan axis and Z."""
-        return ("x", "y") if self.axis == "z" else (self.axis, "z")
-
 
 @dataclass(frozen=True)
 class TriggerChain:

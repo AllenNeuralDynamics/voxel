@@ -296,6 +296,16 @@ class Profile(FrozenModel):
         return ", ".join(f"{device} at {value}" for device, value in self.positions.items()) or "no positions"
 
 
+class ProfileDeviceFields(TypedDict, total=False):
+    """The saved entries of 1 device in a profile that an update may replace, each one optional: its whole ``props``
+    (empty removes them), its ``position`` (``None`` removes it), and its whole ``setup`` command list (empty removes
+    it)."""
+
+    props: dict[PropertyName, Any]
+    position: AxisPosition | None
+    setup: list[OperationRequest]
+
+
 class ProfileFields(TypedDict, total=False):
     """The fields of a profile that an update may change, each one optional. A kind adds its own in a subclass."""
 

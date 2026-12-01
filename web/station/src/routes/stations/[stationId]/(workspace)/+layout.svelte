@@ -3,10 +3,9 @@
 
   import { afterNavigate, goto } from '$app/navigation';
   import { page } from '$app/state';
-  import { getInstrumentSelection, getVoxelStation, provideAppBar } from '$lib/context.svelte';
+  import { getFailures, getInstrumentSelection, getVoxelStation, provideAppBar } from '$lib/context.svelte';
   import type { ConnectionState } from '$lib/core/client.svelte';
   import { SpimSession } from '$lib/core/spim.svelte';
-  import { Linger } from '$lib/core/utils/linger.svelte';
   import ActivityButton from '$lib/features/live/ActivityButton.svelte';
   import LasersOff from '$lib/features/live/LasersOff.svelte';
   import { LiveDock } from '$lib/features/live/live-dock.svelte';
@@ -17,8 +16,11 @@
   import LogoMenu from '$lib/shell/LogoMenu.svelte';
   import * as Rail from '$lib/shell/rail';
   import StationMenu from '$lib/shell/StationMenu.svelte';
+  import { Linger } from '$lib/ui/linger.svelte';
+  import { shortcutText, useShortcut } from '$lib/ui/shortcuts';
   import { Button, Dialog, DropdownMenu } from '@voxel/kit';
   import { cn } from '@voxel/kit/cn';
+  import { reportFailure } from '@voxel/kit/failures';
   import { displayName } from '@voxel/kit/format';
   import {
     Cable,
@@ -145,8 +147,30 @@
     if (diagnosticsFull) toggleDiagnosticsFull();
   });
 
+  // An acquisition locks the state, so undo and redo wait for it.
+  for (const [id, action] of [
+    ['undo', 'undo'],
+    ['redo', 'redo'],
+    ['redoWithY', 'redo']
+  ] as const) {
+    useShortcut(
+      id,
+      (event) => {
+        if (event.defaultPrevented || event.isComposing || event.repeat) return;
+        const session = station.session;
+        const running = station.sessionOf(SpimSession)?.acquisition !== undefined;
+        if (!session || running || session.history[`${action}_label`] === null) return;
+        event.preventDefault();
+        reportFailure(session[action]());
+      },
+      // The browser keeps its own undo when the app has nothing to undo.
+      { preventDefault: false, stopPropagation: false }
+    );
+  }
+
   const alerts = $derived(station.session?.alerts ?? []);
-  const failures = $derived(station.failures.entries);
+  const failureList = getFailures();
+  const failures = $derived(failureList.entries);
   const issueCount = $derived(alerts.length + failures.length);
   const worstIssueLevel = $derived(
     failures.length > 0 || alerts.some((alert) => alert.level !== 'warning') ? 'error' : 'warning'
@@ -180,7 +204,7 @@
     <button
       type="button"
       class="grid w-[2.75rem] cursor-pointer place-items-center text-fg-muted hover:bg-element-hover hover:text-fg disabled:pointer-events-none disabled:opacity-40"
-      title={history.undo_label ? `Undo: ${history.undo_label}` : 'Nothing to undo'}
+      title={`${history.undo_label ? `Undo: ${history.undo_label}` : 'Nothing to undo'} (${shortcutText('undo')})`}
       aria-label="Undo"
       disabled={running || !history.undo_label}
       onclick={() => station.session?.undo()}
@@ -190,7 +214,7 @@
     <button
       type="button"
       class="grid w-[2.75rem] cursor-pointer place-items-center text-fg-muted hover:bg-element-hover hover:text-fg disabled:pointer-events-none disabled:opacity-40"
-      title={history.redo_label ? `Redo: ${history.redo_label}` : 'Nothing to redo'}
+      title={`${history.redo_label ? `Redo: ${history.redo_label}` : 'Nothing to redo'} (${shortcutText('redo')})`}
       aria-label="Redo"
       disabled={running || !history.redo_label}
       onclick={() => station.session?.redo()}
@@ -206,10 +230,12 @@
   <DropdownMenu.Item disabled={running || !history?.undo_label} onclick={() => station.session?.undo()}>
     <Undo class="size-4" aria-hidden="true" />
     <span class="min-w-0 flex-1 truncate">{history?.undo_label ? `Undo: ${history.undo_label}` : 'Undo'}</span>
+    <DropdownMenu.Shortcut>{shortcutText('undo')}</DropdownMenu.Shortcut>
   </DropdownMenu.Item>
   <DropdownMenu.Item disabled={running || !history?.redo_label} onclick={() => station.session?.redo()}>
     <Redo class="size-4" aria-hidden="true" />
     <span class="min-w-0 flex-1 truncate">{history?.redo_label ? `Redo: ${history.redo_label}` : 'Redo'}</span>
+    <DropdownMenu.Shortcut>{shortcutText('redo')}</DropdownMenu.Shortcut>
   </DropdownMenu.Item>
 {/snippet}
 
@@ -363,7 +389,7 @@
                             <button
                               type="button"
                               class="rounded-sm px-1 font-normal hover:bg-tint hover:text-fg"
-                              onclick={() => station.failures.clear()}>Dismiss all</button
+                              onclick={() => failureList.clear()}>Dismiss all</button
                             >
                           </div>
                           <ul>
@@ -396,7 +422,7 @@
                                   class="grid size-ui-xs place-items-center rounded-sm text-fg-muted hover:bg-tint hover:text-fg"
                                   title="Dismiss"
                                   aria-label="Dismiss"
-                                  onclick={() => station.failures.remove(failure.key)}
+                                  onclick={() => failureList.remove(failure.key)}
                                 >
                                   <X class="size-3.5" aria-hidden="true" />
                                 </button>

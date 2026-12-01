@@ -41,13 +41,14 @@ async def test_a_frame_arrives_as_the_bytes_that_were_sent() -> None:
         client = FeedClient(f"ws://127.0.0.1:{listener.port}/api/stations/s")
         async with aclosing(client.frames()) as messages:
             reading = asyncio.create_task(anext(messages))
-            while not reading.done():  # a frame goes only to a reader that is connected, so send until one arrives
+            while not reading.done():  # the reader connects in its own task, so send until a frame arrives
                 publisher.publish_frame("instrument.frames.camera.overview", frame, position)
                 await asyncio.sleep(0.01)
             message = await reading
 
     ((topic, value),) = message.topics.items()
     assert topic == "stations.s.instrument.frames.camera.overview"
+    assert value is not None
     assert (value.frame, value.position_um) == (frame, position)
     assert value.state == publisher.snapshot().cursor
 

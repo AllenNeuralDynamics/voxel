@@ -1,11 +1,14 @@
 import math
+from typing import cast
 
 import pytest
+from vxlib.reactivity import Emitter
 from vxlib.vector import IVec2D, Transform, Vec2D, Vec3D
 
-from vxl.devices.camera import AreaROI, CameraSensor
+from vxl.devices.camera import AreaCameraHandle, AreaROI, CameraSensor
 from vxl.instrument.geometry import camera_frame
-from vxl.instrument.live import Picture, planes_of
+from vxl.instrument.live import LiveRelay, Picture, planes_of
+from vxl.live import LiveSourceEmission, LiveStreamEnded
 from vxl.optics import Detector
 
 _SENSOR = CameraSensor(pixel_um=Vec2D(x=1.0, y=1.0), size_px=IVec2D(x=1000, y=800))
@@ -45,3 +48,22 @@ def test_a_box_becomes_each_camera_s_own_part_of_its_picture() -> None:
     assert viewport is not None
     assert (viewport.x, viewport.y, viewport.w, viewport.h) == pytest.approx((0.4, 0.4, 0.2, 0.2))
     assert picture.viewport((600.0, 0.0, 100.0, 100.0)) is None  # outside the picture
+
+
+class _Camera:
+    async def reset_live_stream(self) -> str:
+        return "stream"
+
+
+async def test_a_reset_ends_the_stream_of_each_camera_that_had_one() -> None:
+    cameras = {name: cast("AreaCameraHandle", _Camera()) for name in ("a", "b")}
+    frames = Emitter[LiveSourceEmission | LiveStreamEnded]()
+    seen: list[LiveSourceEmission | LiveStreamEnded] = []
+    frames.subscribe(seen.append)
+    relay = LiveRelay(cameras, lambda: None, frames)
+
+    await relay.reset(cameras)
+    await relay.reset({"a": cameras["a"]})
+
+    assert seen == [LiveStreamEnded(camera="a"), LiveStreamEnded(camera="b")]
+    assert relay.streaming == ("a",)

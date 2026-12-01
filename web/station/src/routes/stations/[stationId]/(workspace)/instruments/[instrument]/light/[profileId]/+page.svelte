@@ -4,12 +4,12 @@
   import { page } from '$app/state';
   import { getInstrumentSelection } from '$lib/context.svelte';
   import { Laser } from '$lib/core/device.svelte';
-  import { Prefs } from '$lib/core/prefs';
   import DevicePanel from '$lib/features/devices/DevicePanel.svelte';
   import { FlowMap, type FlowLook, type MapLayout } from '$lib/features/devices/flow-map';
   import { LightMap } from '$lib/features/devices/light-map';
   import PartPanel from '$lib/features/devices/PartPanel.svelte';
   import ProfileBar from '$lib/features/profiles/ProfileBar.svelte';
+  import { Prefs } from '$lib/ui/prefs';
   import { wavelengthToColor } from '@voxel/kit/colors';
   import { displayName } from '@voxel/kit/format';
   import { AutoSplit } from '@voxel/kit/pane';

@@ -4,8 +4,8 @@
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { getInstrumentSelection, getVoxelStation } from '$lib/context.svelte';
-  import { LEVEL_ICONS } from '$lib/core/levels';
   import type { Action, AppBar, Crumb, CrumbItem } from '$lib/shell/app-bar.svelte';
+  import { LEVEL_ICONS } from '$lib/ui/levels';
   import { Breadcrumb, Button, DropdownMenu, RadioBar } from '@voxel/kit';
   import { cn } from '@voxel/kit/cn';
   import { Check, Ellipsis } from '@voxel/kit/icons';

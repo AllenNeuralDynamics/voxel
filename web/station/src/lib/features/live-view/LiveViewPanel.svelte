@@ -1,8 +1,8 @@
 <script lang="ts">
   import { getLiveView } from '$lib/context.svelte';
-  import { Prefs } from '$lib/core/prefs';
   import type { SpecimenAxis } from '$lib/core/types';
   import { SPATIAL_UNITS } from '$lib/features/run/StageNumericField.svelte';
+  import { Prefs } from '$lib/ui/prefs';
 
   import ChannelDisplay from './ChannelDisplay.svelte';
   import { type LivePanel, LiveView, type PlaneBox } from './live-view.svelte';
@@ -70,11 +70,6 @@
     return [shown.left + x * scale, shown.top + y * scale];
   }
 
-  function setCenter(x: number, y: number): void {
-    const [left, top] = [extent.left, extent.top];
-    view.center = [Math.min(left + extent.width, Math.max(left, x)), Math.min(top + extent.height, Math.max(top, y))];
-  }
-
   function wheel(event: WheelEvent): void {
     event.preventDefault();
     const box = (event.currentTarget as HTMLElement).getBoundingClientRect();
@@ -86,7 +81,7 @@
     const [px, py] = planeAt(x, y);
     const next = fitScale / zoom;
     view.zoom = zoom;
-    setCenter(px - (x - width / 2) * next, py - (y - height / 2) * next);
+    view.moveTo([px - (x - width / 2) * next, py - (y - height / 2) * next], extent);
   }
 
   function press(event: PointerEvent): void {
@@ -97,7 +92,7 @@
     let last = [event.clientX, event.clientY];
     const move = (moved: PointerEvent) => {
       const [cx, cy] = view.center ?? [extent.left + extent.width / 2, extent.top + extent.height / 2];
-      setCenter(cx - (moved.clientX - last[0]) * scale, cy - (moved.clientY - last[1]) * scale);
+      view.moveTo([cx - (moved.clientX - last[0]) * scale, cy - (moved.clientY - last[1]) * scale], extent);
       last = [moved.clientX, moved.clientY];
     };
     const end = () => {

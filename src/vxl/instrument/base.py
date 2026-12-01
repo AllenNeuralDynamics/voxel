@@ -8,7 +8,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from types import get_original_bases
-from typing import TYPE_CHECKING, Any, ClassVar, TypeVar, cast, get_args, get_origin
+from typing import TYPE_CHECKING, Any, ClassVar, TypeVar, Unpack, cast, get_args, get_origin
 
 from pydantic import GetCoreSchemaHandler, SerializeAsAny, ValidationError
 from pydantic_core import CoreSchema, core_schema, to_jsonable_python
@@ -43,13 +43,14 @@ from vxl.instrument.state import (
     Power,
     PowerMode,
     Profile,
+    ProfileDeviceFields,
     ProfileId,
     StageFollowRule,
     Task,
     TaskId,
 )
 from vxl.instrument.store import ABSENT, InstrumentStore, Merge, StateValues
-from vxl.live import LiveSourceEmission, LiveViewport
+from vxl.live import LiveSourceEmission, LiveStreamEnded, LiveViewport
 from vxl.metadata import ExperimentMetadata, MetadataCls, resolve_metadata_class
 from vxl.optics import AxisPosition, SpecimenAxis
 from vxl.records import Records
@@ -82,6 +83,25 @@ class TuningKnobView(FrozenModel):
     bounds: Span | None = None
     step: float | None = None
     problem: str | None = None
+
+
+class RenderedWire(FrozenModel):
+    """1 wire's value at each sample: the sharp shape its signal asks for, the smooth shape the device can follow, both
+    in the wire's unit (in V for a follow), and the volts on its pin."""
+
+    ideal: list[float]
+    smooth: list[float]
+    volts: list[float]
+
+
+class RenderedTimeline(FrozenModel):
+    """The samples of each wire in 1 timeline, the start and end of each signal in seconds, and the problems of the
+    timeline, with ``loc`` inside it. A signal that the timeline's own checks reject has no samples, and one whose
+    edges cannot be placed has no window."""
+
+    wires: dict[WireName, RenderedWire]
+    windows: dict[WireName, Span]
+    problems: tuple[Problem, ...]
 
 
 @dataclass(frozen=True)
@@ -172,7 +192,7 @@ class Instrument[C: InstrumentConfig, S: InstrumentState, V: InstrumentView = In
         self._operations = bind_operations(self)
         self._active_profile = Cell[ProfileId](next(iter(self._store.value.profiles)))
         self._power_mode = Cell[PowerMode]("dim")
-        self._live_frames = Emitter[LiveSourceEmission]()
+        self._live_frames = Emitter[LiveSourceEmission | LiveStreamEnded]()
         self._live_view = Cell(LiveView())
         form = Derived(self._store, fn=lambda state: state.metadata_cls)
         self._metadata_schema = Derived(form, fn=lambda form: form.model_json_schema())
@@ -202,8 +222,9 @@ class Instrument[C: InstrumentConfig, S: InstrumentState, V: InstrumentView = In
         return self._view
 
     @property
-    def live(self) -> Subscribable[LiveSourceEmission]:
-        """Each live frame of every camera, unopened: its camera, layer, packed bytes, and the stage position for it."""
+    def live(self) -> Subscribable[LiveSourceEmission | LiveStreamEnded]:
+        """Each live frame of every camera, unopened: its camera, layer, packed bytes, and the stage position for it.
+        A camera's frames are no longer valid once its :class:`LiveStreamEnded` comes."""
         return self._live_frames
 
     @action(on="viewport", verb="update")
@@ -386,32 +407,26 @@ class Instrument[C: InstrumentConfig, S: InstrumentState, V: InstrumentView = In
             if values:
                 await edit.record(values)
 
-    @action(on="devices", key="device_id", verb="remove_from_profile")
-    async def remove_from_profile(self, device_id: DeviceId, properties: Sequence[str]) -> None:
-        """Remove each named property of a device from the active profile, as 1 edit; ``position`` removes the
-        device from the profile's positions. No device changes. Raise :class:`NotFoundError` when the profile has no
-        value for a property, and :class:`RejectedError` for a property on the device's autosave list, which the next
-        write would save again."""
-        async with self._state_edit("Remove from profile") as edit:
-            self._hal.device(device_id)
-            active = self._active_profile.value
-            profile = self._store.value.profiles[active]
-            props = profile.props.get(device_id, {})
-            kept = {*props, *(["position"] if device_id in profile.positions else [])}
-            if missing := sorted(set(properties) - kept):
-                raise NotFoundError(f"The active profile has no {missing} for '{device_id}'")
-            autosave = self._config.autosave.get(device_id, [])
-            if saved := sorted(name for name in properties if autosave == "*" or name in autosave):
-                raise RejectedError(f"'{device_id}' saves {saved} into the profile on every write")
+    @action(on="profiles", key="profile_id", verb="update_device")
+    async def update_profile_device(
+        self, profile_id: ProfileId, device_id: DeviceId, **fields: Unpack[ProfileDeviceFields]
+    ) -> None:
+        """Replace the given saved entries of 1 device in a profile, as 1 edit: its props, its position, its setup
+        commands. An empty value, or a ``None`` position, removes the entry. No device changes. Raise
+        :class:`NotFoundError` when there is no such profile or device."""
+        async with self._state_edit("Update profile device") as edit:
+            if profile_id not in self._store.value.profiles:
+                raise NotFoundError(f"No profile '{profile_id}'")
+            if device_id not in self._config.all_devices:
+                raise NotFoundError(f"Device '{device_id}' not found")
+            at = ("profiles", profile_id)
             values: dict[KeyPath, Any] = {}
-            if "position" in properties:
-                values["profiles", active, "positions", device_id] = ABSENT
-            names = [name for name in properties if name != "position"]
-            if names and set(names) == props.keys():
-                values["profiles", active, "props", device_id] = ABSENT
-            else:
-                for name in names:
-                    values["profiles", active, "props", device_id, name] = ABSENT
+            if "props" in fields:
+                values[*at, "props", device_id] = fields["props"] or ABSENT
+            if "position" in fields:
+                values[*at, "positions", device_id] = ABSENT if fields["position"] is None else fields["position"]
+            if "setup" in fields:
+                values[*at, "setup", device_id] = fields["setup"] or ABSENT
             if values:
                 await edit.record(values)
 
@@ -444,6 +459,32 @@ class Instrument[C: InstrumentConfig, S: InstrumentState, V: InstrumentView = In
             f"setting {generator} timeline", requires={generator, self._store, self._active_profile}
         ):
             await self._load_timeline(generator, timeline)
+
+    @query(on="generators", key="generator", verb="render")
+    async def render_timeline(self, generator: DeviceId, profile_id: ProfileId) -> RenderedTimeline:
+        """The samples of each wire in the timeline that a profile gives a signal generator, and the problems of that
+        timeline. Raise :class:`NotFoundError` when there is no such profile or it has no timeline for the
+        generator."""
+        profile = self._store.value.profiles.get(profile_id)
+        if profile is None:
+            raise NotFoundError(f"No profile '{profile_id}'")
+        if (timeline := profile.timelines.get(generator)) is None:
+            raise NotFoundError(f"The profile '{profile_id}' has no timeline for '{generator}'")
+        wires = self._config.wiring.outputs(generator)
+        problems = timeline.problems(wires)
+        rendered = await asyncio.to_thread(render, timeline, wires)
+        if not problems.errors():
+            problems = rendered.problems
+        return RenderedTimeline(
+            wires={
+                name: RenderedWire(
+                    ideal=samples.ideal.tolist(), smooth=samples.smooth.tolist(), volts=samples.volts.tolist()
+                )
+                for name, samples in rendered.wires.items()
+            },
+            windows=timeline.windows(),
+            problems=tuple(problems),
+        )
 
     @action(on="generators", key="generator", verb="set_tuning_knob")
     async def set_tuning_knob(self, generator: DeviceId, wire: WireName, field: TuningField, value: float) -> float:
@@ -549,7 +590,9 @@ class Instrument[C: InstrumentConfig, S: InstrumentState, V: InstrumentView = In
             if self._live is not None:
                 state = self._store.value
                 candidate = state.model_copy(update={"positions": {**state.positions, device_id: rule}})
-                if errors := (await self._axis_position_problems(candidate)).errors():
+                if errors := Problems(
+                    p for p in self._settings_problems(candidate) if p.loc[:2] == ("positions", device_id)
+                ):
                     raise RejectedError(str(errors), errors)
             await edit.record({("positions", device_id): rule})
 
@@ -705,7 +748,11 @@ class Instrument[C: InstrumentConfig, S: InstrumentState, V: InstrumentView = In
             (device, name): value for device, props in profile.props.items() for name, value in props.items()
         }
         wanted.update({(device, "position"): position for device, position in profile.positions.items()})
-        issues: list[Issue] = [*self._store.value.problems(self._config), *self._metadata_problems()]
+        issues: list[Issue] = [
+            *self._store.value.problems(self._config),
+            *self._metadata_problems(),
+            *self._settings_problems(self._store.value),
+        ]
         for (device, name), value in wanted.items():
             if device not in views or (found := self._last_value(views[device], name)) is None:
                 continue
@@ -763,15 +810,29 @@ class Instrument[C: InstrumentConfig, S: InstrumentState, V: InstrumentView = In
                 problems.add("profile.power.not_dimmable", f"'{device}' is not a laser or a modulator.", device)
         if errors := problems.errors().under("profiles", profile_id, "power"):
             raise RejectedError(str(errors), errors)
+        skipped = {problem.loc for problem in self._settings_problems(state)}
+        at = ("profiles", profile_id)
         await hal.lights_off()
-        positions = {**state.positions_at(await self.stage_position(), {}), **profile.positions}
+        positions = {
+            device: position
+            for device, position in state.positions_at(await self.stage_position(), {}).items()
+            if ("positions", device) not in skipped
+        }
+        positions |= {
+            device: position
+            for device, position in profile.positions.items()
+            if (*at, "positions", device) not in skipped
+        }
         await gather_all(*(self._move_axis(device, position) for device, position in positions.items()), message="move")
         for device, props in profile.props.items():
-            results = await hal.device(device).props.set(**props)
-            if failed := sorted(name for name, result in results.results.items() if not result.is_ok):
-                raise RejectedError(f"'{device}' refused the properties {failed} of profile '{profile_id}'")
+            settable = {name: value for name, value in props.items() if (*at, "props", device, name) not in skipped}
+            if settable:
+                results = await hal.device(device).props.set(**settable)
+                if failed := sorted(name for name, result in results.results.items() if not result.is_ok):
+                    raise RejectedError(f"'{device}' refused the properties {failed} of profile '{profile_id}'")
         for device, commands in profile.setup.items():
-            if not (await hal.device(device).execute_many(commands)).is_ok:
+            known = [command for index, command in enumerate(commands) if (*at, "setup", device, index) not in skipped]
+            if known and not (await hal.device(device).execute_many(known)).is_ok:
                 raise RejectedError(f"The setup commands of profile '{profile_id}' failed on '{device}'")
         cycles = {
             generator: self._generator_cycle(generator, timeline, OwnClock())
@@ -1020,31 +1081,59 @@ class Instrument[C: InstrumentConfig, S: InstrumentState, V: InstrumentView = In
         return on_paths.union(*named)
 
     async def _open_problems(self) -> Problems:
-        """The problems that an open finds once the devices answer. An instrument adds its own to these."""
-        return await self._axis_position_problems(self._store.value)
+        """The problems that an open finds once the devices answer: none in the base. An instrument adds its own."""
+        return Problems()
 
-    async def _axis_position_problems(self, state: InstrumentState) -> Problems:
-        """The positions in ``state`` that their device cannot take: a name that is not one of a discrete axis's
-        slots, or a position for a device that is not an axis of that kind."""
+    def _settings_problems(self, state: InstrumentState) -> Problems:
+        """The saved settings of ``state`` that their device cannot take, from what each device said it is when it
+        opened: a property it does not have or cannot write, a setup command it does not have, and a position that is
+        not 1 of its slots or not of its kind. Each is an error at its place, so it refuses a start, and
+        :meth:`_apply_profile` leaves it out."""
+        views = self._hal.device_views.value
+        problems = self._saved_position_problems(state)
+        for profile_id, profile in state.profiles.items():
+            at = ("profiles", profile_id)
+            for device, props in profile.props.items():
+                if (view := views.get(device)) is None:
+                    continue
+                for name in props:
+                    if (info := view.interface.props.get(name)) is None:
+                        msg = f"'{device}' has no property '{name}'."
+                        problems.add("profile.props.no_such_property", msg, *at, "props", device, name)
+                    elif info.access != "rw":
+                        msg = f"'{device}' cannot set '{name}'."
+                        problems.add("profile.props.read_only", msg, *at, "props", device, name)
+            for device, commands in profile.setup.items():
+                if (view := views.get(device)) is None:
+                    continue
+                for index, command in enumerate(commands):
+                    if command.attr not in view.interface.operations:
+                        msg = f"'{device}' has no command '{command.attr}'."
+                        problems.add("profile.setup.no_such_command", msg, *at, "setup", device, index)
+        return problems
+
+    def _saved_position_problems(self, state: InstrumentState) -> Problems:
+        """The positions in ``state``, the instrument's and each profile's, that their device cannot take: a name that
+        is not 1 of a discrete axis's slots, or a position for a device that is not an axis of that kind."""
         wanted: list[tuple[KeyPath, DeviceId, AxisPosition]] = []
         for device, rule in state.positions.items():
             names = rule.order if isinstance(rule, StageFollowRule) else [rule]
             wanted += [(("positions", device), device, name) for name in names]
         for profile_id, profile in state.profiles.items():
-            wanted += [
-                (("profiles", profile_id, "positions", device), device, value)
-                for device, value in profile.positions.items()
-            ]
+            at = ("profiles", profile_id, "positions")
+            wanted += [((*at, device), device, value) for device, value in profile.positions.items()]
+        views = self._hal.device_views.value
         problems = Problems()
         for loc, device, position in wanted:
-            handle = self._hal.device(device) if device in self._config.all_devices else None
+            if device in self._config.all_devices and device not in views:
+                continue  # not open: nothing to check against
+            handle = self._hal.device(device) if device in views else None
             if isinstance(handle, DiscreteAxisHandle) and isinstance(position, str):
-                labels = (await handle.props.get("labels")).results["labels"].unwrap().value
+                labels = views[device].props["labels"].value
                 if position not in labels.values():
                     known = ", ".join(sorted(str(label) for label in labels.values() if label))
-                    problems.add(
-                        "position.no_such_slot", f"'{device}' has no slot '{position}' (it has {known}).", *loc
-                    )
+                    msg = f"'{device}' has no slot '{position}' (it has {known})."
+                    problems.add("position.no_such_slot", msg, *loc)
             elif not (isinstance(handle, ContinuousAxisHandle) and isinstance(position, float)):
                 problems.add("position.wrong_kind", f"'{device}' cannot take the position {position!r}.", *loc)
         return problems

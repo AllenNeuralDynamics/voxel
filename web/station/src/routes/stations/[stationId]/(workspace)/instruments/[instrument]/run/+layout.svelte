@@ -3,7 +3,7 @@
 
   import { goto } from '$app/navigation';
   import { page as current } from '$app/state';
-  import { getInstrumentSelection, useAppBar } from '$lib/context.svelte';
+  import { getInstrumentSelection, provideOutlineFocus, useAppBar } from '$lib/context.svelte';
   import { LinearAxis } from '$lib/core/device.svelte';
   import { SpimInstrument, SpimSession, type SpimTask } from '$lib/core/spim.svelte';
   import type { SpecimenAxis } from '$lib/core/types';
@@ -24,6 +24,13 @@
   const selection = getInstrumentSelection();
   const name = $derived(current.params.instrument ?? '');
   const taskId = $derived(current.params.taskId);
+  const focus = provideOutlineFocus();
+  // Points are by index, so another task starts with none active.
+  $effect.pre(() => {
+    void taskId;
+    focus.hovered = null;
+    focus.picked = null;
+  });
   const spim = $derived(selection.instrument instanceof SpimInstrument ? selection.instrument : undefined);
   const session = $derived(selection.session instanceof SpimSession ? selection.session : undefined);
   const tasks = $derived(spim?.state.get('plan') ?? []);
@@ -145,7 +152,7 @@
   persist="run"
   main="stage"
   panes={{
-    page: { horizontal: { min: 32, default: 32, max: 48 }, vertical: { min: 28, default: 28 } },
+    page: { horizontal: { min: 26, default: 32, max: 48 }, vertical: { min: 28, default: 28 } },
     stage: { horizontal: { min: 32 }, vertical: { min: 10 } }
   }}
   bind:controls

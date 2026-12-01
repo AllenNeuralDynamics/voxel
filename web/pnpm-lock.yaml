@@ -343,6 +343,9 @@ importers:
       '@bokuweb/zstd-wasm':
         specifier: ^0.0.27
         version: 0.0.27
+      '@tanstack/svelte-hotkeys':
+        specifier: ^0.9.1
+        version: 0.9.1(svelte@5.57.3(@typescript-eslint/types@8.72.1))
       '@voxel/kit':
         specifier: workspace:*
         version: link:../kit

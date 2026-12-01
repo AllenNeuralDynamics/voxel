@@ -23,9 +23,11 @@ let draining = false;
 let nativeZstd: boolean | null = null;
 let wasm: Promise<typeof import('@bokuweb/zstd-wasm')> | null = null;
 
-// Only the newest frame of each camera and layer waits to be decoded.
+// Only the newest frame of each camera and layer waits to be decoded. `latestSeen` is the newest message that gave or
+// removed it, and `generation` goes up at each full message, so a frame decoded meanwhile is dropped.
 const pending = new Map<string, LiveFrame>();
 const latestSeen = new Map<string, number>();
+let generation = 0;
 const histogramTimes = new Map<string, number>();
 
 function post(event: LiveWorkerEvent, transfer: Transferable[] = []): void {
@@ -72,7 +74,20 @@ function connect(): void {
   next.onmessage = (event) => {
     try {
       if (!(event.data instanceof ArrayBuffer)) throw new Error('The frame feed sent text.');
-      for (const frame of LivePacket.parse(event.data)) {
+      const packet = LivePacket.parse(event.data);
+      if (packet.full) {
+        reset();
+        generation++;
+        post({ type: 'full' });
+      }
+      for (const { camera, layer } of packet.removed) {
+        const key = `${camera}:${layer}`;
+        if (packet.seq <= (latestSeen.get(key) ?? -1)) continue;
+        latestSeen.set(key, packet.seq);
+        pending.delete(key);
+        post({ type: 'removed', camera, layer });
+      }
+      for (const frame of packet.frames) {
         const key = `${frame.camera}:${frame.layer}`;
         if (frame.seq <= (latestSeen.get(key) ?? -1)) continue;
         latestSeen.set(key, frame.seq);
@@ -144,14 +159,15 @@ async function drain(): Promise<void> {
     while (pending.size > 0) {
       const [key, frame] = pending.entries().next().value as [string, LiveFrame];
       pending.delete(key);
+      const decoding = generation;
       const shuffled = await decompress(frame.payload);
       if (shuffled.byteLength !== frame.source.uncompressed_byte_length) {
         throw new Error(
           `A live frame decoded to ${shuffled.byteLength} bytes, not ${frame.source.uncompressed_byte_length}.`
         );
       }
-      // A newer frame came while this one was decoded.
-      if ((pending.get(key)?.seq ?? -1) > frame.seq) continue;
+      // A newer message gave or removed this layer, or started over, while this frame was decoded.
+      if (decoding !== generation || (latestSeen.get(key) ?? -1) > frame.seq) continue;
       const { payload: _, ...rest } = frame;
       const decoded: DecodedLiveFrame = { ...rest, shuffled, histogram: histogramFor(frame, shuffled) };
       post({ type: 'frame', frame: decoded }, [shuffled]);
@@ -182,9 +198,6 @@ scope.onmessage = (event: MessageEvent<LiveWorkerCommand>) => {
         latestSeen.clear();
         closeSocket();
       }
-      break;
-    case 'flush':
-      reset();
       break;
     case 'close':
       closed = true;

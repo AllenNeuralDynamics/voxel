@@ -1,4 +1,4 @@
-import { Prefs } from '$lib/core/prefs';
+import { Prefs } from '$lib/ui/prefs';
 import { isValidHex } from '@voxel/kit/colors';
 
 /** Colors run darkest to brightest. `changed` marks an edited default. */

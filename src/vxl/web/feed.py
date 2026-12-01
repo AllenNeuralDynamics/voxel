@@ -9,7 +9,7 @@ import asyncio
 import math
 import time
 import uuid
-from collections.abc import Generator, Mapping
+from collections.abc import Generator, Iterable, Mapping
 from contextlib import contextmanager
 from struct import Struct
 from typing import Protocol, Self, cast
@@ -81,33 +81,45 @@ class FeedFrame(FrozenModel):
 
 
 class FrameMessage(FrozenModel):
-    """A message on the frame socket: the newest frame of each topic in it. It usually holds 1 topic, and more only
-    when frames waited for a slow reader."""
+    """A message on the frame socket: the newest frame of each topic in it; ``None`` removes the topic. It usually
+    holds 1 topic, and more when frames waited for a slow reader. A ``full`` message holds every frame kept, and its
+    reader starts over from it."""
 
     cursor: FeedCursor
     sent_at_unix_us: int = Field(ge=0)
-    topics: dict[str, FeedFrame] = Field(min_length=1)
+    full: bool = False
+    topics: dict[str, FeedFrame | None]
+
+    @model_validator(mode="after")
+    def _a_full_message_removes_nothing(self) -> Self:
+        if self.full and any(value is None for value in self.topics.values()):
+            raise ValueError("a full message cannot remove a topic")
+        return self
 
     def merge(self, later: Self) -> Self:
-        """This message with ``later`` applied: the newest frame of each topic, at the cursor of ``later``. Raise
-        :class:`ValueError` when ``later`` does not come after this message in the same stream."""
+        """This message with ``later`` applied: the newest frame of each topic, at the cursor of ``later``. A full
+        ``later`` replaces this message. Raise :class:`ValueError` when a ``later`` that is not full does not come
+        after this message in the same stream."""
+        if later.full:
+            return later
         later.cursor.check_follows(self.cursor)
+        topics = {**self.topics, **later.topics}
+        if self.full:
+            topics = {topic: value for topic, value in topics.items() if value is not None}
         return self.model_copy(
-            update={
-                "cursor": later.cursor,
-                "sent_at_unix_us": later.sent_at_unix_us,
-                "topics": {**self.topics, **later.topics},
-            }
+            update={"cursor": later.cursor, "sent_at_unix_us": later.sent_at_unix_us, "topics": topics}
         )
 
     def pack(self) -> bytes:
         """Serialize as a VXFP packet: the prefix, a MessagePack header, then each topic's frame in the
-        order of the header's topics."""
+        order of the header's topics. A removed topic is ``None`` in the header and has no bytes."""
         header = {
             "cursor": self.cursor.model_dump(),
             "sent_at_unix_us": self.sent_at_unix_us,
+            "full": self.full,
             "topics": {
-                topic: {
+                topic: value
+                and {
                     "state": value.state.model_dump(),
                     "position_um": value.position_um and value.position_um.model_dump(),
                     "frame_byte_length": len(value.frame),
@@ -118,7 +130,7 @@ class FrameMessage(FrozenModel):
         packed = cast("bytes", msgpack.packb(header, use_bin_type=True))
         if len(packed) > _MAX_HEADER_BYTES:
             raise ValueError(f"VXFP header is too large: {len(packed)} bytes")
-        frames = b"".join(value.frame for value in self.topics.values())
+        frames = b"".join(value.frame for value in self.topics.values() if value is not None)
         return _PREFIX.pack(_MAGIC, _FRAMING_VERSION, len(packed)) + packed + frames
 
     @classmethod
@@ -139,14 +151,19 @@ class FrameMessage(FrozenModel):
         offset = _PREFIX.size + header_length
         try:
             header = msgpack.unpackb(packet[_PREFIX.size : offset], raw=False)
-            topics: dict[str, FeedFrame] = {}
+            topics: dict[str, FeedFrame | None] = {}
             for topic, entry in header["topics"].items():
+                if entry is None:
+                    topics[topic] = None
+                    continue
                 frame = bytes(packet[offset : offset + entry["frame_byte_length"]])
                 if len(frame) != entry["frame_byte_length"]:
                     raise ValueError(f"VXFP packet is truncated in the frame of {topic}")
                 topics[topic] = FeedFrame(state=entry["state"], position_um=entry["position_um"], frame=frame)
                 offset += len(frame)
-            message = cls(cursor=header["cursor"], sent_at_unix_us=header["sent_at_unix_us"], topics=topics)
+            message = cls(
+                cursor=header["cursor"], sent_at_unix_us=header["sent_at_unix_us"], full=header["full"], topics=topics
+            )
         except (KeyError, TypeError, AttributeError) as error:
             raise ValueError("invalid VXFP header") from error
         if offset != len(packet):
@@ -177,9 +194,6 @@ class _Waiting[M: _Message]:
         else:
             self._message = self._message.merge(message)
         self._ready.set()
-
-    def clear(self) -> None:
-        self._message = None
 
     def end(self) -> None:
         self._ended = True
@@ -212,8 +226,8 @@ class FeedConnection[M: _Message]:
 
 class FeedRelay:
     """Gives each message of 1 service to every connection, unchanged, with no transport of its own. It keeps the last
-    value of each state topic, so a new connection starts with 1 full message. Frames are not kept: a connection gets
-    the frames sent while it is open, the newest of each topic.
+    value of each state topic and the newest frame of each frame topic, so a new connection to either starts with 1
+    full message.
 
     A relay is closed until a full message arrives, and :meth:`close` closes it again when its source is gone. While
     it is closed, it accepts no connection and drops each message that is not full."""
@@ -222,7 +236,9 @@ class FeedRelay:
         self._state = StateMessage(
             cursor=FeedCursor(stream_id=uuid.uuid4().hex, seq=0), sent_at_unix_us=self._now_us(), full=True, topics={}
         )
-        self._frames_at: FeedCursor | None = None
+        self._frames = FrameMessage(
+            cursor=FeedCursor(stream_id=uuid.uuid4().hex, seq=0), sent_at_unix_us=self._now_us(), full=True, topics={}
+        )
         self._state_readers: set[_Waiting[StateMessage]] = set()
         self._frame_readers: set[_Waiting[FrameMessage]] = set()
         self._closed = True  # until the first full message
@@ -237,25 +253,20 @@ class FeedRelay:
         return self._state
 
     def send(self, message: StateMessage) -> None:
-        """Give a state message to every state connection. A full message replaces every topic kept, drops the
-        frames that wait, and opens a closed relay. While the relay is closed, a message that is not full is
-        dropped."""
+        """Give a state message to every state connection. A full message replaces every topic kept and opens a
+        closed relay. While the relay is closed, a message that is not full is dropped."""
         if self._closed and not message.full:
             return
         self._state = self._state.merge(message)
         self._closed = False
         for reader in self._state_readers:
             reader.offer(message)
-        if message.full:
-            for waiting in self._frame_readers:
-                waiting.clear()
 
     def send_frames(self, message: FrameMessage) -> None:
-        """Give a frame message to every frame connection. Raise :class:`ValueError`, and give it to none, when it does
-        not come after the last one of its stream."""
-        if self._frames_at is not None and self._frames_at.stream_id == message.cursor.stream_id:
-            message.cursor.check_follows(self._frames_at)
-        self._frames_at = message.cursor
+        """Give a frame message to every frame connection. A full message replaces every frame kept. Raise
+        :class:`ValueError`, and give it to none, when a message that is not full does not come after the last one of
+        its stream."""
+        self._frames = self._frames.merge(message)
         for reader in self._frame_readers:
             reader.offer(message)
 
@@ -267,14 +278,15 @@ class FeedRelay:
 
     @contextmanager
     def connect_frames(self) -> Generator[FeedConnection[FrameMessage]]:
-        """A connection to the frame topics."""
-        with self._reader(self._frame_readers, _Waiting[FrameMessage]()) as connection:
+        """A connection to the frame topics. Its first message is full."""
+        with self._reader(self._frame_readers, _Waiting(self._frames)) as connection:
             yield connection
 
     def close(self) -> None:
-        """The source is gone: end every connection after the message that waits for it, and accept none until the
-        next full message."""
+        """The source is gone: end every connection after the message that waits for it, drop every frame kept, and
+        accept none until the next full message."""
         self._closed = True
+        self._frames = self._frames.model_copy(update={"topics": {}})
         for reader in (*self._state_readers, *self._frame_readers):
             reader.end()
 
@@ -301,7 +313,6 @@ class FeedPublisher(FeedRelay):
     def __init__(self, prefix: str) -> None:
         super().__init__()
         self._prefix = prefix
-        self._frame_cursor = FeedCursor(stream_id=uuid.uuid4().hex, seq=0)
         self.replace({})  # a publisher is its own source: it is open from the start
 
     def publish(self, topics: Mapping[str, JsonValue]) -> None:
@@ -311,22 +322,26 @@ class FeedPublisher(FeedRelay):
             self._publish(full=False, topics={self._name(topic): self._held(value) for topic, value in topics.items()})
 
     def replace(self, topics: Mapping[str, JsonValue]) -> None:
-        """Send every topic as 1 full message, from which each reader starts over. Frames that wait are dropped."""
+        """Send every topic as 1 full message, from which each reader starts over, and drop every frame kept."""
         held = {self._name(topic): self._held(value) for topic, value in topics.items()}
         self._publish(full=True, topics={topic: value for topic, value in held.items() if value is not None})
+        self._send_frames(full=True, topics={})
 
     def publish_frame(self, topic: str, frame: bytes, position_um: StagePosition | None) -> None:
         """Send 1 camera frame, as packed VXSF bytes, linked to the state as of now. Raise :class:`ValueError` for a
         frame with no bytes."""
         if not frame:
             raise ValueError("a frame holds at least 1 byte")
-        if not self._frame_readers:
-            return
-        self._frame_cursor = self._frame_cursor.model_copy(update={"seq": self._frame_cursor.seq + 1})
         value = FeedFrame(state=self._state.cursor, position_um=position_um, frame=frame)
-        self.send_frames(
-            FrameMessage(cursor=self._frame_cursor, sent_at_unix_us=self._now_us(), topics={self._name(topic): value})
-        )
+        self._send_frames(full=False, topics={self._name(topic): value})
+
+    def remove_frames(self, topics: Iterable[str]) -> None:
+        """Remove frame topics, so no reader shows their frames any longer. A topic with no frame kept is skipped."""
+        removed: dict[str, FeedFrame | None] = {
+            name: None for name in map(self._name, topics) if name in self._frames.topics
+        }
+        if removed:
+            self._send_frames(full=False, topics=removed)
 
     def _name(self, topic: str) -> str:
         return f"{self._prefix}.{topic}"
@@ -336,6 +351,10 @@ class FeedPublisher(FeedRelay):
         """``value``, or ``None`` for a number that JSON cannot hold: it would be written as ``null``, which removes
         the topic at a reader, and which a reader refuses in a full message."""
         return None if isinstance(value, float) and not math.isfinite(value) else value
+
+    def _send_frames(self, *, full: bool, topics: dict[str, FeedFrame | None]) -> None:
+        cursor = self._frames.cursor.model_copy(update={"seq": self._frames.cursor.seq + 1})
+        self.send_frames(FrameMessage(cursor=cursor, sent_at_unix_us=self._now_us(), full=full, topics=topics))
 
     def _publish(self, *, full: bool, topics: dict[str, JsonValue]) -> None:
         # Built without validation: the values are JSON already, and checking a large one again costs milliseconds.

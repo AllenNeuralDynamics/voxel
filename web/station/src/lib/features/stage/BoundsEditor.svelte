@@ -32,6 +32,9 @@
     w: 'ew-resize'
   };
   const MIN_UM = 1;
+  // A handle is drawn this wide, and clicks land within HIT_PX of its middle.
+  const HANDLE_PX = 5;
+  const HIT_PX = 12;
 
   const plane = Plane.get();
   const [h, v] = $derived(axes);
@@ -55,7 +58,7 @@
 
   function move(key: Key, event: Konva.KonvaEventObject<MouseEvent | PointerEvent | TouchEvent>) {
     const node = event.target;
-    const point = plane.unproject({ x: node.x() + 4, y: node.y() + 4 });
+    const point = plane.unproject({ x: node.x() + HANDLE_PX / 2, y: node.y() + HANDLE_PX / 2 });
     const next = { ...(dragging ?? saved) };
     if (key.includes('w')) next.minX = Math.min(point.x, next.maxX - MIN_UM);
     if (key.includes('e')) next.maxX = Math.max(point.x, next.minX + MIN_UM);
@@ -98,13 +101,14 @@
       {@const at = handleAt(key, bounds)}
       <Rect
         name="task-handle"
-        x={at.x - 4}
-        y={at.y - 4}
-        width={8}
-        height={8}
+        x={at.x - HANDLE_PX / 2}
+        y={at.y - HANDLE_PX / 2}
+        width={HANDLE_PX}
+        height={HANDLE_PX}
         fill={plane.colors.floating}
         stroke={plane.colors.accent}
         strokeWidth={1.5}
+        hitStrokeWidth={HIT_PX - HANDLE_PX}
         draggable={canEdit}
         dragDistance={2}
         onpointerenter={() => canEdit && plane.setCursor(CURSORS[key])}

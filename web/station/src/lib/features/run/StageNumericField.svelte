@@ -1,5 +1,5 @@
 <script module lang="ts">
-  import type { SpatialUnit } from '$lib/core/prefs';
+  import type { SpatialUnit } from '$lib/ui/prefs';
 
   /** `scale` is µm per shown unit; values stay in µm. `step` and `bigStep` are in the shown unit. */
   export interface UnitSteps {

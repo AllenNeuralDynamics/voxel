@@ -14,7 +14,7 @@ from ome_zarr_writer import OMEZarrWriter, Storage, WriterSettings
 from pydantic import BaseModel, Field
 from rigup.interface import StreamTier, action, choice, fact, failsafe, integer, number, query, stream
 from vxlib.dtype import Dtype
-from vxlib.imaging.writer import FrameLease, FrameRange, ImageWriter, WhenFull, WriterProgress
+from vxlib.imaging.writer import FrameLease, FrameRange, ImageMemory, ImageWriter, WhenFull, WriterProgress
 from vxlib.schema import FrozenModel
 from vxlib.vector import IVec2D, Transform, Vec2D
 
@@ -135,6 +135,17 @@ class AreaCameraController(CameraController["AreaCamera"], streaming={"fast": 0.
     def progress(self) -> WriterProgress:
         """How far the open image is: frames collected into memory, flushed to storage, and dropped."""
         return self._writer.progress if self._writer else WriterProgress()
+
+    @query()
+    async def image_memory(
+        self, transform: Transform, settings: WriterSettings, pixel_format: PixelFormat | None = None
+    ) -> ImageMemory:
+        """What the writer would need for an image of ``transform`` with ``settings``, within this camera's share of
+        the host RAM: in ``pixel_format``, or the camera's own when it is ``None``."""
+        if pixel_format is None:
+            pixel_format = await self._run(lambda: cast("PixelFormat", str(self.device.pixel_format)))
+        writer = self._writer if self._writer is not None else self.writer()
+        return writer.memory_for(PIXEL_FMT_TO_DTYPE[pixel_format], transform, settings, self.ram_budget_bytes())
 
     @query()
     def batch_frames(self) -> int:

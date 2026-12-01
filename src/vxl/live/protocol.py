@@ -124,6 +124,12 @@ class LiveLayer(StrEnum):
 type LiveSourceEmission = tuple[str, LiveLayer, bytes, StagePosition | None]
 
 
+class LiveStreamEnded(FrozenModel):
+    """The live stream of ``camera`` ended: every frame it sent before is no longer valid."""
+
+    camera: str
+
+
 class SourceRectPx(FrozenModel):
     """Source region represented by an image, in integer sensor pixels."""
 

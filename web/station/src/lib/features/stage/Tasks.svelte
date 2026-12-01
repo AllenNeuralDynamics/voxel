@@ -2,8 +2,8 @@
   import { onMount } from 'svelte';
   import { Circle, Group, Line, Text } from 'svelte-konva';
 
-  import { Prefs } from '$lib/core/prefs';
   import type { Point as TaskPoint, SpimTask } from '$lib/core/spim.svelte';
+  import { Prefs } from '$lib/ui/prefs';
   import { hexWithAlpha } from '@voxel/kit/colors';
 
   import BoundsEditor from './BoundsEditor.svelte';
@@ -122,6 +122,12 @@
     plane.visibleBounds ? plan.tiles.filter((tile) => Geometry.intersect(tile.bounds, plane.visibleBounds!)) : []
   );
   const task = $derived(tasks.find((candidate) => candidate.id === selected));
+  // The side of the selected task's tiles, for the size of its handles and path dots.
+  const tileSide = $derived.by(() => {
+    const tile = plan.tiles.find((candidate) => candidate.task === selected);
+    return tile && Math.min(tile.bounds.maxX - tile.bounds.minX, tile.bounds.maxY - tile.bounds.minY);
+  });
+  const dot = $derived(Geometry.dotRadius(tileSide === undefined ? Infinity : tileSide * plane.view.scale));
   const ownPath = $derived.by(() => {
     if (!selected) return [];
     const centers: Point[] = [];
@@ -198,7 +204,7 @@
   <Path {plan} {tasks} color={plane.colors.fgFaint} />
 </Group>
 
-{#if ownPath.length > 1}
+{#if ownPath.length > 1 && Prefs.stagePaths.get() !== 'off'}
   <Group {...Geometry.screen(plane.view)} listening={false}>
     <Line
       points={ownPath.flatMap((point) => {
@@ -213,7 +219,7 @@
       <Circle
         x={at.x}
         y={at.y}
-        radius={index === 0 ? 4 : 2}
+        radius={index === 0 ? dot : dot * 0.5}
         fill={index === 0 ? plane.colors.fgMuted : plane.colors.fgFaint}
       />
     {/each}
@@ -224,12 +230,11 @@
   {#each labels as label (label.id)}
     <Text
       x={label.at.x}
-      y={label.at.y - 17}
+      y={label.at.y - 16}
       text={label.id}
-      fontSize={12}
-      fontStyle="500"
+      fontSize={11}
       fontFamily="IBM Plex Sans, ui-sans-serif, system-ui, sans-serif"
-      fill={label.id === selected ? accent : plane.colors.fgMuted}
+      fill={label.id === selected ? accent : plane.colors.fgFaint}
     />
   {/each}
 </Group>
@@ -249,6 +254,7 @@
         axes={[plan.axes.h, plan.axes.v]}
         hull={task.region.outline.kind === 'convex_hull'}
         {editable}
+        {tileSide}
         oncommit={(points) => onoutline?.(task, points)}
       />
     {/if}

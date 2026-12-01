@@ -1,3 +1,6 @@
+import type { Problem } from './station.svelte';
+import type { Span } from './types';
+
 /** A quantity is text with its unit, such as `25 ms` or `3.13 V`. */
 
 export type EdgeName = 'start' | 'end';
@@ -123,4 +126,18 @@ export interface Timeline {
   sample_rate: string;
   duration: string;
   signals: Record<string, Signal>;
+}
+
+/** 1 wire's value at each sample: `ideal` and `smooth` in the wire's unit (in V for a follow), `volts` on its pin. */
+export interface RenderedWire {
+  ideal: number[];
+  smooth: number[];
+  volts: number[];
+}
+
+/** `windows` are each signal's start and end in s. Problem `loc`s start inside the timeline. */
+export interface RenderedTimeline {
+  wires: Record<string, RenderedWire>;
+  windows: Record<string, Span>;
+  problems: Problem[];
 }

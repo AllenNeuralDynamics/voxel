@@ -2,9 +2,9 @@
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { getInstrumentSelection, useAppBar } from '$lib/context.svelte';
-  import { Prefs } from '$lib/core/prefs';
   import type { Wire } from '$lib/core/wires';
   import { type FlowEdge, type FlowLook, FlowMap } from '$lib/features/devices/flow-map';
+  import { Prefs } from '$lib/ui/prefs';
   import { ObjectView, Section } from '@voxel/kit';
   import { displayName } from '@voxel/kit/format';
   import { AutoSplit } from '@voxel/kit/pane';

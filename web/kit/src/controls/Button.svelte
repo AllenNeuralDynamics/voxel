@@ -3,7 +3,7 @@
 
   export const buttonVariants = tv({
     base: [
-      'inline-flex shrink-0 items-center justify-center',
+      'inline-flex shrink-0 items-center justify-center whitespace-nowrap',
       'rounded-sm border font-medium',
       'transition-[color,background-color,border-color,transform] focus:outline-none',
       'focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 focus-visible:ring-offset-canvas',
@@ -102,7 +102,7 @@
   onclick={click}
 >
   {#if children}
-    <span class={cn('inline-flex items-center justify-center gap-[inherit]', spinning && 'invisible')}>
+    <span class={cn('inline-flex min-w-0 items-center justify-center gap-[inherit]', spinning && 'invisible')}>
       {@render children()}
     </span>
   {/if}

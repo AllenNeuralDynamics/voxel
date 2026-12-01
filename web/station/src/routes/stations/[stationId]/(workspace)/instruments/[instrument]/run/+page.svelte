@@ -1,9 +1,9 @@
 <script lang="ts">
   import { page } from '$app/state';
   import { getInstrumentSelection } from '$lib/context.svelte';
-  import { LEVEL_ICONS } from '$lib/core/levels';
   import { type OutlineKind, SpimInstrument, SpimSession, type SpimTask } from '$lib/core/spim.svelte';
   import RunCard from '$lib/features/run/RunCard.svelte';
+  import { LEVEL_ICONS } from '$lib/ui/levels';
   import { Section } from '@voxel/kit';
   import { reportFailure } from '@voxel/kit/failures';
   import * as Sortable from '@voxel/kit/sortable';

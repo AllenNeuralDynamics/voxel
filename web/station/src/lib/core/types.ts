@@ -278,6 +278,13 @@ export interface OperationRequest {
   kwargs: Record<string, unknown>;
 }
 
+/** The saved entries of 1 device in a profile that an update replaces: an empty value or a null position removes it. */
+export interface ProfileDeviceFields {
+  props?: Record<string, unknown>;
+  position?: number | string | null;
+  setup?: OperationRequest[];
+}
+
 /** What is on at the same moment. `setup` holds the commands each device gets when the profile starts. */
 export interface Profile {
   channels: Record<string, Record<string, string>>;

@@ -1,8 +1,8 @@
 <script lang="ts">
   import { page } from '$app/state';
   import { getInstrumentSelection, getVoxelStation, useAppBar } from '$lib/context.svelte';
-  import { LEVEL_ICONS } from '$lib/core/levels';
   import type { FolderFileName, Problem } from '$lib/core/station.svelte';
+  import { LEVEL_ICONS } from '$lib/ui/levels';
   import { ObjectDiff, ObjectView, type ObjectMark } from '@voxel/kit';
 
   /**

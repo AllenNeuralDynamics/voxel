@@ -1,6 +1,6 @@
 <script lang="ts">
   import { getVoxelStation } from '$lib/context.svelte';
-  import { LEVEL_ICONS } from '$lib/core/levels';
+  import { LEVEL_ICONS } from '$lib/ui/levels';
   import { Button, DropdownMenu } from '@voxel/kit';
   import { cn } from '@voxel/kit/cn';
   import { reportFailure } from '@voxel/kit/failures';

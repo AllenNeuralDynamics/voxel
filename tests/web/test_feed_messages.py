@@ -18,7 +18,9 @@ def _state(seq: int, topics: dict[str, JsonValue], *, full: bool = False, stream
 
 def _frames(seq: int, topics: dict[str, bytes], position: StagePosition | None = None) -> FrameMessage:
     state = FeedCursor(stream_id="s1", seq=5)
-    values = {topic: FeedFrame(state=state, position_um=position, frame=frame) for topic, frame in topics.items()}
+    values: dict[str, FeedFrame | None] = {
+        topic: FeedFrame(state=state, position_um=position, frame=frame) for topic, frame in topics.items()
+    }
     return FrameMessage(cursor=FeedCursor(stream_id="f1", seq=seq), sent_at_unix_us=seq * 1000, topics=values)
 
 
@@ -63,13 +65,28 @@ def test_frames_that_wait_keep_the_newest_of_each_topic_and_pack_as_1_packet() -
     )
     packed = waiting.pack()
 
-    assert [(topic, value.frame) for topic, value in waiting.topics.items()] == [
+    assert [(topic, value and value.frame) for topic, value in waiting.topics.items()] == [
         ("camera.overview", b"new"),
         ("camera.viewport", b"zoom"),
     ]
-    assert waiting.topics["camera.overview"].position_um == position
+    newest = waiting.topics["camera.overview"]
+    assert newest is not None
+    assert newest.position_um == position
     assert packed[:5] == b"VXFP\x01"
     assert FrameMessage.from_packed(packed) == waiting
+
+
+def test_a_removed_frame_topic_packs_without_bytes_and_leaves_a_full_message() -> None:
+    full = _frames(1, {"camera.overview": b"frame", "other.overview": b"other"}).model_copy(update={"full": True})
+    removal = FrameMessage(
+        cursor=FeedCursor(stream_id="f1", seq=2), sent_at_unix_us=2000, topics={"camera.overview": None}
+    )
+
+    kept = full.merge(removal)
+
+    assert FrameMessage.from_packed(removal.pack()) == removal
+    assert kept.full
+    assert kept.topics.keys() == {"other.overview"}
 
 
 @pytest.mark.parametrize(

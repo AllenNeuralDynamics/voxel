@@ -383,3 +383,16 @@ async def test_an_alternating_scan_steps_every_2nd_stop_back_down(config_data: d
     steps = [visit.images()["camera"].transform.steps[0].z for visit in stored.visits]
     assert steps == [1.0, -1.0]
     assert position == pytest.approx(-1.0, abs=0.5)  # the 2nd stop steps from 4 µm down, 1 step past its last frame
+
+
+async def test_a_writer_that_does_not_fit_in_memory_refuses_the_start_and_keeps_the_preview(
+    stepping: Microscope,
+) -> None:
+    await stepping.update_writer_settings(batch_frames=10_000_000)  # frames of 64 x 64 px: about 80 GB per batch
+    await stepping.start_preview()
+
+    with pytest.raises(RejectedError, match="not enough memory to write the images") as caught:
+        await stepping.start_acquisition(_STORAGE, "ana")
+
+    assert [(problem.code, problem.loc) for problem in caught.value.problems] == [("writer.memory", ("writer",))]
+    assert [activity.kind for activity in stepping.view.value.activities] == ["preview"]

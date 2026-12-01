@@ -14,7 +14,7 @@ from vxlib.schema import FrozenModel, check_identifier
 
 from vxl.instrument.base import Instrument, InstrumentView
 from vxl.instrument.folder import InstrumentFolder
-from vxl.live import LiveSourceEmission
+from vxl.live import LiveSourceEmission, LiveStreamEnded
 from vxl.records import Records
 from vxl.station.errors import BusyError, NotFoundError, RejectedError
 
@@ -106,7 +106,7 @@ class Station:
         self._session_info: SessionInfo | None = None
         self._session_teardowns: list[Teardown] = []
         self._view = Cell(StationView())
-        self._live = Emitter[LiveSourceEmission]()
+        self._live = Emitter[LiveSourceEmission | LiveStreamEnded]()
         self._lifecycle_lock = asyncio.Lock()
         self._leases_released = asyncio.Condition(self._lifecycle_lock)
         self._instrument_leases: set[asyncio.Task[object]] = set()
@@ -128,7 +128,7 @@ class Station:
         return self._view
 
     @property
-    def live(self) -> Subscribable[LiveSourceEmission]:
+    def live(self) -> Subscribable[LiveSourceEmission | LiveStreamEnded]:
         """Each live frame of the open instrument, unopened, as :attr:`Instrument.live` gives it."""
         return self._live
 

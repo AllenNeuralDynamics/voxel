@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from ome_zarr_writer import ScaleLevel
 from vxl_instruments.spim.instrument import Microscope
 from vxl_instruments.spim.task import SPIMTask
 
@@ -50,6 +51,7 @@ async def opened(config_data: dict[str, Any], tmp_path: Path) -> AsyncIterator[M
     system = System(store=tmp_path / "data", scratch=tmp_path / "scratch", remotes={}, max_ram_fraction=0.1)
     microscope = Microscope(folder, records=records, system=system)
     await microscope.open()
+    await microscope.update_writer_settings(max_level=ScaleLevel.L2, batch_frames=4)  # fits the test's RAM share
     yield microscope
     await microscope.close()
 

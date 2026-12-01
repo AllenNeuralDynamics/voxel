@@ -1,10 +1,8 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
-  import { getInstrumentSelection } from '$lib/context.svelte';
+  import { getInstrumentSelection, getOutlineFocus } from '$lib/context.svelte';
   import { LinearAxis } from '$lib/core/device.svelte';
-  import { LEVEL_ICONS } from '$lib/core/levels';
-  import { Prefs } from '$lib/core/prefs';
   import {
     type AxisEnd,
     type AxisPath,
@@ -18,6 +16,8 @@
   } from '$lib/core/spim.svelte';
   import type { Alert, MetadataField, SpecimenAxis } from '$lib/core/types';
   import StageNumericField, { SPATIAL_UNITS } from '$lib/features/run/StageNumericField.svelte';
+  import { LEVEL_ICONS } from '$lib/ui/levels';
+  import { Prefs } from '$lib/ui/prefs';
   import {
     Button,
     buttonVariants,
@@ -25,7 +25,6 @@
     DropdownMenu,
     Field,
     NumberBox,
-    NumberInput,
     RadioBar,
     Section,
     Select,
@@ -33,7 +32,6 @@
     TextArea,
     TextBox
   } from '@voxel/kit';
-  import { cn } from '@voxel/kit/cn';
   import { reportFailure } from '@voxel/kit/failures';
   import { displayName } from '@voxel/kit/format';
   import { Crosshair, GripVertical, Plus, X } from '@voxel/kit/icons';
@@ -47,8 +45,17 @@
   };
   const ITERATIONS: Record<Iteration, string> = { position_major: 'Position first', profile_major: 'Profile first' };
   const SCANS: Record<AxisPath, string> = { alternate: 'Back and forth', forward: 'One way' };
+  // The label column holds the grip, the number and the remove button.
+  const POINT_ROW =
+    'col-span-full grid grid-cols-[3.5rem_minmax(0,1fr)_minmax(0,1fr)_var(--spacing-ui-sm)] items-center gap-x-2';
 
   const selection = getInstrumentSelection();
+  const focus = getOutlineFocus();
+  const pointRows: HTMLElement[] = [];
+  // A point picked on the map shows its row.
+  $effect(() => {
+    if (focus.picked !== null) pointRows[focus.picked]?.scrollIntoView({ block: 'nearest' });
+  });
   const taskId = $derived(page.params.taskId ?? '');
   const spim = $derived(selection.instrument instanceof SpimInstrument ? selection.instrument : undefined);
   const session = $derived(selection.session instanceof SpimSession ? selection.session : undefined);
@@ -351,43 +358,73 @@
         {#if kind === 'bounding_box'}
           {#each [0, 1] as const as edge (edge)}
             {@const name = edge ? 'Maximum' : 'Minimum'}
-            <Field.Row label={name} controlsClass="flex-nowrap *:basis-0">
+            <Field.Row label={name}>
               {@render place(extent[a][edge], a.toUpperCase(), `${name} ${a}`, (v) => setEdge(edge, a, v), a)}
               {@render place(extent[b][edge], b.toUpperCase(), `${name} ${b}`, (v) => setEdge(edge, b, v), b)}
             </Field.Row>
           {/each}
         {:else}
+          <!-- The point rows share 1 header for the axes and the unit. -->
+          <div class={[POINT_ROW, 'text-sm text-fg-muted']}>
+            <span></span>
+            {#each [a, b] as axis (axis)}<span class="pl-1.5">{axis.toUpperCase()} ({unit.label})</span>{/each}
+            <span></span>
+          </div>
           <Sortable.Root
             items={keyed}
             key={(item) => item.key}
             onReorder={(items) => setPoints(items.map((item) => item.point))}
             layout="vertical"
             flipDuration={120}
-            class="col-span-full flex flex-col gap-2"
+            containerClass="col-span-full"
+            class="flex flex-col gap-1"
           >
             {#snippet item(item: { key: string; point: Point }, i: number)}
-              <Sortable.Item
-                {item}
-                class={cn(
-                  'grid h-ui-sm overflow-hidden rounded-sm border border-control-line bg-element-bg transition-colors focus-within:border-focus hover:bg-element-hover',
-                  ordered
-                    ? 'grid-cols-[var(--spacing-ui-sm)_minmax(0,1fr)_minmax(0,1fr)_var(--spacing-ui-sm)_var(--spacing-ui-sm)]'
-                    : 'grid-cols-[minmax(0,1fr)_minmax(0,1fr)_var(--spacing-ui-sm)_var(--spacing-ui-sm)]'
-                )}
-              >
-                {#if ordered}
-                  <Sortable.Handle
-                    {item}
-                    {disabled}
-                    class="flex size-ui-sm cursor-grab touch-none items-center justify-center text-fg-muted active:cursor-grabbing"
-                  >
-                    <GripVertical class="size-3.5" />
-                  </Sortable.Handle>
-                {/if}
-                {#each [a, b] as axis (axis)}
-                  <label class={['flex min-w-0 items-center', (!ordered || axis === b) && 'pl-2.5']}>
-                    <span class="shrink-0 pr-1 text-fg-muted">{axis.toUpperCase()}</span>
-                    <NumberInput
+              {@const active = focus.hovered === i || focus.picked === i}
+              <Sortable.Item {item}>
+                <div
+                  bind:this={pointRows[i]}
+                  class={[POINT_ROW, 'rounded-sm transition-colors', active && 'bg-tint-hover']}
+                  role="group"
+                  aria-label="Point {i + 1}"
+                  onpointerenter={() => (focus.hovered = i)}
+                  onpointerleave={() => focus.hovered === i && (focus.hovered = null)}
+                  onfocusin={(event) => event.target instanceof HTMLInputElement && (focus.picked = i)}
+                >
+                  <span class="flex items-center gap-1 text-fg-muted">
+                    {#if ordered}
+                      <Sortable.Handle
+                        {item}
+                        {disabled}
+                        class="flex h-ui-sm w-4 cursor-grab touch-none items-center justify-center active:cursor-grabbing"
+                      >
+                        <GripVertical class="size-3.5" />
+                      </Sortable.Handle>
+                    {/if}
+                    <button
+                      type="button"
+                      class={[
+                        'h-ui-sm min-w-4 cursor-pointer text-right tabular-nums hover:text-fg',
+                        active && 'text-accent-fg'
+                      ]}
+                      aria-label="Show point {i + 1} on the map"
+                      aria-pressed={focus.picked === i}
+                      onclick={() => (focus.picked = focus.picked === i ? null : i)}>{i + 1}</button
+                    >
+                    <Button
+                      variant="quiet"
+                      size="icon-sm"
+                      class="text-fg-muted hover:text-danger-fg"
+                      disabled={disabled || points.length <= (ordered ? 1 : 3)}
+                      aria-label={`Remove point ${i + 1}`}
+                      title="Remove the point"
+                      onclick={() => setPoints(points.filter((_, j) => j !== i))}
+                    >
+                      <X class="size-3.5" />
+                    </Button>
+                  </span>
+                  {#each [a, b] as axis (axis)}
+                    <NumberBox
                       value={item.point[axis] ?? 0}
                       step={unit.step * unit.scale}
                       bigStep={unit.bigStep * unit.scale}
@@ -398,33 +435,20 @@
                       aria-label={`Point ${i + 1} ${axis}`}
                       onEditStart={() => session?.edits.hold() ?? (() => {})}
                       onChange={(v) => setPoint(i, { ...item.point, [axis]: v })}
-                      class="min-w-0 flex-1 basis-0 px-1 leading-none"
                     />
-                    <span class="shrink-0 pr-1.5 pl-0.5 font-mono text-fg-muted">{unit.label}</span>
-                  </label>
-                {/each}
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  class="h-full rounded-none border-y-0 border-r-0 border-l border-control-line text-fg-muted focus-visible:ring-offset-0 focus-visible:ring-inset"
-                  disabled={disabled || stageAt[a] === undefined || stageAt[b] === undefined}
-                  aria-label={`Use the stage position for point ${i + 1}`}
-                  title="Use the stage position"
-                  onclick={() => setPoint(i, { [a]: stageAt[a], [b]: stageAt[b] })}
-                >
-                  <Crosshair class="size-3.5" />
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  class="h-full rounded-none border-y-0 border-r-0 border-l border-control-line text-fg-muted hover:text-danger-fg focus-visible:ring-offset-0 focus-visible:ring-inset"
-                  disabled={disabled || points.length <= (ordered ? 1 : 3)}
-                  aria-label={`Remove point ${i + 1}`}
-                  title="Remove the point"
-                  onclick={() => setPoints(points.filter((_, j) => j !== i))}
-                >
-                  <X class="size-3.5" />
-                </Button>
+                  {/each}
+                  <Button
+                    variant="quiet"
+                    size="icon-sm"
+                    class="text-fg-muted"
+                    disabled={disabled || stageAt[a] === undefined || stageAt[b] === undefined}
+                    aria-label={`Use the stage position for point ${i + 1}`}
+                    title="Use the stage position"
+                    onclick={() => setPoint(i, { [a]: stageAt[a], [b]: stageAt[b] })}
+                  >
+                    <Crosshair class="size-3.5" />
+                  </Button>
+                </div>
               </Sortable.Item>
             {/snippet}
           </Sortable.Root>
@@ -456,7 +480,7 @@
             {/each}
           </Field.Row>
         {/if}
-        <Field.Row label={`${scanAxis.toUpperCase()} range`} controlsClass="flex-nowrap *:basis-0">
+        <Field.Row label={`${scanAxis.toUpperCase()} range`}>
           {@render place(task.region.bounds[0], 'Start', `${scanAxis} start`, (v) => setBound(0, v), scanAxis)}
           {@render place(task.region.bounds[1], 'End', `${scanAxis} end`, (v) => setBound(1, v), scanAxis)}
         </Field.Row>

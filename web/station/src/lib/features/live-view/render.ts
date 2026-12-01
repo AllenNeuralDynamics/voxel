@@ -82,6 +82,18 @@ export class LiveGpuRenderer {
     return this.#cameras.get(camera)?.[layer]?.header;
   }
 
+  /** Drops 1 layer of a camera, and the camera once it has no layer left. */
+  remove(camera: string, layer: LiveLayer): void {
+    const stored = this.#cameras.get(camera);
+    if (!stored) return;
+    LiveGpuRenderer.#destroy(stored[layer]);
+    stored[layer] = undefined;
+    if (stored.overview || stored.viewport) return;
+    stored.uniform.destroy();
+    stored.lut.destroy();
+    this.#cameras.delete(camera);
+  }
+
   clear(): void {
     this.#generation++;
     for (const camera of this.#cameras.values()) {

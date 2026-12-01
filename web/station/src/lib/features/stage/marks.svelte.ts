@@ -1,4 +1,4 @@
-import { Prefs } from '$lib/core/prefs';
+import { Prefs } from '$lib/ui/prefs';
 import { legibleFor, toHex } from '@voxel/kit/colors';
 import { themes, watchTheme } from '@voxel/kit/style';
 

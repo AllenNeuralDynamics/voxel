@@ -223,6 +223,12 @@
             {changed === null ? 'Not in defaults' : `${changed} ${changed === 1 ? 'change' : 'changes'} from default`}
           </a>
         {/if}
+        {#each [['light', 'Open in Light'], ['timing', 'Open in Timing']] as const as [page, text] (page)}
+          <a
+            class="shrink-0 text-sm text-fg-muted hover:text-fg hover:underline"
+            href={selection.href(name, `${page}/${encodeURIComponent(profileId)}`)}>{text}</a
+          >
+        {/each}
       </div>
       <div class="text-sm text-fg-muted">
         {#if locked}
@@ -551,14 +557,38 @@
         <div class="frame-tinted">
           <table class="table-lined">
             <thead>
-              <tr><th>Device</th><th>Start commands</th></tr>
+              <tr><th>Device</th><th>Command</th><th>Arguments</th><th></th></tr>
             </thead>
             <tbody>
               {#each Object.entries(profile.setup) as [device, commands] (device)}
-                <tr>
-                  {@render deviceCell(device, null)}
-                  <td>{commands.map((command) => displayName(command.attr)).join(', ')}</td>
-                </tr>
+                {#each commands as command, index (index)}
+                  <tr>
+                    {@render deviceCell(device, null)}
+                    <td>{displayName(command.attr)}</td>
+                    <td>
+                      <dl class="grid grid-cols-[auto_1fr] gap-x-2">
+                        {#each command.args as value, position (position)}
+                          <dt class="text-fg-muted">{position + 1}</dt>
+                          <dd class="tabular-nums">{String(value)}</dd>
+                        {/each}
+                        {#each Object.entries(command.kwargs) as [key, value] (key)}
+                          <dt class="text-fg-muted">{displayName(key)}</dt>
+                          <dd class="tabular-nums">{String(value)}</dd>
+                        {/each}
+                      </dl>
+                    </td>
+                    <td class="w-0">
+                      <Button
+                        variant="secondary"
+                        disabled={locked}
+                        onclick={() =>
+                          session?.updateProfileDevice(profileId, device, {
+                            setup: commands.filter((_, other) => other !== index)
+                          })}>Remove</Button
+                      >
+                    </td>
+                  </tr>
+                {/each}
               {/each}
             </tbody>
           </table>

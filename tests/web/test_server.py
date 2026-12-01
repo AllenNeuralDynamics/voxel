@@ -125,13 +125,14 @@ async def test_a_frame_passes_unopened_and_keeps_its_link_to_the_state(front: _F
 
     async with asyncio.timeout(10), aclosing(reader.frames()) as messages:
         reading = asyncio.create_task(anext(messages))
-        while not reading.done():  # a frame goes only to readers that are connected, so send until one arrives
+        while not reading.done():  # the reader connects through the server, so send until a frame arrives
             front.publisher.publish_frame("instrument.frames.camera.overview", frame, None)
             await asyncio.sleep(0.01)
         message = await reading
 
     ((topic, value),) = message.topics.items()
     assert topic == "stations.s.instrument.frames.camera.overview"
+    assert value is not None
     assert value.frame == frame
     assert value.state == front.publisher.snapshot().cursor
 

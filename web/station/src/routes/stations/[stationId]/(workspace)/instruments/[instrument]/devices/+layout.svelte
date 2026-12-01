@@ -4,7 +4,7 @@
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { getInstrumentSelection } from '$lib/context.svelte';
-  import { Prefs } from '$lib/core/prefs';
+  import { Prefs } from '$lib/ui/prefs';
   import { displayName } from '@voxel/kit/format';
 
   import type { LayoutProps } from './$types';

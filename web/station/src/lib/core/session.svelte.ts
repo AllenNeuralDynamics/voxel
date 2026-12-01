@@ -4,7 +4,7 @@ import { ObjectDiff } from '@voxel/kit/object-diff';
 import type { Client } from './client.svelte';
 import { Device, DiscreteAxis, Laser, LinearAxis, Modulator, Shutter } from './device.svelte';
 import type { Instrument } from './instrument.svelte';
-import type { Timeline, TuningField } from './signals';
+import type { RenderedTimeline, Timeline, TuningField } from './signals';
 import type { Topics } from './topics.svelte';
 import type {
   ActivityInfo,
@@ -17,6 +17,7 @@ import type {
   PowerMode,
   StageFollowRule,
   TuningKnobView,
+  ProfileDeviceFields,
   ProfileFields,
   SpecimenAxis
 } from './types';
@@ -42,6 +43,7 @@ export class InstrumentSession<I extends Instrument = Instrument> {
   readonly #topics: Topics;
   readonly #base: string;
   readonly #devices = new Map<string, Device>();
+  readonly #loaded: Promise<HttpInstrumentInterface>;
 
   /** Undefined until loaded. */
   interface = $state.raw<HttpInstrumentInterface | undefined>(undefined);
@@ -53,15 +55,17 @@ export class InstrumentSession<I extends Instrument = Instrument> {
     this.#topics = topics;
     this.#base = base;
     // The interface is fixed for the session's lifetime.
-    void this.#client.get<HttpInstrumentInterface>(`${base}/interface`).then((loaded) => (this.interface = loaded));
+    this.#loaded = this.#client
+      .get<HttpInstrumentInterface>(`${base}/interface`)
+      .then((loaded) => (this.interface = loaded));
   }
 
   /**
    * A `{name}` in the path takes that argument. `GET` sends the rest as query parameters (a list as 1 per item); other
-   * methods send them as the body.
+   * methods send them as the body. A call made before the interface loads waits for it.
    */
   async call<T = unknown>(name: string, args: Record<string, unknown> = {}): Promise<T> {
-    const operation = this.interface?.operations[name];
+    const operation = (this.interface ?? (await this.#loaded)).operations[name];
     if (!operation) throw new Error(`The instrument has no operation '${name}'.`);
     const rest = { ...args };
     const path = operation.path.replace(/\{(\w+)\}/g, (_, key: string) => {
@@ -225,6 +229,11 @@ export class InstrumentSession<I extends Instrument = Instrument> {
     return this.edits.run(() => this.call('set_generator_timeline', { generator, timeline }));
   }
 
+  /** The samples of each wire in the timeline that a profile gives a signal generator, and its problems. */
+  renderTimeline(generator: string, profileId: string): Promise<RenderedTimeline> {
+    return this.call<RenderedTimeline>('render_timeline', { generator, profile_id: profileId });
+  }
+
   /** `value` is in the fixed unit of `field`. Returns the value the instrument took. Not undoable. */
   setTuningKnob(generator: string, wire: string, field: TuningField, value: number): Promise<number> {
     return this.edits.run(() => this.call<number>('set_tuning_knob', { generator, wire, field, value }));
@@ -299,15 +308,16 @@ export class InstrumentSession<I extends Instrument = Instrument> {
     return this.edits.run(() => this.call('save_to_profile', { device_id: id, properties }));
   }
 
-  /** Applied as 1 edit. No device changes. */
-  removeFromProfile(id: string, properties: string[]): Promise<void> {
-    return this.edits.run(() => this.call('remove_from_profile', { device_id: id, properties }));
+  /** Any profile, applied as 1 edit. No device changes. */
+  updateProfileDevice(profileId: string, id: string, fields: ProfileDeviceFields): Promise<void> {
+    return this.edits.run(() =>
+      this.call('update_profile_device', { profile_id: profileId, device_id: id, ...fields })
+    );
   }
 
-  /** Autosaved properties are written on every change, so they cannot be removed from the profile. */
-  autosaved(id: string, name: string): boolean {
-    const list = this.instrument.config?.autosave[id];
-    return list === '*' || (list?.includes(name) ?? false);
+  /** Sets the devices to the active profile again, such as after a device was changed by hand. Not undoable. */
+  applyProfile(): Promise<void> {
+    return this.call('apply_profile');
   }
 
   /** Not undoable. */

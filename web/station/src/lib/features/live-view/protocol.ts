@@ -52,14 +52,19 @@ export interface DecodedLiveFrame extends Omit<LiveFrame, 'payload'> {
 export type LiveWorkerCommand =
   | { type: 'configure'; websocketUrl: string; visible: boolean }
   | { type: 'visibility'; visible: boolean }
-  | { type: 'flush' }
   | { type: 'close' };
 
-export type LiveWorkerEvent = { type: 'frame'; frame: DecodedLiveFrame } | { type: 'error'; message: string };
+/** `full` starts the page over: it drops every image, and the frames of that message follow. */
+export type LiveWorkerEvent =
+  | { type: 'frame'; frame: DecodedLiveFrame }
+  | { type: 'removed'; camera: string; layer: LiveLayer }
+  | { type: 'full' }
+  | { type: 'error'; message: string };
 
 interface PacketHeader {
   cursor: { stream_id: string; seq: number };
-  topics: Record<string, { position_um: StagePosition | null; frame_byte_length: number }>;
+  full: boolean;
+  topics: Record<string, { position_um: StagePosition | null; frame_byte_length: number } | null>;
 }
 
 /** Reads the feed's VXFP packets and the camera's VXSF frames in them, without opening the pixels. */
@@ -70,17 +75,30 @@ export class LivePacket {
   static readonly #TOPIC = /\.frames\.([^.]+)\.(overview|viewport)$/;
   static readonly #decoder = new Unpackr({ useRecords: false, int64AsType: 'number' });
 
-  /** Each frame of the packet. Raises an error when the packet or a frame in it is malformed. */
-  static parse(data: ArrayBuffer): LiveFrame[] {
+  /**
+   * Each frame of the packet, and each camera layer it removes. A full packet holds every frame there is. Raises an
+   * error when the packet or a frame in it is malformed.
+   */
+  static parse(data: ArrayBuffer): {
+    full: boolean;
+    seq: number;
+    frames: LiveFrame[];
+    removed: { camera: string; layer: LiveLayer }[];
+  } {
     const packet = new Uint8Array(data);
     const bodyStart = LivePacket.#prefix(packet, 'VXFP');
     const header = LivePacket.#header<PacketHeader>(packet.subarray(LivePacket.#PREFIX_BYTES, bodyStart), 'VXFP');
     const frames: LiveFrame[] = [];
+    const removed: { camera: string; layer: LiveLayer }[] = [];
     let at = bodyStart;
     for (const [topic, info] of Object.entries(header.topics)) {
+      const match = LivePacket.#TOPIC.exec(topic);
+      if (info === null) {
+        if (match) removed.push({ camera: match[1], layer: match[2] as LiveLayer });
+        continue;
+      }
       const end = at + info.frame_byte_length;
       if (end > packet.byteLength) throw new Error(`The VXFP packet is cut short in ${topic}.`);
-      const match = LivePacket.#TOPIC.exec(topic);
       const frame = packet.subarray(at, end);
       at = end;
       if (!match) continue;
@@ -99,7 +117,7 @@ export class LivePacket {
         payload: frame.subarray(payloadStart)
       });
     }
-    return frames;
+    return { full: header.full, seq: header.cursor.seq, frames, removed };
   }
 
   /** Where the body starts, after the magic, the version 1 and the header's length. */

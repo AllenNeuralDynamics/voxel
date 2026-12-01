@@ -6,7 +6,7 @@
   import VoxelLogo from '$lib/shell/VoxelLogo.svelte';
   import { DropdownMenu, RadioBar } from '@voxel/kit';
   import { Settings } from '@voxel/kit/icons';
-  import { ModeSwitch } from '@voxel/kit/style';
+  import { DENSITIES, ModeSwitch, themes } from '@voxel/kit/style';
 
   let {
     show,
@@ -73,6 +73,16 @@
       />
       <span>Mode</span>
       <ModeSwitch size="xs" />
+      <span>Density</span>
+      <RadioBar
+        aria-label="Density"
+        variant="soft"
+        size="xs"
+        class="w-full"
+        options={DENSITIES.map((level) => level.size)}
+        value={themes.prefs.get().density}
+        onChange={(density) => themes.setDensity(density)}
+      />
     </div>
   </DropdownMenu.Content>
 </DropdownMenu.Root>

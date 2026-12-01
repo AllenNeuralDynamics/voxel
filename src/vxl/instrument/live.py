@@ -11,7 +11,7 @@ from vxlib.vector import StagePosition, Transform, Vec3D
 
 from vxl.devices.base import DeviceId
 from vxl.devices.camera import AreaCameraHandle
-from vxl.live import LiveLayer, LiveSourceEmission, LiveViewport, live_source_header
+from vxl.live import LiveLayer, LiveSourceEmission, LiveStreamEnded, LiveViewport, live_source_header
 
 if TYPE_CHECKING:
     from vxlib.lifecycle import Teardown
@@ -137,7 +137,8 @@ class LiveRelay:
     """Passes each camera's live frames on, without opening them. It reads only a frame's header: a frame of an old
     stream is dropped, and each new frame gets the stage position from when it first came. It sends each frame it
     passes on to ``frames``: its camera, layer, packed bytes, and that position. Later frames with the same number,
-    such as a zoom of a stopped image, get that same position.
+    such as a zoom of a stopped image, get that same position. When a camera's stream ends, it sends
+    :class:`LiveStreamEnded` before any frame of the next stream.
 
     It listens from :meth:`start` to :meth:`stop`, so a zoom of a stopped image still comes through. :meth:`reset`
     starts a new stream on cameras; a camera without a stream from it has nothing passed on."""
@@ -146,7 +147,7 @@ class LiveRelay:
         self,
         cameras: Mapping[DeviceId, AreaCameraHandle],
         stage: Callable[[], StagePosition | None],
-        frames: Emitter[LiveSourceEmission],
+        frames: Emitter[LiveSourceEmission | LiveStreamEnded],
     ) -> None:
         self._cameras = cameras
         self._stage = stage
@@ -179,8 +180,10 @@ class LiveRelay:
         """Start a new stream on each of ``cameras``, and drop every other stream with its positions. 1 reset runs at
         a time, so the streams kept are always those of the last reset to run."""
         async with self._resetting:
-            self._streams.clear()
+            ended, self._streams = self._streams, {}
             self._positions.clear()
+            for device_id in ended:
+                await self._frames.emit(LiveStreamEnded(camera=device_id))
             ids = await asyncio.gather(*(camera.reset_live_stream() for camera in cameras.values()))
             self._streams = dict(zip(cameras, ids, strict=True))
 

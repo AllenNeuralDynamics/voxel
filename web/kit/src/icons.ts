@@ -68,6 +68,7 @@ export { default as Route } from '~icons/lucide/route';
 export { default as Settings } from '~icons/lucide/settings-2';
 export { default as Split } from '~icons/lucide/split';
 export { default as Square } from '~icons/lucide/square';
+export { default as Star } from '~icons/lucide/star';
 export { default as Sun } from '~icons/lucide/sun';
 export { default as Trash } from '~icons/lucide/trash-2';
 export { default as TriangleAlert } from '~icons/lucide/triangle-alert';

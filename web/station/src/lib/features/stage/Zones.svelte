@@ -3,9 +3,9 @@
   import { onMount, untrack } from 'svelte';
   import { Group, Line, Rect, Text } from 'svelte-konva';
 
-  import { Prefs } from '$lib/core/prefs';
   import type { StageFollowRule } from '$lib/core/types';
   import type { UnitSteps } from '$lib/features/run/StageNumericField.svelte';
+  import { Prefs } from '$lib/ui/prefs';
   import { hexWithAlpha } from '@voxel/kit/colors';
   import { reportFailure } from '@voxel/kit/failures';
 

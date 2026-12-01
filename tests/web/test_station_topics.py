@@ -12,7 +12,7 @@ from vxlib.reactivity import Emitter
 from vxlib.vector import Transform, Vec3D
 
 from vxl import system as system_module
-from vxl.live import LiveLayer, LiveSourceEmission
+from vxl.live import LiveLayer, LiveSourceEmission, LiveStreamEnded
 from vxl.records import Acquisition, Image, Visit
 from vxl.station.config import StationConfig
 from vxl.station.station import Station
@@ -39,7 +39,9 @@ async def station(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> AsyncItera
         await station.close()
 
 
-def _publish(station: Station, live: Emitter[LiveSourceEmission] | None = None) -> tuple[FeedPublisher, StationTopics]:
+def _publish(
+    station: Station, live: Emitter[LiveSourceEmission | LiveStreamEnded] | None = None
+) -> tuple[FeedPublisher, StationTopics]:
     """A publisher with the prefix ``stations.s`` that the station publishes its topics to."""
     publisher = FeedPublisher("stations.s")
     return publisher, StationTopics(station.config.info, station.view, live or station.live, station.records, publisher)
@@ -66,8 +68,10 @@ async def test_a_change_publishes_only_the_topics_that_changed(station: Station)
     topics.close()
 
 
-async def test_frames_go_out_under_their_camera_and_layer_while_a_session_is_active(station: Station) -> None:
-    live = Emitter[LiveSourceEmission]()
+async def test_frames_go_out_under_their_camera_and_layer_while_a_session_is_active_until_their_stream_ends(
+    station: Station,
+) -> None:
+    live = Emitter[LiveSourceEmission | LiveStreamEnded]()
     publisher, topics = _publish(station, live)
     await station.create_instrument("bench", TEMPLATE)
 
@@ -76,16 +80,19 @@ async def test_frames_go_out_under_their_camera_and_layer_while_a_session_is_act
         info = await station.open_session("bench")
         await live.emit(("camera", LiveLayer.OVERVIEW, b"frame", None))
         message = await anext(frames)
+        await live.emit(LiveStreamEnded(camera="camera"))
+        removed = await anext(frames)
         await live.emit(("camera", LiveLayer.OVERVIEW, b"waits when the session ends", None))
         await station.close_session(info.id)
         publisher.close()
         left = [frame async for frame in frames]
         (last,) = [view async for view in state]
 
-    assert {topic: value.frame for topic, value in message.topics.items()} == {
+    assert {topic: value and value.frame for topic, value in message.topics.items()} == {
         "stations.s.instrument.frames.camera.overview": b"frame"
     }
-    assert left == []
+    assert removed.topics == {"stations.s.instrument.frames.camera.overview": None}
+    assert [(frame.full, frame.topics) for frame in left] == [(True, {})]
     assert last.full
     assert last.topics.keys() == {"stations.s.station", "stations.s.status"}
     topics.close()

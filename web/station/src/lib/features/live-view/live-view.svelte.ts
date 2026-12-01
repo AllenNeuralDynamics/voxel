@@ -1,15 +1,14 @@
-import { untrack } from 'svelte';
 import { SvelteMap } from 'svelte/reactivity';
 
 import { LinearAxis } from '$lib/core/device.svelte';
-import { Prefs } from '$lib/core/prefs';
 import type { InstrumentSession } from '$lib/core/session.svelte';
 import { SpimSession } from '$lib/core/spim.svelte';
 import type { Station } from '$lib/core/station.svelte';
 import type { LivePicture, LivePlane, PlanePoint, SpecimenAxis } from '$lib/core/types';
+import { Prefs } from '$lib/ui/prefs';
 
 import type { AutoLevels, ChannelPrefs, Span } from './channel-prefs.svelte';
-import type { DecodedLiveFrame, StagePosition } from './protocol';
+import type { DecodedLiveFrame, LiveLayer, StagePosition } from './protocol';
 import { type LiveDraw, LiveGpuRenderer } from './render';
 import { LiveStream } from './stream';
 
@@ -65,6 +64,14 @@ export class PlaneView {
     this.zoom = 1;
     this.center = null;
   }
+
+  /** Centers the view at `center`, kept on `extent`, so an edge of the pictures can reach the middle of the panel. */
+  moveTo(center: PlanePoint, extent: PlaneBox): void {
+    this.center = [
+      Math.min(extent.left + extent.width, Math.max(extent.left, center[0])),
+      Math.min(extent.top + extent.height, Math.max(extent.top, center[1]))
+    ];
+  }
 }
 
 /** 1 plane in 1 panel, with the cameras drawn there. `planeKey` names the plane by its cameras. */
@@ -96,7 +103,6 @@ export class LiveView {
   // Not reactive: a panel makes its plane's view while it is drawn.
   readonly #views = new Map<string, PlaneView>();
   readonly #viewportTimers = new Map<string, number>();
-  readonly #stopEffects: () => void;
 
   constructor(station: Station, stationId: string, prefs: ChannelPrefs) {
     this.#station = station;
@@ -106,21 +112,10 @@ export class LiveView {
     this.#stream = new LiveStream(
       url,
       (frame) => void this.#show(frame),
-      (message) => (this.error = message)
+      (message) => (this.error = message),
+      (camera, layer) => this.#remove(camera, layer),
+      () => this.#startOver()
     );
-    this.#stopEffects = $effect.root(() => {
-      // Frames from another session or from before a new stream revision are no longer valid.
-      $effect(() => {
-        void this.session?.id;
-        void this.session?.live?.stream_revision;
-        untrack(() => {
-          this.renderer.clear();
-          this.#stream.flush();
-          this.cameras.clear();
-          this.frames++;
-        });
-      });
-    });
   }
 
   get session(): InstrumentSession | undefined {
@@ -351,7 +346,6 @@ export class LiveView {
   }
 
   dispose(): void {
-    this.#stopEffects();
     for (const timer of this.#viewportTimers.values()) clearTimeout(timer);
     this.#stream.dispose();
     this.renderer.dispose();
@@ -367,6 +361,20 @@ export class LiveView {
     camera.validBits = frame.source.valid_bits;
     camera.taken = frame.position;
     if (frame.histogram) camera.histogram = frame.histogram;
+    this.frames++;
+  }
+
+  #remove(camera: string, layer: LiveLayer): void {
+    this.renderer.remove(camera, layer);
+    if (!this.renderer.header(camera, 'overview') && !this.renderer.header(camera, 'viewport')) {
+      this.cameras.delete(camera);
+    }
+    this.frames++;
+  }
+
+  #startOver(): void {
+    this.renderer.clear();
+    this.cameras.clear();
     this.frames++;
   }
 }

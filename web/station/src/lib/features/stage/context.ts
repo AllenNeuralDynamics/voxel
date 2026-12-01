@@ -93,6 +93,8 @@ export interface PlaneContext {
   /** The world point under a pointer event's client position. */
   fromClient(clientX: number, clientY: number): Point;
   setCursor(cursor: string): void;
+  /** Pans the view so `point` is in the middle. */
+  center(point: Point): void;
   register(feature: StageFeature): () => void;
   registerMenuSource(source: StageMenuSource): () => void;
 }

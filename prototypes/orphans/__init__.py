@@ -1,1 +1,1 @@
-"""Try-outs for children that outlive the station: see ``prototypes/orphans.md``."""
+"""Try-outs for children that outlive the station: see ``notes/plans/reliability.md``."""

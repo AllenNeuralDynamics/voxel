@@ -3,8 +3,8 @@
   import { onMount } from 'svelte';
   import { Shape } from 'svelte-konva';
 
-  import { Prefs } from '$lib/core/prefs';
   import type { SpimTask } from '$lib/core/spim.svelte';
+  import { Prefs } from '$lib/ui/prefs';
 
   import { Plane } from './context';
   import type { Point } from './geometry';

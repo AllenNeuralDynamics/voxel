@@ -1,4 +1,4 @@
-import type { DecodedLiveFrame, LiveWorkerCommand, LiveWorkerEvent } from './protocol';
+import type { DecodedLiveFrame, LiveLayer, LiveWorkerCommand, LiveWorkerEvent } from './protocol';
 
 /** The frame socket and its decoder, in a worker. The socket closes while the page is hidden. */
 export class LiveStream {
@@ -8,24 +8,24 @@ export class LiveStream {
   constructor(
     websocketUrl: string,
     onFrame: (frame: DecodedLiveFrame) => void,
-    onError: (message: string | null) => void
+    onError: (message: string | null) => void,
+    onRemoved: (camera: string, layer: LiveLayer) => void,
+    onFull: () => void
   ) {
     this.#worker = new Worker(new URL('./stream.worker.ts', import.meta.url), { type: 'module' });
     this.#worker.onmessage = (event: MessageEvent<LiveWorkerEvent>) => {
-      if (event.data.type === 'frame') {
+      const data = event.data;
+      if (data.type === 'frame') {
         onError(null);
-        onFrame(event.data.frame);
-      } else onError(event.data.message);
+        onFrame(data.frame);
+      } else if (data.type === 'removed') onRemoved(data.camera, data.layer);
+      else if (data.type === 'full') onFull();
+      else onError(data.message);
     };
     this.#worker.onerror = (event) => onError(event.message || 'The live frame decoder failed.');
     this.#onVisibility = () => this.#post({ type: 'visibility', visible: !document.hidden });
     document.addEventListener('visibilitychange', this.#onVisibility);
     this.#post({ type: 'configure', websocketUrl, visible: !document.hidden });
-  }
-
-  /** Drops the frames that wait to be decoded. */
-  flush(): void {
-    this.#post({ type: 'flush' });
   }
 
   dispose(): void {

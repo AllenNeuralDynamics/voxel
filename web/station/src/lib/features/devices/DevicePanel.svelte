@@ -76,7 +76,7 @@
 {/snippet}
 
 {#snippet keep(list: DeviceRow[], label: string, trigger: Snippet, extra: ClassValue)}
-  {@const removing = list.filter((row) => sheet.removable(row))}
+  {@const removing = list.filter((row) => sheet.inProfile(row))}
   <Popover.Root>
     <Popover.Trigger
       class={[
@@ -202,10 +202,15 @@
   {/if}
 {/snippet}
 
+<!-- In a narrow Pins box it shows the initials, such as "di" for digital in. -->
 {#snippet pinFacts(kind: string, direction: string)}
-  <span class="justify-self-start rounded-sm bg-tint-hover px-1.5 text-sm whitespace-nowrap text-fg-muted"
-    >{kind} {direction}</span
+  <span
+    class="relative justify-self-start rounded-sm bg-tint-hover px-1.5 text-sm whitespace-nowrap text-fg-muted"
+    title="{kind} {direction}"
   >
+    <span class="@max-[28rem]:sr-only">{kind} {direction}</span>
+    <span class="hidden @max-[28rem]:inline" aria-hidden="true">{kind[0]}{direction[0]}</span>
+  </span>
 {/snippet}
 
 {#snippet kept(value: unknown)}
@@ -306,66 +311,87 @@
             {#if sheet.pins.length > 0}
               <Section heading="Pins">
                 <!-- Each pin it connects to, mirrored around a line that points from the out pin to the in pin. -->
-                <div class={[GRID, 'grid-cols-[max-content_auto_minmax(1.5rem,1fr)_auto_max-content] gap-x-2']}>
-                  {#each shownPins as pin (pin.name)}
-                    {@const ends = sheet.instrument?.wires.ends(id, pin.name) ?? []}
-                    {#each ends.length > 0 ? ends : [null] as end, index (end ? `${end.device}/${end.pin}` : '')}
-                      {#if index === 0}
-                        <span class="truncate pr-1 font-mono">{pin.name}</span>
-                        {@render pinFacts(pin.kind, pin.direction)}
-                      {:else}
-                        <span class="col-span-2"></span>
-                      {/if}
-                      {#if end}
-                        {@const far = farPin(end.device, end.pin, pin)}
-                        <span
-                          class={['flex items-center', pin.direction === 'in' && 'flex-row-reverse']}
-                          aria-hidden="true"
-                        >
-                          <span class="h-px flex-1 bg-line"></span>
+                <div class="@container">
+                  <div
+                    class={[
+                      GRID,
+                      'grid-cols-[minmax(0,max-content)_auto_minmax(1.5rem,1fr)_auto_minmax(0,max-content)] gap-x-2'
+                    ]}
+                  >
+                    {#each shownPins as pin (pin.name)}
+                      {@const ends = sheet.instrument?.wires.ends(id, pin.name) ?? []}
+                      {#each ends.length > 0 ? ends : [null] as end, index (end ? `${end.device}/${end.pin}` : '')}
+                        {#if index === 0}
+                          <span class="truncate pr-1 font-mono">{pin.name}</span>
+                          {@render pinFacts(pin.kind, pin.direction)}
+                        {:else}
+                          <span class="col-span-2"></span>
+                        {/if}
+                        {#if end}
+                          {@const far = farPin(end.device, end.pin, pin)}
                           <span
-                            class={[
-                              'size-0 border-y-4 border-y-transparent',
-                              pin.direction === 'in' ? 'border-r-6 border-r-line' : 'border-l-6 border-l-line'
-                            ]}
-                          ></span>
-                        </span>
-                        {@render pinFacts(far.kind, far.direction)}
-                        <a
-                          class="truncate pl-1 text-right font-mono hover:underline"
-                          href={selection.href(
-                            sheet.instrument?.name ?? '',
-                            `devices/${encodeURIComponent(end.device)}`
-                          )}>{end.device}/{end.pin}</a
-                        >
-                      {:else}
-                        <span class="col-span-3"></span>
-                      {/if}
+                            class={['flex items-center', pin.direction === 'in' && 'flex-row-reverse']}
+                            aria-hidden="true"
+                          >
+                            <span class="h-px flex-1 bg-line"></span>
+                            <span
+                              class={[
+                                'size-0 border-y-4 border-y-transparent',
+                                pin.direction === 'in' ? 'border-r-6 border-r-line' : 'border-l-6 border-l-line'
+                              ]}
+                            ></span>
+                          </span>
+                          {@render pinFacts(far.kind, far.direction)}
+                          <a
+                            class="truncate pl-1 text-right font-mono hover:underline"
+                            href={selection.href(
+                              sheet.instrument?.name ?? '',
+                              `devices/${encodeURIComponent(end.device)}`
+                            )}>{end.device}/{end.pin}</a
+                          >
+                        {:else}
+                          <span class="col-span-3"></span>
+                        {/if}
+                      {/each}
                     {/each}
-                  {/each}
-                  {#if sheet.pins.length > shownPins.length}
-                    <button
-                      type="button"
-                      class="col-span-full cursor-pointer text-left text-sm text-fg-muted hover:text-fg"
-                      onclick={() => (allPins = true)}
-                    >
-                      ⋯ {sheet.pins.length - shownPins.length} more
-                    </button>
-                  {/if}
+                    {#if sheet.pins.length > shownPins.length}
+                      <button
+                        type="button"
+                        class="col-span-full cursor-pointer text-left text-sm text-fg-muted hover:text-fg"
+                        onclick={() => (allPins = true)}
+                      >
+                        ⋯ {sheet.pins.length - shownPins.length} more
+                      </button>
+                    {/if}
+                  </div>
                 </div>
               </Section>
             {/if}
 
             {#if sheet.commandGroups.length > 0}
               <Section heading="Commands">
-                <div class="flex flex-col gap-3 frame-tinted p-2.5">
+                <div class="@container flex flex-col gap-3 frame-tinted p-2.5">
                   {#each sheet.commandGroups as group (group.label)}
                     <div class="flex flex-col gap-1.5">
                       <span class="text-sm text-fg-muted">{group.label}</span>
-                      <div class="grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-2">
+                      <!-- Every group has the same columns, so the groups line up. A label spans as many columns as
+                           its length needs at the narrowest column, or the whole row when there are fewer; a longer
+                           one ends in "…". 2 columns of 10rem need 20.5rem, 3 need 31rem. -->
+                      <div class="grid grid-flow-dense grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-2">
                         {#each group.commands as operation (operation.name)}
-                          <Button variant="secondary" disabled={sheet.running} onclick={() => sheet.ask(operation)}>
-                            {operation.label || displayName(operation.name)}
+                          {@const label = operation.label || displayName(operation.name)}
+                          <Button
+                            variant="secondary"
+                            class={label.length > 30
+                              ? 'col-span-3 min-w-0 @max-[31rem]:col-[1/-1]'
+                              : label.length > 14
+                                ? 'col-span-2 min-w-0 @max-[20.5rem]:col-[1/-1]'
+                                : 'min-w-0'}
+                            title={label}
+                            disabled={sheet.running}
+                            onclick={() => sheet.ask(operation)}
+                          >
+                            <span class="truncate">{label}</span>
                           </Button>
                         {/each}
                       </div>
@@ -399,37 +425,46 @@
 
           <Section heading="Profiles">
             {#if sheet.profiles.length > 0}
-              <div class="frame-tinted">
-                <table class="table-lined table-fixed">
-                  <colgroup><col class="w-[10rem]" /><col class="w-[10rem]" /><col /></colgroup>
-                  <tbody>
-                    {#each sheet.profiles as profile (profile.id)}
-                      {#each profile.kept as [setting, value], index (setting)}
-                        <tr>
-                          {#if index === 0}
-                            <td rowspan={profile.kept.length}>
-                              <a
-                                class="font-medium hover:underline"
-                                href={selection.href(
-                                  sheet.instrument?.name ?? '',
-                                  `profiles/${encodeURIComponent(profile.id)}`
-                                )}>{profile.label}</a
-                              >
-                              {#if profile.id === sheet.session?.activeProfile}
-                                <Check
-                                  class="ml-1.5 inline size-3.5 align-[-0.15em] text-fg-muted"
-                                  aria-label="Active"
-                                />
-                              {/if}
-                            </td>
-                          {/if}
-                          <td>{setting}</td>
-                          <td>{@render kept(value)}</td>
-                        </tr>
-                      {/each}
+              <!-- Lined like table-lined. In a narrow box each profile is a row of its own, its settings under it. -->
+              <div class="@container frame-tinted">
+                <div
+                  class="grid grid-cols-[10rem_10rem_minmax(0,1fr)] text-sm tabular-nums @max-[28rem]:grid-cols-[minmax(0,1fr)_minmax(0,max-content)]"
+                >
+                  {#each sheet.profiles as profile, at (profile.id)}
+                    <div
+                      class={[
+                        '[grid-row:span_var(--rows)] px-3 py-1.5 @max-[28rem]:col-span-full @max-[28rem]:[grid-row:auto]',
+                        at > 0 && 'border-t border-line-faint'
+                      ]}
+                      style:--rows={profile.kept.length}
+                    >
+                      <a
+                        class="font-medium hover:underline"
+                        href={selection.href(
+                          sheet.instrument?.name ?? '',
+                          `profiles/${encodeURIComponent(profile.id)}`
+                        )}>{profile.label}</a
+                      >
+                      {#if profile.id === sheet.session?.activeProfile}
+                        <Check class="ml-1.5 inline size-3.5 align-[-0.15em] text-fg-muted" aria-label="Active" />
+                      {/if}
+                    </div>
+                    {#each profile.kept as [setting, value], index (setting)}
+                      {@const line =
+                        at === 0 && index === 0
+                          ? '@max-[28rem]:border-t border-line-faint'
+                          : 'border-t border-line-faint'}
+                      <div class={['min-w-0 px-3 py-1.5', line]}>{setting}</div>
+                      <div class={['min-w-0 px-3 py-1.5', line]}>
+                        {#if plain(value)}
+                          <span class="block truncate" title={text(value)}>{text(value)}</span>
+                        {:else}
+                          {@render kept(value)}
+                        {/if}
+                      </div>
                     {/each}
-                  </tbody>
-                </table>
+                  {/each}
+                </div>
               </div>
             {:else}
               <p class="frame-tinted px-3 py-2 text-sm text-fg-muted">No profile uses it</p>
