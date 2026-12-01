@@ -2,6 +2,7 @@ import asyncio
 import contextvars
 import datetime
 import logging
+import math
 import sys
 import uuid
 from collections.abc import AsyncGenerator, Awaitable, Mapping, Sequence
@@ -15,11 +16,11 @@ from rigup.device.handle import NotObservedError
 from rigup.interface import action, create, failsafe, query, update
 from vxlib.asyncio import gather_all, gather_in_order
 from vxlib.imaging.writer import WriterProgress
-from vxlib.issues import Issue, Problems
+from vxlib.issues import Issue, Level, Problems
 from vxlib.reactivity import Cell, Computed, Derived, Readable
 from vxlib.vector import Span
 
-from vxl.devices.axes.continuous.base import Pulses, Sweep
+from vxl.devices.axes.continuous.base import AxisResolution, Pulses, Sweep
 from vxl.devices.axes.discrete.handle import DiscreteAxisHandle
 from vxl.devices.base import DeviceId
 from vxl.devices.camera import AreaROI, CameraSensor
@@ -138,13 +139,14 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
         self._device_unsubs: list[Teardown] = []
 
     async def open(self) -> None:
-        """Open the instrument, then work out the plan again each time a camera reports its sensor, and the new task's
-        tile also each time a device with named positions moves."""
+        """Open the instrument, then work out the plan again each time a camera reports its sensor or a stage axis its
+        resolution, and the new task's tile also each time a device with named positions moves."""
         await super().open()
         sensors = [camera.sensor for camera in self._hal.area_cameras.values()]
+        resolutions = [axis.resolution for axis in self._hal.stage.values()]
         axes = [axis.state for axis in self._discrete_axes().values()]
         self._device_unsubs = [
-            *(sensor.subscribe(lambda _: self._plan.refresh()) for sensor in sensors),
+            *(fact.subscribe(lambda _: self._plan.refresh()) for fact in (*sensors, *resolutions)),
             *(trigger.subscribe(lambda _: self._new_task_tile.refresh()) for trigger in (*sensors, *axes)),
         ]
         await self._plan.refresh()
@@ -437,13 +439,21 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
                 found[camera] = handle.sensor.value
         return found
 
+    def _resolutions(self) -> dict[SpecimenAxis, AxisResolution]:
+        """The resolution that each stage axis last reported. An axis that has not reported it is left out."""
+        found: dict[SpecimenAxis, AxisResolution] = {}
+        for axis, handle in self._hal.stage.items():
+            with suppress(NotObservedError):
+                found[axis] = handle.resolution.value
+        return found
+
     def _discrete_axes(self) -> dict[DeviceId, DiscreteAxisHandle]:
         """Each open device that holds 1 of some named positions."""
         hal = self._hal
         return {d: handle for d in hal.device_views.value if isinstance(handle := hal.device(d), DiscreteAxisHandle)}
 
     def _work_out_plan(self) -> TaskPlans:
-        return Planner(self._config, self._store.value, self._sensors()).plan()
+        return Planner(self._config, self._store.value, self._sensors(), self._resolutions()).plan()
 
     def _work_out_new_task_tile(self) -> dict[SpecimenAxis, tuple[float, float]] | None:
         """The tile of the active profile, with each device that has named positions where it last said it is, and
@@ -457,7 +467,8 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
                 if (position := axis.state.value.position) is not None:
                     picks[device_id] = position
         try:
-            tile = Planner(self._config, state, self._sensors()).tile([self._active_profile.value], picks)
+            planner = Planner(self._config, state, self._sensors(), self._resolutions())
+            tile = planner.tile([self._active_profile.value], picks)
         except Exception:
             logger.debug("The new task's tile cannot be worked out", exc_info=True)
             return None
@@ -480,14 +491,28 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
         return [*super()._live_issues(), *self._plan_problems(plan), *self._travel_problems(plan, limits, {})]
 
     def _plan_problems(self, plan: TaskPlans) -> Problems:
-        """A problem for each task that has no plan or no stop."""
+        """A problem for each task that has no plan or no stop, and a warning for each profile whose spacing the scan
+        axis runs rounded to its resolution."""
+        state = self._store.value
         problems = Problems()
-        for index, task in enumerate(self._store.value.plan):
+        rounded: dict[ProfileId, float] = {}
+        for index, task in enumerate(state.plan):
             planned = plan.tasks[task.id]
             if isinstance(planned, Unplanned):
                 problems.add(planned.code, f"{task.id}: {planned.msg}", "plan", index)
-            elif not planned.stops:
+                continue
+            if not planned.stops:
                 problems.add("task.plan.no_stops", f"{task.id}: no tile of it meets its region.", "plan", index)
+            spacings = planned.scan.spacing_um.items()
+            rounded |= {p: spacing for p, spacing in spacings if spacing != state.profiles[p].spacing}
+        scan = self._config.scan
+        axis = self._config.stage.device(scan.axis)
+        unit = getattr(self._resolutions().get(scan.axis, AxisResolution()), scan.spaced_by)
+        does = "spaces its pulses" if scan.spaced_by == "pulses" else "moves"
+        for profile_id, spacing in sorted(rounded.items()):
+            typed = state.profiles[profile_id].spacing
+            msg = f"Spacing {typed:g} µm is rounded to {spacing:g} µm: {axis} {does} in steps of {unit:g} µm."
+            problems.add("profile.spacing.rounded", msg, "profiles", profile_id, "spacing", level=Level.WARNING)
         return problems
 
     @staticmethod
@@ -638,8 +663,10 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
         await self._apply_profile(volume.profile)
         moves = (hal.stage[axis].move_to(getattr(volume.start, axis), wait=True) for axis in Stage.axes())
         await gather_all(*moves, message="move the stage")
-        # The profile set the devices that follow the stage for where it was; the plan has them for this stop.
+        # The profile set the devices that follow the stage, and the powers for each router, for where it was; the
+        # plan has them for this stop.
         await gather_all(*(self._move_axis(d, p) for d, p in volume.positions.items()), message="positions")
+        await self._apply_powers(profile, self._power_mode.value)
         settings = self._store.value.writer
         when_full = "drop" if scan.motion == "sweep" else "wait"
         channel_of = {camera: channel for channel, of in profile.channels.items() for camera in of}
@@ -749,7 +776,7 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
         while done < run.count:
             count = min(batch, run.count - done)
             batches = await gather_all(*(c.begin_batch(count) for c in cameras.values()), message="arm the cameras")
-            await axis.arm_steps(run.spacing, count, step_pin)
+            self._check_spacing(await axis.arm_steps(run.spacing, count, step_pin), run.spacing)
             if done == 0:
                 await self._lights_on(profile)
             await self._start_generators(generators, chain, count)
@@ -794,10 +821,18 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
         last = run.first + run.spacing * (run.count - 1)
         pulses = Pulses(count=run.count, pin=self._pulse_pin(chain))
         sweep = await axis.sweep(Sweep(first=run.first, last=last, speed=run.speed, pulses=pulses))
+        self._check_spacing(sweep.spacing, abs(run.spacing))
         travel = abs(sweep.last - sweep.first) + 2 * await axis.run_up(sweep.speed)
         await axis.wait_until_still(2 * travel / sweep.speed + _SWEEP_SLACK_S)
         await self._wait_for_batches(cameras, batches)
         await self._wait_for_generators(generators, profile, run.count)
+
+    def _check_spacing(self, ran: float | None, planned: float) -> None:
+        """Raise when the scan axis runs a spacing other than the planned one, which the plan rounded to the resolution
+        that the axis reported."""
+        if ran is None or not math.isclose(ran, planned, rel_tol=1e-9):
+            axis = self._config.stage.device(self._config.scan.axis)
+            raise RejectedError(f"'{axis}' runs a spacing of {ran} µm, not the planned {planned} µm")
 
     def _pulse_pin(self, chain: TriggerChain) -> str:
         """The pin of the pacer whose pulses start the others in ``chain``. Raise when they leave from no pin or from

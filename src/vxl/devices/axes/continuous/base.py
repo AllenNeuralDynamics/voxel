@@ -4,6 +4,7 @@ at a steady speed and send a counted number of pulses, evenly spaced, on 1 of it
 base, with its unit and its limits."""
 
 import asyncio
+import math
 import time
 from abc import ABC, abstractmethod
 from typing import ClassVar, Literal, Self
@@ -24,6 +25,32 @@ sweep."""
 type ScanAbility = Literal["steps", "sweep", "pulses"]
 """``steps``: it can step on pulses at a pin. ``sweep``: it can sweep at a steady speed. ``pulses``: it can send
 pulses on a pin while it sweeps."""
+
+
+class AxisResolution(FrozenModel):
+    """The smallest distance, in the axis's unit, that the axis can be told to go: ``move`` for a move to a position,
+    ``steps`` for 1 step on a pulse, and ``pulses`` for the spacing of a sweep's pulses. The axis goes the nearest whole
+    number of it. ``None`` means any distance."""
+
+    move: PositiveFloat | None = None
+    steps: PositiveFloat | None = None
+    pulses: PositiveFloat | None = None
+
+    def position(self, value: float) -> float:
+        """The position the axis goes to when told to go to ``value``."""
+        if self.move is None:
+            return value
+        per = 1 / self.move
+        return round(value * per) / per
+
+    def spacing(self, value: float, motion: Literal["move", "steps", "pulses"]) -> float:
+        """The spacing the axis runs when told to run ``value`` with ``motion``: at least 1 of its resolution, in the
+        direction of ``value``."""
+        unit: float | None = getattr(self, motion)
+        if unit is None:
+            return value
+        per = 1 / unit
+        return math.copysign(max(1, round(abs(value) * per)) / per, value)
 
 
 class Pulses(FrozenModel):
@@ -169,11 +196,13 @@ class ContinuousAxis(Device):
       ``last``, and never goes back by itself.
     - Pulses fall only between ``first`` and ``last``, in the sweep's direction, never during a positioning move or a
       run-up.
-    - When a driver turns the axis's direction around, it turns positions, limits, sweeps and pulses around alike."""
+    - When a driver turns the axis's direction around, it turns positions, limits, sweeps and pulses around alike.
+    - A move, a step and a sweep's pulse spacing each go the nearest whole number of :attr:`resolution`. The
+      resolution of a motion that is not in :attr:`abilities` means nothing."""
 
     unit: ClassVar[str]
 
-    @number(step=lambda self: self._get_position_step())
+    @number(step=lambda self: self.resolution.move)
     @stream("fast", units=lambda device: device.unit)
     def position(self) -> float:
         return self._get_position()
@@ -224,12 +253,13 @@ class ContinuousAxis(Device):
     @abstractmethod
     def pins(self) -> list[Pin]: ...
 
+    @property
+    @fact(desc="The smallest distance a move, a step and a sweep's pulse spacing can each be told to go")
     @abstractmethod
-    def _get_position(self) -> float: ...
+    def resolution(self) -> AxisResolution: ...
 
     @abstractmethod
-    def _get_position_step(self) -> float | None:
-        """The smallest change of position that the axis reports, or ``None`` when the driver does not know it."""
+    def _get_position(self) -> float: ...
 
     @abstractmethod
     def _get_speed(self) -> float: ...
@@ -291,6 +321,7 @@ class ContinuousAxisHandle[D: ContinuousAxis](DeviceHandle[D]):
         self.scan_state: PropView[ScanState] = self.props.view("scan_state", TypeAdapter(ScanState).validate_python)
         self.fault: PropView[str | None] = self.props.view("fault", TypeAdapter(str | None).validate_python)
         self.pins: PropView[list[Pin]] = self.props.view("pins", TypeAdapter(list[Pin]).validate_python)
+        self.resolution: PropView[AxisResolution] = self.props.view("resolution", AxisResolution.model_validate)
 
     async def move_to(self, position: float, *, wait: bool = False, timeout_s: float | None = None) -> None:
         await self.call("move_to", position)
@@ -335,6 +366,7 @@ class ContinuousAxisHandle[D: ContinuousAxis](DeviceHandle[D]):
 
 
 __all__ = [
+    "AxisResolution",
     "ContinuousAxis",
     "ContinuousAxisController",
     "ContinuousAxisHandle",

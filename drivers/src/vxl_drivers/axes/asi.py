@@ -16,7 +16,7 @@ from vxl_drivers.tigerhub.ops.scan import ScanRConfig
 from vxl_drivers.tigerhub.ops.step_shoot import RingBufferMode, StepShootConfig, TTLIn0Mode, TTLOut0Mode
 from vxlib.vector import Span
 
-from vxl.devices.axes.continuous.base import Pulses, ScanAbility, ScanState, Sweep
+from vxl.devices.axes.continuous.base import AxisResolution, Pulses, ScanAbility, ScanState, Sweep
 from vxl.devices.axes.continuous.linear import LinearAxis
 from vxl.devices.base import Pin
 
@@ -75,7 +75,8 @@ class TigerLinearAxis(LinearAxis):
       setup that works on the stage; loading 1 entry per step ran past the 50-entry buffer). The card cannot count,
       so the driver disarms it once the axis rests at its last step; a pulse that comes before then steps once more.
     - :meth:`sweep` runs a single-axis scan with its pulses on ``ttl_out``, at the sweep's speed, and puts the
-      axis's speed back once it ends.
+      axis's speed back once it ends. Its pulses come every whole number of encoder counts, so it sends none when the
+      controller does not report its encoder counts per mm.
     - Faults are the limit switches and a motor that is off, from the status byte.
     """
 
@@ -103,9 +104,6 @@ class TigerLinearAxis(LinearAxis):
     def hub(self) -> TigerHub:
         """The hub of the controller this axis is on."""
         return self._hub
-
-    def _get_position_step(self) -> float | None:
-        return 1 / STEPS_PER_UM
 
     def _get_position(self) -> float:
         steps = self._cached("position_steps")
@@ -153,7 +151,13 @@ class TigerLinearAxis(LinearAxis):
 
     @property
     def abilities(self) -> list[ScanAbility]:
-        return ["steps", "sweep", "pulses"]
+        return ["steps", "sweep"] if self._info.enc_cnts_per_mm is None else ["steps", "sweep", "pulses"]
+
+    @property
+    def resolution(self) -> AxisResolution:
+        counts = self._info.enc_cnts_per_mm
+        step = 1 / STEPS_PER_UM
+        return AxisResolution(move=step, steps=step, pulses=None if counts is None else UM_PER_MM / counts)
 
     @property
     def pins(self) -> list[Pin]:

@@ -123,7 +123,14 @@ rig:
         speed: 10000
         wiring: sim_wiring
     y_axis: *stage
-    z_axis: *stage
+    z_axis:
+      target: vxl.devices.axes.continuous.simulated.SimulatedLinearAxis
+      init:
+        lower: 0
+        upper: 50000
+        speed: 10000
+        wiring: sim_wiring
+        resolution: {move: 0.1, steps: 0.1, pulses: 0.1}  # µm: the smallest move, step and pulse spacing
     left_focus: *stage
     right_focus: *stage
     camera_focus: *stage

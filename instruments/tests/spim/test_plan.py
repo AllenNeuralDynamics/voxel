@@ -7,6 +7,7 @@ from vxl_instruments.spim.task import SPIMTask
 from vxlib.vector import IVec2D, Vec2D
 
 from vxl._utils.files import load_yaml
+from vxl.devices.axes.continuous.base import AxisResolution
 from vxl.devices.camera import CameraSensor
 from vxl.instrument.geometry import AxisRun
 
@@ -18,6 +19,14 @@ SLANT = 281.83
 
 def _sensor(pixel: float, x: int, y: int) -> CameraSensor:
     return CameraSensor(pixel_um=Vec2D(x=pixel, y=pixel), size_px=IVec2D(x=x, y=y))
+
+
+_ANY_DISTANCE = AxisResolution()
+
+
+def _stage(resolution: AxisResolution) -> dict[str, AxisResolution]:
+    """``resolution`` on every stage axis."""
+    return dict.fromkeys(("x", "y", "z"), resolution)
 
 
 def _box(bounds: list[float], **axes: tuple[float, float]) -> dict[str, Any]:
@@ -34,7 +43,7 @@ def _plan(
     data = {"id": "t", "region": region, "profiles": list(profiles), **task}
     sensors = dict.fromkeys(example.config.optics.detectors(), sensor)
     state = example.default.model_copy(update={"plan": [SPIMTask.complete(data, example.default.task)]})
-    plans = Planner(example.config, state, sensors).plan()
+    plans = Planner(example.config, state, sensors, _stage(_ANY_DISTANCE)).plan()
     assert plans.fingerprint is not None, plans.tasks
     return list(plans.volumes)
 
@@ -134,14 +143,21 @@ def _edited(name: str, edit: Callable[[dict[str, Any]], None]) -> Example:
     return load({"id": "5x8k2m9q4r7t1v3w6y0z2b4c8d", "name": "example", **found["rig"], "default": found["default"]})
 
 
-def _planner(example: Example, sensor: CameraSensor, tasks: dict[str, tuple[dict[str, Any], list[str]]]) -> Planner:
-    """A planner for ``tasks``, each a region and its profiles, with every camera on ``sensor``."""
+def _planner(
+    example: Example,
+    sensor: CameraSensor,
+    tasks: dict[str, tuple[dict[str, Any], list[str]]],
+    resolution: AxisResolution = _ANY_DISTANCE,
+) -> Planner:
+    """A planner for ``tasks``, each a region and its profiles, with every camera on ``sensor`` and every stage axis
+    at ``resolution``."""
     plan = [
         SPIMTask.complete({"id": task_id, "region": region, "profiles": profiles}, example.default.task)
         for task_id, (region, profiles) in tasks.items()
     ]
     state = example.default.model_copy(update={"plan": plan})
-    return Planner(example.config, state, dict.fromkeys(example.config.optics.detectors(), sensor))
+    sensors = dict.fromkeys(example.config.optics.detectors(), sensor)
+    return Planner(example.config, state, sensors, _stage(resolution))
 
 
 def _zoom(data: dict[str, Any]) -> None:
@@ -211,6 +227,18 @@ def test_cameras_of_1_profile_with_different_regions_space_the_stops_by_the_smal
     assert all(overlap[camera]["x"] > 0.1 for camera in ("cam_1", "cam_2", "cam_3"))
 
 
+def test_each_stop_first_frame_and_spacing_is_one_the_stage_can_go() -> None:
+    example = _edited("z-step.yaml", lambda data: data["default"]["profiles"]["gfp"].update(spacing=1.25))
+    region = _box([0.03, 100], x=(0, 20000), y=(0, 15000))
+    plans = _planner(example, _EXA, {"t": (region, ["gfp"])}, AxisResolution(move=0.1, steps=0.1)).plan()
+    planned = plans.tasks["t"]
+    assert isinstance(planned, PlannedTask)
+    assert planned.scan.spacing_um == {"gfp": 1.2}
+    assert {v.scan for v in plans.volumes} == {AxisRun("z", 0.0, 1.2, 84)}
+    assert {v.transforms["camera"].steps[0].z for v in plans.volumes} == {1.2}
+    assert all(value == round(value, 1) for v in plans.volumes for value in (v.start.x, v.start.y))
+
+
 def test_a_task_that_cannot_be_planned_holds_its_reason_and_the_others_are_planned() -> None:
     example = load_file(TEMPLATES / "z-step-4-cameras.yaml")
     region = _box([0, 10], x=(0, 1000), y=(0, 1000))
@@ -220,7 +248,7 @@ def test_a_task_that_cannot_be_planned_holds_its_reason_and_the_others_are_plann
         for task_id, profile in (("all", "round_1"), ("two", "round_3"))
     ]
     state = example.default.model_copy(update={"plan": plan})
-    plans = Planner(example.config, state, sensors).plan()
+    plans = Planner(example.config, state, sensors, _stage(_ANY_DISTANCE)).plan()
     assert plans.tasks["all"] == Unplanned(code="task.plan.sensor_missing", msg="cam_4 has not reported its sensor.")
     assert isinstance(plans.tasks["two"], PlannedTask)
     assert sorted(f.camera for f in plans.footprints.values()) == ["cam_1", "cam_2"]

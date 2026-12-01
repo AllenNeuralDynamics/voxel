@@ -72,7 +72,7 @@ export class StagePlan {
         const seen = new Set<string>();
         for (const profile of task.profiles) {
           const frames = planned.scan.frames[profile] ?? 1;
-          const sweep = Math.max(frames - 1, 0) * (session.instrument.state.profile(profile)?.spacing ?? 0);
+          const sweep = Math.max(frames - 1, 0) * (planned.scan.spacing_um[profile] ?? 0);
           for (const id of Object.values(planned.zones[zone]?.cameras[profile] ?? {})) {
             const footprint = session.footprint(id);
             if (!footprint) continue;

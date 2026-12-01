@@ -132,6 +132,31 @@ async def test_a_step_scan_takes_every_frame_and_records_a_completed_visit(
 
 
 @pytest.mark.slow
+async def test_a_step_scan_runs_and_records_the_spacing_the_stage_can_step(
+    config_data: dict[str, Any], tmp_path: Path
+) -> None:
+    config_data["default"]["profiles"]["gfp"]["spacing"] = 1.25
+    data = _wired(config_data)
+    for axis in ("x_axis", "y_axis", "z_axis"):
+        data["devices"][axis]["init"]["resolution"] = {"move": 0.1, "steps": 0.1}
+    microscope = await _open(data, tmp_path, depth_um=10)
+    try:
+        alerts = [(alert.code, alert.level, alert.msg) for alert in microscope.view.value.alerts]
+        acquisition_id = await microscope.start_acquisition(_STORAGE, "ana")
+        await _finish(microscope)
+        stored = await microscope._records.acquisitions.get(acquisition_id)
+        position = (await microscope.stage_position())["z"]
+    finally:
+        await microscope.close()
+    image = stored.visits[0].images()["camera"]
+    msg = "Spacing 1.25 µm is rounded to 1.2 µm: z_axis moves in steps of 0.1 µm."
+    assert ("profile.spacing.rounded", Level.WARNING, msg) in alerts
+    assert stored.status == "completed"
+    assert image.transform.steps[0].z == 1.2
+    assert position == pytest.approx(1.2 * image.frames_total, abs=0.05)
+
+
+@pytest.mark.slow
 async def test_an_image_whose_close_fails_is_failed_at_its_location(
     stepping: Microscope, monkeypatch: pytest.MonkeyPatch
 ) -> None:

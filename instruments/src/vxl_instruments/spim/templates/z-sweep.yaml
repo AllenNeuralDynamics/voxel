@@ -155,6 +155,7 @@ rig:
         speed: 1000
         wiring: sim_wiring
         specimen_axis: z
+        resolution: {move: 0.1, steps: 0.1, pulses: 0.1}  # µm: the smallest move, step and pulse spacing
     left_focus: &focus
       target: vxl.devices.axes.continuous.simulated.SimulatedLinearAxis
       init:

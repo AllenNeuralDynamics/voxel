@@ -102,7 +102,7 @@ export interface Zone {
  * visits are the stops times the task's profiles, in the order of the task's `iteration`.
  */
 export interface PlannedTask {
-  scan: { start_um: number; frames: Record<string, number> };
+  scan: { start_um: number; frames: Record<string, number>; spacing_um: Record<string, number> };
   overlap: Record<string, Partial<Record<SpecimenAxis, number>>>;
   zones: Zone[];
   axis_values_um: Partial<Record<SpecimenAxis, number[]>>;

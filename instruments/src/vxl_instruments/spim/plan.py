@@ -12,6 +12,7 @@ from pydantic import TypeAdapter
 from vxlib.schema import FrozenModel
 from vxlib.vector import Span, Transform, Vec3D
 
+from vxl.devices.axes.continuous.base import AxisResolution
 from vxl.devices.base import DeviceId
 from vxl.devices.camera import AreaROI, CameraSensor
 from vxl.devices.camera.base import ImageSpec
@@ -88,11 +89,12 @@ class Zone(FrozenModel):
 
 
 class PlannedScan(FrozenModel):
-    """Where a forward run takes its first frame on the scan axis, and the frames of each profile's run, its
-    ``spacing`` apart. A backward run starts at its last frame."""
+    """Where a forward run takes its first frame on the scan axis, and the frames of each profile's run and the
+    spacing between them: the profile's spacing as the scan axis runs it. A backward run starts at its last frame."""
 
     start_um: float
     frames: dict[ProfileId, int]
+    spacing_um: dict[ProfileId, float]
 
 
 class PlannedTask(FrozenModel):
@@ -110,9 +112,10 @@ class PlannedTask(FrozenModel):
 
 class Unplanned(FrozenModel):
     """Why a task has no plan. The code is ``task.plan.sensor_missing`` while a camera of the task has not reported its
-    sensor, and ``task.plan.failed`` for any other reason."""
+    sensor, ``task.plan.resolution_missing`` while a stage axis has not reported its resolution, and
+    ``task.plan.failed`` for any other reason."""
 
-    code: Literal["task.plan.sensor_missing", "task.plan.failed"]
+    code: Literal["task.plan.sensor_missing", "task.plan.resolution_missing", "task.plan.failed"]
     msg: str
 
 
@@ -148,16 +151,25 @@ class TaskPlans:
 
 
 class Planner:
-    """Plans the tasks of a SPIM instrument from its config, its state and the sensors of its cameras.
+    """Plans the tasks of a SPIM instrument from its config, its state, the sensors of its cameras and the resolution
+    of each stage axis.
 
     Stops are spaced by the area that every camera of the task sees in every setup the task uses: each profile, at
     each position that a device which follows the stage takes at a stop. On the scan axis every camera's run reaches
-    past both ends of the region."""
+    past both ends of the region. Each stop, first frame and spacing is one the stage axes really go: rounded to their
+    resolution."""
 
-    def __init__(self, config: SPIMConfig, state: SPIMState, sensors: Mapping[DeviceId, CameraSensor]) -> None:
+    def __init__(
+        self,
+        config: SPIMConfig,
+        state: SPIMState,
+        sensors: Mapping[DeviceId, CameraSensor],
+        resolutions: Mapping[SpecimenAxis, AxisResolution],
+    ) -> None:
         self._config = config
         self._state = state
         self._sensors = sensors
+        self._resolutions = resolutions
         self._fixed = {d: p for d, p in state.positions.items() if not isinstance(p, StageFollowRule)}
 
     def plan(self) -> TaskPlans:
@@ -166,7 +178,13 @@ class Planner:
         footprints: dict[FootprintId, Footprint] = {}
         tasks: dict[TaskId, PlannedTask | Unplanned] = {}
         volumes: list[Volume] = []
+        stage = self._config.stage
+        unreported = sorted(stage.device(axis) for axis in stage.axes() if axis not in self._resolutions)
         for task in self._state.plan:
+            if unreported:
+                msg = f"{', '.join(unreported)} has not reported its resolution."
+                tasks[task.id] = Unplanned(code="task.plan.resolution_missing", msg=msg)
+                continue
             cameras = {c for p in task.profiles for c in self._state.profiles[p].lights()}
             if missing := sorted(cameras - self._sensors.keys()):
                 msg = f"{', '.join(missing)} has not reported its sensor."
@@ -235,9 +253,11 @@ class Planner:
         ]
         used = {f for z in zones for c in z.cameras.values() for f in c.values()}
         overlap = {f: self._overlap(footprints[f], values) for f in sorted(used)}
-        counts = {p: math.floor(span.length / state.profiles[p].spacing + _COUNT_TOLERANCE) + 1 for p in task.profiles}
+        spacings = {p: self._spacing(state.profiles[p]) for p in task.profiles}
+        counts = {p: math.floor(span.length / spacing + _COUNT_TOLERANCE) + 1 for p, spacing in spacings.items()}
+        start = self._resolutions[scan.axis].position(span.low)
         return PlannedTask(
-            scan=PlannedScan(start_um=span.low, frames=counts),
+            scan=PlannedScan(start_um=start, frames=counts, spacing_um=spacings),
             overlap=overlap,
             zones=zones,
             axis_values_um=values,
@@ -256,11 +276,13 @@ class Planner:
         def volume(number: int, stop: Stop, profile_id: ProfileId) -> Volume:
             profile = self._state.profiles[profile_id]
             zone = planned.zones[stop[2]]
-            count = planned.scan.frames[profile_id]
+            count, spacing = planned.scan.frames[profile_id], planned.scan.spacing_um[profile_id]
             backward = alternate and number % 2 == 1
-            first = planned.scan.start_um + profile.spacing * (count - 1) if backward else planned.scan.start_um
-            spacing = -profile.spacing if backward else profile.spacing
-            run = AxisRun(scan.axis, first, spacing, count, self._sweep_speed(profile, profile_id))
+            first = planned.scan.start_um
+            if backward:
+                first = self._resolutions[scan.axis].position(first + spacing * (count - 1))
+                spacing = -spacing
+            run = AxisRun(scan.axis, first, spacing, count, self._sweep_speed(profile, profile_id, abs(spacing)))
             at = {**{axis: planned.axis_values_um[axis][stop[i]] for i, axis in enumerate(tiled)}, scan.axis: first}
             start = Vec3D(z=at["z"], y=at["y"], x=at["x"])
             frames = {camera: footprints[f].frame for camera, f in zone.cameras[profile_id].items()}
@@ -325,8 +347,13 @@ class Planner:
             positions.update({node: value for node, value in chosen.items() if node in on_paths})
         return positions
 
-    def _sweep_speed(self, profile: SPIMProfile, profile_id: ProfileId) -> float | None:
-        """The stage speed of a sweep, in µm/s: 1 spacing in each frame, slower by the scan's margin. The longest
+    def _spacing(self, profile: SPIMProfile) -> float:
+        """The profile's spacing as the scan axis runs it: rounded to its resolution for what spaces the frames."""
+        scan = self._config.scan
+        return self._resolutions[scan.axis].spacing(profile.spacing, scan.spaced_by)
+
+    def _sweep_speed(self, profile: SPIMProfile, profile_id: ProfileId, spacing: float) -> float | None:
+        """The stage speed of a sweep, in µm/s: 1 ``spacing`` in each frame, slower by the scan's margin. The longest
         timeline of the profile sets the frame time, since each frame plays 1 cycle of every generator. A step has no
         speed."""
         scan = self._config.scan
@@ -335,7 +362,7 @@ class Planner:
         if not profile.timelines:
             raise ValueError(f"Profile '{profile_id}' has no timeline, so a sweep has no frame time.")
         frame_time = max(float(timeline.duration) for timeline in profile.timelines.values())
-        return profile.spacing / frame_time * (1 - float(scan.margin or 0))
+        return spacing / frame_time * (1 - float(scan.margin or 0))
 
     def _tile_positions(
         self, region: Region, task: TaskDefaults, tile: Mapping[SpecimenAxis, Span]
@@ -358,7 +385,7 @@ class Planner:
             raise NotImplementedError(f"tile order '{task.path.tiles.kind}' is not planned yet")
         positions: list[dict[SpecimenAxis, float]] = []
         for center in centers:
-            stage: dict[SpecimenAxis, float] = {axis: center[axis] - tile[axis].middle for axis in tiled}
+            stage = {axis: self._resolutions[axis].position(center[axis] - tile[axis].middle) for axis in tiled}
             box: dict[SpecimenAxis, Span] = {
                 axis: Span(stage[axis] + tile[axis].low, stage[axis] + tile[axis].high) for axis in tiled
             }

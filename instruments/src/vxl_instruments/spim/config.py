@@ -53,6 +53,14 @@ class Scan(FrozenModel):
             raise ValueError("the program can pace a step, not a sweep")
         return self
 
+    @property
+    def spaced_by(self) -> Literal["move", "steps", "pulses"]:
+        """What spaces the frames: a sweep's pulses, steps on a pacer's pulses, or the moves of a scan that the program
+        runs."""
+        if self.motion == "sweep":
+            return "pulses"
+        return "move" if self.pacer == SOFTWARE else "steps"
+
     def tiled(self) -> list[SpecimenAxis]:
         """The stage axes that a capture does not move."""
         return [axis for axis in Stage.axes() if axis != self.axis]

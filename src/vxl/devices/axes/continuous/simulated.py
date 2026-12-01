@@ -2,6 +2,7 @@
 
 import threading
 import time
+from collections.abc import Mapping
 from typing import Literal, NamedTuple
 
 from vxlib.vector import Span
@@ -9,7 +10,7 @@ from vxlib.vector import Span
 from vxl.devices.base import Pin
 from vxl.devices.simulated import SimulatedWiring
 
-from .base import ContinuousAxis, ScanAbility, ScanState, Sweep
+from .base import AxisResolution, ContinuousAxis, ScanAbility, ScanState, Sweep
 from .linear import LinearAxis
 from .rotation import RotationAxis
 
@@ -34,7 +35,8 @@ class SimulatedContinuousAxis(ContinuousAxis):
 
     With ``wiring``, each rising edge that reaches ``ttl_in`` is a pulse there, and a sweep sends a rising edge from
     its pulse pin as it passes each pulse position. ``specimen_axis`` names the specimen axis that the axis moves,
-    for a simulated camera on the same wiring that draws a specimen."""
+    for a simulated camera on the same wiring that draws a specimen. ``resolution`` rounds its moves, steps and pulse
+    spacing as a real axis does; by default it goes any distance."""
 
     def __init__(
         self,
@@ -45,10 +47,12 @@ class SimulatedContinuousAxis(ContinuousAxis):
         acceleration: float,
         max_acceleration: float,
         abilities: list[ScanAbility] | None,
+        resolution: AxisResolution | Mapping[str, float] | None = None,
         wiring: SimulatedWiring | None = None,
         specimen_axis: Literal["x", "y", "z"] | None = None,
     ) -> None:
         super().__init__(device_id=device_id)
+        self._resolution = AxisResolution() if resolution is None else AxisResolution.model_validate(resolution)
         self._specimen_axis: Literal["x", "y", "z"] | None = specimen_axis
         self._speed = speed
         self._speeds = speeds
@@ -65,9 +69,6 @@ class SimulatedContinuousAxis(ContinuousAxis):
         if wiring is not None:
             wiring.register(self)
             wiring.listen(self.id, "ttl_in", lambda on: self.pulse_in("ttl_in") if on else None)
-
-    def _get_position_step(self) -> float | None:
-        return None
 
     def _get_position(self) -> float:
         elapsed = time.monotonic() - self._started
@@ -106,6 +107,10 @@ class SimulatedContinuousAxis(ContinuousAxis):
         return list(self._abilities)
 
     @property
+    def resolution(self) -> AxisResolution:
+        return self._resolution
+
+    @property
     def pins(self) -> list[Pin]:
         return [
             Pin(name="ttl_in", direction="in", kind="digital"),
@@ -123,7 +128,7 @@ class SimulatedContinuousAxis(ContinuousAxis):
     def move_to(self, position: float) -> None:
         self._end_pulses()
         self._sweep = None
-        self._go([_Leg(self.position, position, self._speed)])
+        self._go([_Leg(self.position, self._resolution.position(position), self._speed)])
 
     def halt(self) -> None:
         self._end_pulses()
@@ -132,8 +137,9 @@ class SimulatedContinuousAxis(ContinuousAxis):
         self._go([])
 
     def arm_steps(self, spacing: float, count: int, pin: str) -> float:
-        self._steps = _Steps(spacing, count, pin)
-        return spacing
+        real = self._resolution.spacing(spacing, "steps")
+        self._steps = _Steps(real, count, pin)
+        return real
 
     def pulse_in(self, pin: str) -> None:
         """A pulse at ``pin``: 1 step when steps are armed on it, until the count is used up."""
@@ -145,6 +151,10 @@ class SimulatedContinuousAxis(ContinuousAxis):
 
     def sweep(self, sweep: Sweep) -> Sweep:
         self._end_pulses()
+        if sweep.pulses is not None and sweep.spacing is not None:
+            spacing = self._resolution.spacing(sweep.spacing, "pulses")
+            last = sweep.first + sweep.direction * spacing * (sweep.pulses.count - 1)
+            sweep = sweep.model_copy(update={"last": last})
         run_up = self.run_up(sweep.speed)
         start = sweep.start(run_up)
         self._sweep = sweep
@@ -217,6 +227,7 @@ class SimulatedLinearAxis(SimulatedContinuousAxis, LinearAxis):
         speed: float = 1_000.0,
         acceleration: float = 100_000.0,
         abilities: list[ScanAbility] | None = None,
+        resolution: AxisResolution | Mapping[str, float] | None = None,
         wiring: SimulatedWiring | None = None,
         specimen_axis: Literal["x", "y", "z"] | None = None,
     ) -> None:
@@ -227,6 +238,7 @@ class SimulatedLinearAxis(SimulatedContinuousAxis, LinearAxis):
             acceleration=acceleration,
             max_acceleration=1_000_000.0,
             abilities=abilities,
+            resolution=resolution,
             wiring=wiring,
             specimen_axis=specimen_axis,
         )
@@ -250,6 +262,7 @@ class SimulatedRotationAxis(SimulatedContinuousAxis, RotationAxis):
         speed: float = 90.0,
         acceleration: float = 3_600.0,
         abilities: list[ScanAbility] | None = None,
+        resolution: AxisResolution | Mapping[str, float] | None = None,
         wiring: SimulatedWiring | None = None,
     ) -> None:
         if (lower is None) != (upper is None):
@@ -261,6 +274,7 @@ class SimulatedRotationAxis(SimulatedContinuousAxis, RotationAxis):
             acceleration=acceleration,
             max_acceleration=36_000.0,
             abilities=abilities,
+            resolution=resolution,
             wiring=wiring,
         )
         self._limits = None if lower is None or upper is None else Span(lower, upper)
