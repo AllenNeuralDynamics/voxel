@@ -1,5 +1,6 @@
 import copy
 import pickle
+from typing import Any
 
 import pytest
 from pydantic import BaseModel, ValidationError
@@ -30,9 +31,9 @@ def test_equal_values_in_different_units_compare_equal() -> None:
     [(0.025, "number and a unit"), ("25 V", "not a Time unit"), ("nan s", "number")],
     ids=["bare number", "wrong unit", "nan"],
 )
-def test_time_rejects_bare_numbers_and_wrong_units(value: object, match: str) -> None:
+def test_time_rejects_bare_numbers_and_wrong_units(value: Any, match: str) -> None:
     with pytest.raises(ValueError, match=match):
-        Time(value)  # pyright: ignore[reportArgumentType]
+        Time(value)
 
 
 def test_plain_quantity_takes_any_unit_without_conversion() -> None:

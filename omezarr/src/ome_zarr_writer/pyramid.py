@@ -62,11 +62,18 @@ so the source stays valid for any in-process caller and for tests.
 
 import math
 from collections.abc import Callable
+from typing import TYPE_CHECKING
 
 import numpy as np
-from numba import jit, prange
+from numba import jit
 
 from ome_zarr_writer.dataset import DownscaleType, ScaleLevel
+
+if TYPE_CHECKING:
+    # numba's prange builds a range, but its class does not say so.
+    prange = range
+else:
+    from numba import prange
 
 # ---------------------------------------------------------------------------
 # Kernel bodies — one per reduction, JIT-specialized below. Written with

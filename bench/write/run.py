@@ -26,9 +26,9 @@ import time
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import boto3
-from botocore.client import BaseClient
 from botocore.config import Config
 from cloudpathlib import S3Path
 from ome_zarr_writer import (
@@ -60,6 +60,10 @@ from bench.write.constants import (
     VAST,
 )
 from vxl.system import load_voxel_env
+
+if TYPE_CHECKING:
+    from mypy_boto3_s3 import S3Client
+    from mypy_boto3_s3.type_defs import ObjectIdentifierTypeDef
 
 MODE_KEYS = ("local", "direct", "staged")
 BACKEND_KEYS = {"ts": ArrayWriter.Backend.TS, "zarrs": ArrayWriter.Backend.ZARRS}
@@ -148,7 +152,7 @@ def _storage(mode: str, bn: str, tag: str = "") -> tuple[str, Storage]:
     raise ValueError(f"unknown mode {mode!r}")
 
 
-def _s3() -> BaseClient:
+def _s3() -> "S3Client":
     return boto3.client(
         "s3", endpoint_url=VAST.endpoint, config=Config(region_name=VAST.region, s3={"addressing_style": "path"})
     )
@@ -172,7 +176,7 @@ def stored_bytes(target: Path | S3Path | None) -> int:
         for page in (
             _s3().get_paginator("list_objects_v2").paginate(Bucket=target.bucket, Prefix=target.key.rstrip("/") + "/")
         ):
-            total += sum(o["Size"] for o in page.get("Contents", []))
+            total += sum(o.get("Size", 0) for o in page.get("Contents", []))
         return total
     return sum(f.stat().st_size for f in Path(target).rglob("*") if f.is_file())
 
@@ -331,7 +335,7 @@ def clear_artifacts(label: str) -> None:
         s3 = _s3()
         errors = 0
         for page in s3.get_paginator("list_objects_v2").paginate(Bucket=S3_BUCKET, Prefix=S3_PREFIX + "/"):
-            objs = [{"Key": o["Key"]} for o in page.get("Contents", [])]
+            objs: list[ObjectIdentifierTypeDef] = [{"Key": o["Key"]} for o in page.get("Contents", []) if "Key" in o]
             if objs:
                 errors += len(s3.delete_objects(Bucket=S3_BUCKET, Delete={"Objects": objs}).get("Errors", []))
         remaining = sum(
@@ -359,7 +363,9 @@ def purge_target(mode: str, bn: str, tag: str = "") -> None:
         with contextlib.suppress(Exception):  # best-effort per-point purge; final cleanup covers residue
             s3 = _s3()
             for page in s3.get_paginator("list_objects_v2").paginate(Bucket=S3_BUCKET, Prefix=prefix):
-                objs = [{"Key": o["Key"]} for o in page.get("Contents", [])]
+                objs: list[ObjectIdentifierTypeDef] = [
+                    {"Key": o["Key"]} for o in page.get("Contents", []) if "Key" in o
+                ]
                 if objs:
                     s3.delete_objects(Bucket=S3_BUCKET, Delete={"Objects": objs})
 

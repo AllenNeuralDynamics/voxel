@@ -232,8 +232,8 @@ def _calibration_limits(mapping: CalibrationModel) -> tuple[float, float]:
     if isinstance(mapping, PiecewiseLinearCalibration):
         knots = [lower, *(x for x, _ in mapping.points if lower < x < upper), upper]
     else:
-        roots = Polynomial(mapping.coefficients).deriv().roots()
-        knots = [lower, *sorted({float(r.real) for r in roots if abs(r.imag) < 1e-9 and lower < r.real < upper}), upper]
+        roots = [r.real for r in map(complex, Polynomial(mapping.coefficients).deriv().roots()) if abs(r.imag) < 1e-9]
+        knots = [lower, *sorted({r for r in roots if lower < r < upper}), upper]
     values = [mapping.forward(x) for x in knots]
     if values[0] < 0 or not all(a < b for a, b in pairwise(values)):
         raise ValueError("Current calibration must be strictly increasing with nonnegative optical power")

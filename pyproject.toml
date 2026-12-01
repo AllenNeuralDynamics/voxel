@@ -78,6 +78,7 @@ vxl-instruments = { workspace = true }
 [dependency-groups]
 dev = [
     "basedpyright>=1.20.0",
+    "boto3-stubs[s3]>=1.44.16",
     "pyrefly>=1.5.0",
     "pytest>=9.0.0",
     "pytest-asyncio>=0.24.0",
@@ -107,7 +108,17 @@ markers = [
 [tool.pyrefly]
 # The folders pytest adds to the import path, so test helpers such as rigup_fakes resolve.
 search-path = ["src", ".", "rigup/tests"]
-project-excludes = ["**/sdk/**", "**/vendor/**", "**/bench/**/analysis.py", "**/node_modules/**", "**/.venv/**"]
+project-excludes = [
+    "**/sdk/**",
+    "**/vendor/**",
+    "**/bench/**/analysis.py",
+    "**/node_modules/**",
+    "**/.venv/**",
+    "notes/**",
+]
+# A vendor SDK that is installed only on its rig, and a script's sibling module, which pyrefly does not look for in
+# the script's own folder.
+ignore-missing-imports = ["pco", "voicecoil"]
 
 [tool.pyright]
 typeCheckingMode = "standard"
@@ -115,4 +126,5 @@ ignore = [
     "**/sdk/**",
     "**/vendor/**",
     "**/bench/**/analysis.py",  # marimo notebooks: cells end in a bare expression to display a widget
+    "notes/**",  # a link to the Obsidian vault
 ]
