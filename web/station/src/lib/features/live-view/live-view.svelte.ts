@@ -145,15 +145,18 @@ export class LiveView {
     );
   });
 
+  /** Side by side, a panel for each camera that streams while an activity runs, and for every camera while none does. */
   readonly panels: LivePanel[] = $derived.by(() => {
     const split = Prefs.liveChannels.get() === 'split';
+    const idle = (this.session?.activities.length ?? 0) === 0;
     return this.planes.flatMap((plane) => {
       const order = [...this.channels.keys()];
       const cameras = Object.keys(plane.pictures).toSorted((a, b) => order.indexOf(a) - order.indexOf(b));
       const planeKey = cameras.join(' ');
-      return split
-        ? cameras.map((camera) => ({ key: `${planeKey}:${camera}`, planeKey, plane, cameras: [camera] }))
-        : [{ key: planeKey, planeKey, plane, cameras }];
+      if (!split) return [{ key: planeKey, planeKey, plane, cameras }];
+      return cameras
+        .filter((camera) => idle || this.streams(camera))
+        .map((camera) => ({ key: `${planeKey}:${camera}`, planeKey, plane, cameras: [camera] }));
     });
   });
 
