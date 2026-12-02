@@ -28,10 +28,13 @@ SWEEP_MARGIN = "5 %"
 
 
 class Scan(FrozenModel):
-    """How 1 capture runs. ``axis`` is the stage axis that it moves; the other 2 are tiled. ``pacer`` is the device
-    whose own clock or pulses set the rhythm, or ``software``. ``margin`` is how much slower a sweep runs than
-    spacing ÷ frame time, so that no pulse of the stage comes before a frame ends; a sweep that leaves it out gets
-    ``SWEEP_MARGIN``."""
+    """Select the scan axis, stage motion and frame timing for a SPIM capture.
+
+    A step scan can use device pulses or ``pacer: software``, which moves the stage
+    frame by frame. A sweep needs a hardware pacer. Its ``margin`` reduces the speed
+    below frame spacing divided by frame time, leaving time for each cycle to finish.
+    A sweep with no explicit margin uses ``SWEEP_MARGIN``.
+    """
 
     axis: SpecimenAxis
     motion: Motion
@@ -68,9 +71,10 @@ class Scan(FrozenModel):
 
 @dataclass(frozen=True)
 class TriggerChain:
-    """What starts each device of 1 profile in 1 capture. ``starters`` start by themselves: the pacer, or every
-    generator when the program paces. ``waits`` gives the wire whose pulses start each other device. ``unstarted``
-    lists each camera, generator or stepping axis that nothing starts."""
+    """Trigger sources for one profile and scan. Starters run without an incoming pulse.
+    Each entry in ``waits`` identifies the wire that triggers that device. Required
+    devices unreachable from any starter appear in ``unstarted``.
+    """
 
     starters: tuple[DeviceId, ...]
     waits: Mapping[DeviceId, Wire]
@@ -78,7 +82,9 @@ class TriggerChain:
 
 
 class SPIMConfig(InstrumentConfig, frozen=True):
-    """The ``rig.yaml`` of a SPIM instrument. ``scan`` says how 1 capture runs."""
+    """The SPIM rig declaration. Wiring records the available connections, and
+    ``scan`` selects the motion and pacer that use them during capture.
+    """
 
     scan: Scan
 
@@ -104,8 +110,10 @@ class SPIMConfig(InstrumentConfig, frozen=True):
 
 
 class SPIMProfile(Profile):
-    """The profile of a SPIM instrument. ``spacing`` gives the µm between frames along the scan axis. ``fov`` gives
-    the sensor region that a channel's camera reads out; a camera that it leaves out reads its whole sensor."""
+    """Set frame spacing in specimen µm along the scan axis. Each ``fov`` entry
+    selects a camera's readout region in unbinned sensor pixels. A camera omitted
+    from ``fov`` uses its full sensor.
+    """
 
     spacing: PositiveFloat
     fov: dict[DeviceId, AreaROI] = Field(default_factory=dict)
@@ -122,10 +130,11 @@ class SPIMProfile(Profile):
         return problems
 
     def trigger_chain(self, config: SPIMConfig) -> TriggerChain:
-        """What starts each device of this profile in 1 capture, worked out from ``scan`` and the wires that carry a
-        signal. Follow those digital wires from the pacer. Each camera, generator, or axis that steps waits on the
-        first one that reaches it. A starter never waits, an axis that sweeps never waits, and with ``software`` the
-        program moves the axis. A wire to any other device, such as a laser's gate, starts nothing."""
+        """Trace the profile's digital connections from the pacer. The first wire to reach a waiting
+        camera, generator or stepping axis supplies its trigger. A sweeping axis never
+        waits for a step pulse. With software pacing, the program moves the axis and
+        starts each generator directly.
+        """
         by_program = config.scan.pacer == SOFTWARE
         waiting = {*self.lights(), *self.timelines}
         if config.scan.motion == "step" and not by_program:

@@ -21,15 +21,13 @@ log = logging.getLogger(__name__)
 
 
 class IntRange(BaseModel):
-    """Integer range with min, max, and step."""
-
     min: int
     max: int
     step: int = 1
 
 
 class CameraSensor(FrozenModel):
-    """The size of a camera's sensor, and of 1 pixel on it."""
+    """Full sensor dimensions and the physical pitch of an unbinned pixel."""
 
     pixel_um: Vec2D
     size_px: IVec2D
@@ -119,8 +117,7 @@ class CameraMode(StrEnum):
 
 
 class Camera(Device):
-    """A camera. Area and line cameras inherit from it. It holds nothing yet: what they share moves here once the
-    line camera is built."""
+    """Common device type for area and line cameras."""
 
 
 class CameraController[D: Camera](DeviceController[D]):

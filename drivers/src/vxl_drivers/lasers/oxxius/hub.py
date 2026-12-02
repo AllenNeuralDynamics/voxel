@@ -86,7 +86,7 @@ class OxxiusHub(Device, kind="generic"):
 
     @contextmanager
     def transaction(self) -> Generator[None]:
-        """Serialize a complete operation, including readbacks and startup waits."""
+        """Keep a command and its readbacks together on the shared serial port."""
         with self._transport.transaction():
             if self._closed:
                 raise RuntimeError("Oxxius hub is closed")

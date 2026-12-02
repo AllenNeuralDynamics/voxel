@@ -38,7 +38,7 @@ class SerialTransport:
 
         `reset_input_buffer` only drops bytes that have *already arrived*. Purging and immediately
         writing lets bytes still in flight land at the head of the next reply, splicing one reply
-        onto another. Waiting for real silence is what proves nothing further is coming.
+        onto another. A quiet window gives those trailing bytes time to arrive.
 
         Safe to call while holding `transaction()`.
         """
@@ -62,8 +62,8 @@ class SerialTransport:
             line = self.ser.readline()
         return line or None
 
-    # Might have to switch to this if bugs are present
     def readline2(self) -> bytes | None:
+        """Read through a carriage return for protocols that omit the newline."""
         with self._lock:
             buf = self.ser.read_until(b"\r")
         return buf or None

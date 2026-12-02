@@ -1,20 +1,5 @@
-"""Generic benchmark harness: provenance capture + a versioned, append-only JSONL results sink.
-
-A bench supplies two pydantic models per measured data point -- a ``run`` (the independent variables:
-settings and environment) and a ``result`` (the raw measurements) -- and calls ``Results.append(run,
-result)``. The harness wraps each with an envelope carrying the schema version, a ``run_id`` shared across
-one invocation's records, a timestamp, git commit/dirty, machine identity, and library versions, then
-appends one JSON line.
-
-Design rules this enforces:
-- Store raw observations only; derive metrics (fps, MB/s, ratios) in analysis, never here.
-- Every record is self-contained (provenance + settings + measurements) so analysis is filter/group, not
-  joins across files.
-- Append-only and schema-versioned, so old records stay readable as the ``run``/``result`` shape evolves.
-
-Reusability is the point: a new bench reuses this file verbatim and only defines its own ``run``/``result``
-pydantic models plus the package list whose versions it wants recorded.
-"""
+"""Append a benchmark's settings and measurements as one JSON line with machine, Git, and package provenance.
+Each invocation supplies the run ID shared by its records. Each benchmark defines its own result schema."""
 
 import os
 import platform

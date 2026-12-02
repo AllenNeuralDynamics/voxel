@@ -109,7 +109,7 @@ async def test_an_inspection_gives_the_content_of_the_files_and_refusals_answer_
     no_route = await call(service.url, "GET", "/nowhere")
 
     assert (found[0], found[2]["problems"]) == (200, [])
-    assert found[2]["files"]["rig"]["data"]["name"] == "bench"
+    assert ("id" in found[2]["files"]["rig"]["data"], "name" in found[2]["files"]["rig"]["data"]) == (True, False)
     assert found[2]["files"]["state"] == {"data": None, "model": None}
     refusals = (missing, no_session, unknown, busy, no_device, no_route)
     assert [answer[0] for answer in refusals] == [404, 409, 404, 409, 404, 404]

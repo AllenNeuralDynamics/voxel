@@ -8,10 +8,15 @@
 
   interface Props {
     items: T[];
+    /** Stable, unique identity shared by the rendered item, its drag handle and its position in the list. */
     key: (item: T) => string;
+    /** Called on drop when the key order changed. Use the supplied order to update the source list. */
     onReorder: (reordered: T[]) => void;
+    /** Wrap each entry in Sortable.Item so it can be measured, and pass the same entry to its Sortable.Handle. */
     item: Snippet<[T, number]>;
+    /** Use flow for items that wrap into rows. It selects the nearest row, then a horizontal position within it. */
     layout?: SortableLayout;
+    /** Pointer travel in CSS pixels before a press becomes a drag. */
     threshold?: number;
     /** Layout and padding of the sortable list, inside the scroll viewport. */
     class?: string;

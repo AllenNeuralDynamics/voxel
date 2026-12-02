@@ -147,7 +147,6 @@ class Results[V](BaseModel):
 
     @property
     def errors(self) -> dict[str, str]:
-        """The error messages of the failed results."""
         return {k: v.error for k, v in self.results.items() if v.error is not None}
 
     def unwrap(self) -> dict[str, V]:
@@ -163,7 +162,7 @@ class PropResults(Results[PropModel]):
 
 
 class DeviceInterface(BaseModel):
-    """A built device with its controller. ``streaming`` gives the seconds between sends for each stream tier."""
+    """The device and controller interface. Streaming intervals are in seconds between polls."""
 
     id: str
     kind: str

@@ -42,7 +42,6 @@
   );
 </script>
 
-<!-- The box line is on this frame, so scrolled text does not go over it. -->
 <span
   class={cn(
     !inline && 'text-fg',

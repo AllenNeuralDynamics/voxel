@@ -11,10 +11,9 @@ interface Answer<T> {
 }
 
 /**
- * What the next Start of the open instrument would do: the run's name and destination as this browser holds them,
- * and what the instrument says about them, the folders the run would write to and the space it would take on each
- * disk. Each answer is asked for at once while there is none for the open instrument, and again a moment after one
- * of its inputs changes; an answer to an older ask is dropped. The folders hold `{start time}`, as Start takes its own.
+ * Preview the open session's acquisition folders and disk usage. Folders keep `{start time}` until acquisition starts.
+ * Each preview refreshes immediately on its first request and debounces changes once it has an answer.
+ * Only the newest request started for each preview can supply a result, and only its session can display it.
  */
 export class NextRun {
   static readonly #DELAY_MS = 250;
@@ -84,12 +83,10 @@ export class NextRun {
     if (instrument) Prefs.destinationDrafts.set({ ...Prefs.destinationDrafts.get(), [instrument]: spec });
   }
 
-  /** The run's own folder and each task's; undefined until the instrument answers. */
   get folders(): AcquisitionFolders | undefined {
     return this.#own(this.#folders);
   }
 
-  /** Each disk the run writes to; undefined until the instrument answers. */
   get spaces(): StorageSpace[] | undefined {
     return this.#own(this.#spaces);
   }
@@ -98,12 +95,10 @@ export class NextRun {
     this.#stop();
   }
 
-  /** The value of `answer` when it is for the open instrument. */
   #own<T>(answer: Answer<T> | null): T | undefined {
     return answer && answer.session === this.#session() ? answer.value : undefined;
   }
 
-  /** Asks again whenever an input that `inputs` reads changes, and keeps only the answer to the newest ask. */
   #follow<T>(
     inputs: (session: SpimSession) => () => Promise<T>,
     answered: () => T | undefined,

@@ -2,9 +2,8 @@
   import type { Snippet } from 'svelte';
 
   /**
-   * Something that a page puts on 1 row of an `ObjectView`: `content`, at the row that `path` leads to. A path is
-   * the keys from the top, with the place of an item in a list as a number. `content` gets `data`, which is what
-   * the page wants to show there, such as a message.
+   * Render content at a path relative to the displayed root. Keys and array indices are matched as strings.
+   * The snippet receives the mark’s data.
    */
   export interface ObjectMark {
     path: (string | number)[];
@@ -26,11 +25,9 @@
     /** What `data` is compared with. A value of it that `data` does not have shows as removed, and a value of `data`
      * that it does not have as added. */
     baseline?: unknown;
-    /** With a `baseline`: leaves out what is the same, and keeps each change and the keys it is under. A row stands
-     * for what a list or a map leaves out, and shows it when pressed. */
+    /** With a baseline, hide equal entries unless they contain a mark. Hidden entries can be revealed per container. */
     changesOnly?: boolean;
-    /** How many levels start open. A list or a map deeper than this starts folded. A long list or map shows its
-     * first 50 items, then a row with the count of the rest, which shows 500 more when pressed. */
+    /** Initially fold containers at or beyond this depth. Each expanded container shows up to 50 entries at first. */
     expandDepth?: number;
     /** Marks that each draw as a new row under their row, across the width. A row with one always shows, also with
      * `changesOnly`, and a folded row that hides one has a line at its right edge. */
@@ -229,9 +226,6 @@
   const GUTTER = 'grid h-full w-7 shrink-0 place-items-center select-none';
 </script>
 
-<!-- Data as rows of text, 1 key on each row and each level a step in. The narrow part at the left of a row holds the
-arrow that folds a list or a map, or the sign of a row that was removed or added. A folded row that hides a change has
-a line at its left edge, and one that hides a mark has a line at its right edge. -->
 <div class={cn('frame-raised py-2 font-mono text-sm/[1.7] tabular-nums', className)}>
   {#each lines as line (`${line.kind}${line.kind === 'more' && line.long ? 'long' : ''}${line.path}`)}
     {#if line.kind === 'more'}

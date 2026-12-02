@@ -1,4 +1,4 @@
-"""An instrument's folder: ``rig.yaml``, ``default.yaml`` and ``state.json``, and the class that runs them."""
+"""Inspect instrument folders before opening hardware."""
 
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -21,19 +21,18 @@ from vxl.system import System
 
 
 class FolderFile[T: BaseModel](FrozenModel):
-    """1 file of an instrument's folder: its content as read, and the same content as its model. ``data`` is
-    ``None`` for a file that cannot be read, and for one that is not there. ``model`` is ``None`` until the content
-    passes its checks: it has a problem, or the file it is checked against has one. A file with content, no model
-    and no problem was not checked. A file with no content and no problem is not on disk."""
+    """Parsed file contents remain available in ``data`` even if model validation fails.
+
+    A missing ``model`` can also mean the file could not be checked against the rig.
+    Consult the folder's problems for diagnostics, including checks that ran after the model was built.
+    """
 
     data: Any
     model: SerializeAsAny[T] | None = None
 
 
 class InstrumentInspection(TypedDict):
-    """What a client gets of an instrument's folder: each problem at its place. The instrument can be built when no
-    problem is fatal. The full form has ``files``: ``rig``, ``default`` and ``state``, each with its content and
-    its model."""
+    """Each problem's location starts with the file it concerns (``rig``, ``default`` or ``state``)."""
 
     problems: list[Problem]
     files: NotRequired[dict[str, FolderFile[Any]]]
@@ -41,11 +40,12 @@ class InstrumentInspection(TypedDict):
 
 @dataclass(frozen=True)
 class InstrumentFolder[C: InstrumentConfig, S: InstrumentState]:
-    """An instrument's folder, read with no hardware. ``kind`` is the class that runs it: the ``target`` of
-    ``rig.yaml``, or ``None`` when it names none. ``rig``, ``default`` and ``state`` are its 3 files, read with the
-    config and state classes of that class. A missing ``state.json`` is not a problem: the instrument starts from
-    its defaults. A missing ``default.yaml`` counts as an empty one. ``C`` and ``S`` are the config and state
-    classes; a folder read from disk has them only when the program runs."""
+    """A snapshot of an instrument's files. The ``target`` in ``rig.yaml`` selects the
+    instrument kind and its config and state models.
+
+    A missing ``default.yaml`` is validated as an empty mapping. When ``state.json`` is
+    missing, the instrument starts from those defaults.
+    """
 
     home: Path
     kind: type[Instrument[C, S]] | None
@@ -56,16 +56,16 @@ class InstrumentFolder[C: InstrumentConfig, S: InstrumentState]:
 
     @property
     def name(self) -> str:
-        """The name of the instrument: the folder's name without ``.voxel``."""
+        """The folder name with its ``.voxel`` suffix removed, even if the rig cannot be read."""
         return self.home.stem
 
     @property
     def ok(self) -> bool:
-        """Whether the instrument can be built: no problem is fatal."""
+        """Whether the file checks allow construction. Hardware checks run when the instrument opens."""
         return self.rig.model is not None and self.default.model is not None and not self.problems.fatal()
 
     def inspection(self, *, files: bool = False) -> InstrumentInspection:
-        """The folder as a client gets it, with the content of its files when ``files`` is set."""
+        """Return problems alone by default. Pass ``files=True`` to include parsed contents and models."""
         found = InstrumentInspection(problems=list(self.problems))
         if files:
             found["files"] = {"rig": self.rig, "default": self.default, "state": self.state}
@@ -73,10 +73,13 @@ class InstrumentFolder[C: InstrumentConfig, S: InstrumentState]:
 
     @staticmethod
     def read(home: Path | str) -> "InstrumentFolder[Any, Any]":
-        """Read the folder at ``home``. Return each problem; do not raise. Every file is read, also when one before
-        it has a problem; a file is checked only when the files it is checked against are in order. Every problem of
-        the rig and the defaults is fatal, and so is a file that cannot be read or does not pass its checks: the
-        instrument would start without it. The state's own checks set their levels."""
+        """Read all three files and collect problems even if one file is unreadable.
+
+        The defaults and saved state can be validated once the rig model exists. Rig and
+        default problems are fatal. A saved state that fails to parse or validate against
+        its schema also blocks construction. Once parsed into a model, the state's checks
+        against the rig keep their own severity.
+        """
         home = Path(home)
         rig, problems = _load(home / "rig.yaml", "rig")
         if rig is None and not problems:
@@ -125,8 +128,13 @@ class InstrumentFolder[C: InstrumentConfig, S: InstrumentState]:
 
     @staticmethod
     def create(template: Mapping[str, Any], name: str, into: Path | str) -> "InstrumentFolder[Any, Any]":
-        """Make ``<into>/<name>.voxel`` from a template, and read it. A template has 2 keys: ``rig`` is a
-        ``rig.yaml`` without an ID or a name, and ``default`` is the ``default.yaml``."""
+        """Create ``<into>/<name>.voxel`` and inspect the files written there.
+
+        The template must contain exactly ``rig`` and ``default``. The rig has no ``id`` and
+        no ``name``: a new ID is written here, and the name is the folder's. An existing destination
+        raises :class:`RejectedError`. Validation runs after writing, so a folder with
+        problems stays on disk for inspection and correction.
+        """
         if set(template) != {"rig", "default"}:
             raise RejectedError("a template has 2 keys: 'rig' and 'default'")
         rig = template["rig"]
@@ -136,23 +144,28 @@ class InstrumentFolder[C: InstrumentConfig, S: InstrumentState]:
         if home.exists():
             raise RejectedError(f"Instrument '{name}' already exists at {home}")
         home.mkdir(parents=True)
-        update_yaml(home / "rig.yaml", {"id": new_instrument_id(), "name": name, **rig})
+        update_yaml(home / "rig.yaml", {"id": new_instrument_id(), **rig})
         update_yaml(home / "default.yaml", template["default"])
         return InstrumentFolder.read(home)
 
     def instrument(
         self, *, records: Records, system: System, run_folder: str = PathTemplate.RUN_FOLDER
     ) -> Instrument[C, S]:
-        """The instrument of this folder, of its kind, without opening hardware. ``run_folder`` names the folder of
-        each of its runs. Raise :class:`StartupError` when the folder has a problem."""
+        """Construct the configured instrument without opening hardware.
+
+        A failed :attr:`ok` check raises :class:`StartupError`. Nonfatal problems alone
+        allow construction. ``run_folder`` is a path template under the storage root. A rig
+        with no ``id`` gets a new one written into ``rig.yaml`` first.
+        """
         if self.kind is None:
             raise StartupError(self.problems)
+        if self.rig.model is not None and self.rig.model.id is None:
+            update_yaml(self.home / "rig.yaml", {"id": new_instrument_id()})
+            return InstrumentFolder.read(self.home).instrument(records=records, system=system, run_folder=run_folder)
         return self.kind(self, records=records, system=system, run_folder=run_folder)
 
     @staticmethod
     def _kind(rig: object) -> type[Instrument[Any, Any]]:
-        """The class that the ``target`` of a ``rig.yaml`` names. Raise :class:`ValueError` when it names none, or
-        a class that cannot run an instrument."""
         target = rig.get("target") if isinstance(rig, dict) else None
         if not isinstance(target, str):
             raise ValueError("rig.yaml names no target")
@@ -163,8 +176,6 @@ class InstrumentFolder[C: InstrumentConfig, S: InstrumentState]:
 
 
 def _load(path: Path, source: str, *, missing: Mapping[str, Any] | None = None) -> tuple[Any, Problems]:
-    """The data of 1 file, or ``None`` with its problem. A file that is not there reads as ``missing``, and as
-    ``None`` with no problem when no ``missing`` is given."""
     try:
         return load_yaml(path), Problems()
     except FileNotFoundError:
@@ -176,7 +187,6 @@ def _load(path: Path, source: str, *, missing: Mapping[str, Any] | None = None) 
 
 
 def _validate[T: BaseModel](data: Any, model: type[T], source: str) -> tuple[T | None, Problems]:
-    """``data`` as a ``model``, or ``None`` with its problems."""
     try:
         return model.model_validate(data), Problems()
     except ValidationError as error:

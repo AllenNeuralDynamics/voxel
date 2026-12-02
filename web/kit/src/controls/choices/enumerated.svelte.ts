@@ -1,7 +1,7 @@
 import type { EnumeratedModel } from '../models.svelte';
 import { useValue } from '../value.svelte';
 
-/** With no value, no option is picked, for example while the device does not know its position. */
+/** Use null or undefined for an unknown value. Supply options with distinct, nonempty string representations. */
 export type EnumeratedProps<T extends string | number> =
   | { value: T | null | undefined; options: readonly T[]; onChange: (value: T) => unknown; model?: never }
   | { model: EnumeratedModel<T>; value?: never; options?: never; onChange?: never };
@@ -14,7 +14,7 @@ interface Source<T extends string | number> {
   disabled?: boolean;
 }
 
-/** The key of an option for the bits-ui parts, which only know text. No value has the empty key. */
+/** Bits UI uses the empty string for no selection. */
 export function optionKey(option: string | number | null | undefined): string {
   return option == null ? '' : String(option);
 }

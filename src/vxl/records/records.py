@@ -86,8 +86,9 @@ class VisitRecording:
         await self._run.change_visit(self._index, change)
 
     async def frames(self, camera: str, collected: int) -> None:
-        """Note how many frames ``camera``'s writer collected. It is saved at most every ``PROGRESS_INTERVAL_S``,
-        without a file write; the visit's end saves the last value."""
+        """Report the camera's cumulative collected count. Every call updates the in-memory record.
+        Progress-only saves to SQLite are throttled across the acquisition and skip the JSON file.
+        """
 
         def change(visit: Visit) -> Mapping[str, object]:
             image = visit.images()[camera].model_copy(update={"frames_collected": collected})
@@ -96,8 +97,9 @@ class VisitRecording:
         await self._run.change_visit(self._index, change, save=self._run.progress_due(), write_file=False)
 
     async def frames_dropped(self, camera: str, dropped: Sequence[FrameRange]) -> None:
-        """Save the frames ``camera``'s writer dropped. Report them before the visit ends: a dropped frame is not
-        missing."""
+        """Replace the camera's dropped ranges with the full list. Report them before leaving the visit
+        so its final frame check can account for the gaps.
+        """
 
         def change(visit: Visit) -> Mapping[str, object]:
             image = visit.images()[camera].model_copy(update={"dropped": list(dropped)})

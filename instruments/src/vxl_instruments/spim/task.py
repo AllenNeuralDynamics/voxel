@@ -277,18 +277,18 @@ class TaskDefaults(FrozenModel):
 
 
 class SPIMTask(Task, TaskDefaults):
-    """1 entry in the plan of a SPIM instrument, stored complete: the region to image, and how to go through it."""
+    """An acquisition task stores the fully resolved settings alongside its specimen region."""
 
     region: Region
 
     @classmethod
     def complete(cls, data: Mapping[str, Any], defaults: TaskDefaults) -> Self:
-        """Build a task, taking from ``defaults`` each setting that ``data`` leaves out."""
+        """Apply defaults by top-level field. A supplied path or overlap mapping replaces that entire default."""
         filled = defaults.model_dump(mode="json") | dict(data)
         return cls.model_validate(filled)
 
     def problems(self, config: SPIMConfig) -> Problems:
-        """The problems of the defaults, and the region's: each axis it reaches past the stage's ``specimen`` range."""
+        """Check the region against specimen travel and the selected tile order against the region outline."""
         problems = super().problems(config)
         scan = config.scan
         for axis in Stage.axes():

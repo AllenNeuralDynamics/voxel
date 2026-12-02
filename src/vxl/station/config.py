@@ -45,13 +45,8 @@ class _SystemFieldsEnvSource(EnvSettingsSource):
 
 
 class StationConfig(System):
-    """Persisted control-station identity plus the complete local :class:`System` config.
-
-    Unlike :class:`System`, this configuration never falls back to ``system.yaml``. Control
-    entrypoints use :meth:`load` so a missing station is reported clearly; remote nodes continue
-    to construct ``System`` and therefore need no station identity. The live station authority is
-    intentionally a separate concept from this settings model.
-    """
+    """Control-station settings from ``station.yaml``. Machine settings can be overridden by the environment.
+    Station identity, server settings, and metadata forms remain file-backed when loaded through ``load()``."""
 
     schema_version: Literal[1] = 1
     id: UUID
@@ -103,13 +98,11 @@ class StationConfig(System):
 
     @classmethod
     def station_dir(cls) -> Path:
-        """The station's own folder, the Voxel home itself: its config, instruments and records, next to the machine's
-        files (process registry, ``.env``, data roots). The legacy station keeps its own under ``legacy``."""
+        """Voxel home holds the station configuration, installed instruments, and records database."""
         return system.voxel_home()
 
     @classmethod
     def config_path(cls) -> Path:
-        """Return the required control-station configuration path."""
         return cls.station_dir() / "station.yaml"
 
     @classmethod
@@ -121,7 +114,7 @@ class StationConfig(System):
         dotenv_settings: PydanticBaseSettingsSource,
         file_secret_settings: PydanticBaseSettingsSource,
     ) -> tuple[PydanticBaseSettingsSource, ...]:
-        """Read station YAML only; ``system.yaml`` is not a second configuration authority."""
+        """Constructor arguments take precedence, followed by machine environment settings, then station.yaml."""
         del env_settings, dotenv_settings, file_secret_settings
         return (
             init_settings,
@@ -135,7 +128,7 @@ class StationConfig(System):
         path = cls.config_path()
         if not path.is_file():
             raise StationNotConfiguredError(
-                f"No control station configured at {path}. Initialize one with `vxl station init --name <name>`."
+                f"No control station configured at {path}. Initialize one with `vxl station init <name>`."
             )
         return cls()  # pyright: ignore[reportCallIssue] -- required fields come from the checked YAML source
 

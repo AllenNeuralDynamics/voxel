@@ -50,6 +50,7 @@ export class TaskChain {
     return result;
   }
 
+  /** Let the active operation finish. Queued and future operations reject without starting. */
   dispose(): void {
     this.#closed = true;
   }

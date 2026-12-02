@@ -38,7 +38,6 @@
 </script>
 
 <NumberBox bind:ref {model} {disabled} grow={false} {...rest}>
-  <!-- The slider lies inside the box, so it drops its own line, fill and corners, and it takes the box height. -->
   <Slider
     {model}
     {disabled}

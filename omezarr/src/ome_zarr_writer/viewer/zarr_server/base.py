@@ -28,38 +28,19 @@ def get_host_ip() -> str:
 
 
 class ZarrServer(ABC):
-    """
-    Abstract base class for servers that serve Zarr datasets to Neuroglancer.
-
-    Both FastAPI and httpd-based implementations should inherit from this class
-    and implement the required methods.
-    """
+    """Expose local dataset directories to a Neuroglancer viewer over HTTP."""
 
     @property
     @abstractmethod
-    def port(self) -> int:
-        """Server port number."""
-        ...
+    def port(self) -> int: ...
 
     @abstractmethod
-    def start(self) -> None:
-        """Start the server."""
-        ...
+    def start(self) -> None: ...
 
     @abstractmethod
-    def stop(self) -> None:
-        """Stop the server."""
-        ...
+    def stop(self) -> None: ...
 
     @abstractmethod
     def get_url_for_zarr(self, zarr_path: Path, use_localhost: bool = True) -> str:
-        """Get HTTP URL for a Zarr directory.
-
-        Args:
-            zarr_path: Path to Zarr directory
-            use_localhost: If True, use localhost; if False, use host IP
-
-        Returns:
-            HTTP URL string
-        """
+        """Mount the dataset parent and return a viewer URL. Choose the host IP for a viewer on another machine."""
         ...

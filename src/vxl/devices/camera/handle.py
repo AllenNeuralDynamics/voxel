@@ -48,14 +48,8 @@ class CameraHandle[D: Camera](DeviceHandle[D]):
 
 
 class AreaCameraHandle(CameraHandle[AreaCamera]):
-    """Area camera handle with typed methods for preview operations.
-
-    Works with both local and remote cameras - the transport handles
-    the communication details.
-
-    Viewport updates are coalesced: ``camera.live_viewport.update(v)`` collapses rapid
-    updates to the latest with one RPC in flight.
-    """
+    """Control preview and image capture on the camera node. Rapid viewport updates coalesce to the latest
+    value while one update is in flight."""
 
     def __init__(self, adapter: Adapter[AreaCamera]) -> None:
         super().__init__(adapter)
@@ -72,15 +66,7 @@ class AreaCameraHandle(CameraHandle[AreaCamera]):
         trigger_mode: TriggerMode = TriggerMode.ON,
         trigger_polarity: TriggerPolarity = TriggerPolarity.RISING_EDGE,
     ) -> str:
-        """Start camera preview mode.
-
-        Args:
-            trigger_mode: Trigger mode (default: TriggerMode.ON)
-            trigger_polarity: Trigger polarity (default: TriggerPolarity.RISING_EDGE)
-
-        Returns:
-            Topic name where preview frames will be published.
-        """
+        """Start continuous preview and return the topic used to publish frames."""
         result = await self.call("start_preview", trigger_mode, trigger_polarity)
         if isinstance(result, str):
             return result
@@ -89,7 +75,6 @@ class AreaCameraHandle(CameraHandle[AreaCamera]):
         raise RuntimeError(f"{self.id} failed to start preview: returned unexpected type {type(result)}: {result}")
 
     async def stop_preview(self) -> None:
-        """Stop camera preview mode."""
         await self.call("stop_preview")
 
     async def close_live_updates(self) -> None:
@@ -218,15 +203,3 @@ class AreaCameraHandle(CameraHandle[AreaCamera]):
         """Reset the sensor ROI to the full sensor. Returns the applied ROI."""
         result = await self.call("reset_roi")
         return AreaROI.model_validate(result)
-
-    # async def get_frame_area_um(self) -> Vec2D:
-    #     """Get the physical frame area in micrometers."""
-    #     return await self.frame_area_um.get()
-
-    # async def get_pixel_size_um(self) -> Vec2D:
-    #     """Get the sensor pixel size in micrometers."""
-    #     return await self.pixel_size_um.get()
-
-    # async def get_sensor_size_px(self) -> IVec2D:
-    #     """Get the full sensor size in pixels."""
-    #     return await self.sensor_size_px.get()

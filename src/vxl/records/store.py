@@ -1,10 +1,6 @@
-"""The station's acquisitions, kept in the records database as snapshots.
-
-The database is the truth. :meth:`AcquisitionStore.save` keeps a snapshot unless the database already has its
-revision or a newer one, then writes ``acquisition.json`` in ``.voxel`` in the acquisition's folder and tells
-subscribers. A file that cannot be written is logged and stops nothing: the next save writes the whole record again.
-At the end, ``write_log`` puts the acquisition's log lines in ``acquisition.log.jsonl`` next to it.
-"""
+"""Revisioned acquisition snapshots in SQLite. Accepted revisions can also be written beside the images
+under ``.voxel/acquisition.json``. File errors are logged after the database commit. At the end of a run,
+``write_log`` writes ``acquisition.log.jsonl`` in the same folder."""
 
 import asyncio
 import datetime
@@ -90,8 +86,8 @@ class AcquisitionStore:
         return self._saved.subscribe(callback)
 
     async def save(self, acquisition: Acquisition, *, write_file: bool = True) -> bool:
-        """Keep ``acquisition`` unless the database has its revision or a newer one, then write its file unless
-        ``write_file`` is false, and tell subscribers. Give back whether it was kept."""
+        """Commit a new revision and notify subscribers after the optional file write. A failed file write
+        is logged. Return False for archived records or revisions already reached, skipping both side effects."""
         async with self._lock:  # saves end in the order they began, so the file never goes back a revision
             if not await asyncio.to_thread(self._upsert, acquisition):
                 return False
@@ -101,7 +97,7 @@ class AcquisitionStore:
         return True
 
     async def get(self, acquisition_id: UUID) -> Acquisition:
-        """The acquisition with ``acquisition_id``. Raise ``AcquisitionNotFoundError`` when there is none."""
+        """Raise ``AcquisitionNotFoundError`` for an unknown or archived acquisition."""
         found = await asyncio.to_thread(self._select, acquisition_id)
         if found is None:
             raise AcquisitionNotFoundError(f"No acquisition '{acquisition_id}'")

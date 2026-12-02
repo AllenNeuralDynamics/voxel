@@ -47,7 +47,6 @@ export interface CustomAction {
 
 export type Action = ButtonAction | ChoiceAction | CustomAction;
 
-/** Fold order when short: status, buttons, choices, middle crumbs, primary action. */
 export interface AppBarContent {
   crumbs: Crumb[];
   status?: Status | null;

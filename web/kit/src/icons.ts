@@ -1,6 +1,7 @@
 /// <reference types="unplugin-icons/types/svelte" />
 
 export { default as Activity } from '~icons/lucide/activity';
+export { default as ArrowLeft } from '~icons/lucide/arrow-left';
 export { default as ArrowLeftRight } from '~icons/lucide/arrow-left-right';
 export { default as ArrowRight } from '~icons/lucide/arrow-right';
 export { default as ArrowUpDown } from '~icons/lucide/arrow-up-down';
@@ -35,6 +36,7 @@ export { default as Flashlight } from '~icons/lucide/flashlight';
 export { default as Folder } from '~icons/lucide/folder';
 export { default as Focus } from '~icons/lucide/focus';
 export { default as Fullscreen } from '~icons/lucide/fullscreen';
+export { default as Github } from '~icons/lucide/github';
 export { default as GripVertical } from '~icons/lucide/grip-vertical';
 export { default as History } from '~icons/lucide/history';
 export { default as Info } from '~icons/lucide/info';
@@ -66,6 +68,7 @@ export { default as Redo } from '~icons/lucide/redo-2';
 export { default as RefreshCw } from '~icons/lucide/refresh-cw';
 export { default as RotateCcw } from '~icons/lucide/rotate-ccw';
 export { default as Route } from '~icons/lucide/route';
+export { default as Search } from '~icons/lucide/search';
 export { default as Settings } from '~icons/lucide/settings-2';
 export { default as Split } from '~icons/lucide/split';
 export { default as Square } from '~icons/lucide/square';

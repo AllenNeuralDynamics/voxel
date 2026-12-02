@@ -25,7 +25,7 @@ from .state import SPIMState
 from .task import ExplicitPoints, Grid, Region, SPIMTask, TaskDefaults
 
 type FootprintId = str
-"""A footprint's id: 8 hex characters of the SHA-256 of its content. The same footprint always has the same id."""
+"""A content-derived key shared by stops with identical camera geometry."""
 
 type Stop = tuple[int, int, int]
 """1 stop: its index into the values of the 1st and the 2nd tiled axis, and the index of its zone."""
@@ -64,7 +64,6 @@ class Footprint(FrozenModel):
 
     @classmethod
     def of(cls, camera: DeviceId, frame: Transform) -> Self:
-        """The footprint of 1 frame of ``camera``: an array of shape (1, rows, columns)."""
         _, rows, columns = frame.shape
         size: dict[Literal["rows", "columns"], int] = {"rows": rows, "columns": columns}
         return cls(camera=camera, origin_um=frame.origin, row_um=frame.steps[1], column_um=frame.steps[2], size_px=size)
@@ -83,8 +82,7 @@ class Footprint(FrozenModel):
 
 
 class Zone(FrozenModel):
-    """A stretch of the stage where the devices that follow the stage hold 1 position each: those positions, and
-    the footprint of each camera of each profile there."""
+    """Stops with the same stage-following device positions share a zone, even when visited apart."""
 
     devices: dict[DeviceId, AxisPosition]
     cameras: dict[ProfileId, dict[DeviceId, FootprintId]]
@@ -153,13 +151,9 @@ class TaskPlans:
 
 
 class Planner:
-    """Plans the tasks of a SPIM instrument from its config, its state, the sensors of its cameras and the resolution
-    of each stage axis.
-
-    Stops are spaced by the area that every camera of the task sees in every setup the task uses: each profile, at
-    each position that a device which follows the stage takes at a stop. On the scan axis every camera's run reaches
-    past both ends of the region. Each stop, first frame and spacing is one the stage axes really go: rounded to their
-    resolution."""
+    """Lay out SPIM volumes in specimen coordinates. Grid spacing uses the field of view shared by the task's cameras
+    across profiles and stage-following device positions. The scan span includes the camera footprints' offsets
+    along the scan axis."""
 
     def __init__(
         self,
@@ -175,8 +169,8 @@ class Planner:
         self._fixed = {d: p for d, p in state.positions.items() if not isinstance(p, StageFollowRule)}
 
     def plan(self) -> TaskPlans:
-        """Each task's plan, or the reason it has none. A task that fails to plan for any reason has none; the other
-        tasks are planned all the same."""
+        """Keep successful tasks in run order. A missing stage resolution blocks all tasks, while a missing sensor
+        blocks only tasks that use its camera."""
         footprints: dict[FootprintId, Footprint] = {}
         tasks: dict[TaskId, PlannedTask | Unplanned] = {}
         volumes: list[Volume] = []
@@ -211,9 +205,8 @@ class Planner:
         return self._shared((frame for f in frames for frame in f.values()), self._config.scan.tiled())
 
     def _plan_task(self, task: SPIMTask, footprints: dict[FootprintId, Footprint]) -> PlannedTask:
-        """The plan of 1 task, with its footprints added to ``footprints``. The setups start as the one with the
-        stage at the region's middle; a setup that a stop takes outside them joins, and the stops are spaced again,
-        until every stop takes a setup that the spacing counted."""
+        """Seed the layout at the region center. A stop can select a different optical setup with a smaller shared
+        field of view, so recompute the layout until it accounts for every setup the stops select."""
         state, scan, region = self._state, self._config.scan, task.region
         followers = [d for d, r in state.positions.items() if isinstance(r, StageFollowRule)]
         middle: dict[SpecimenAxis, float] = {axis: region.extent(axis).middle for axis in ("z", "y", "x")}
@@ -269,9 +262,8 @@ class Planner:
     def _volumes(
         self, task: SPIMTask, planned: PlannedTask, footprints: Mapping[FootprintId, Footprint]
     ) -> list[Volume]:
-        """The volumes that a run of ``task`` follows, in the order they run. With ``alternate`` on the scan axis,
-        every 2nd stop runs from the far end back, over the same frame positions; both orders pass each stop's place
-        on the tile path, so a stop's direction is the same for every profile."""
+        """Alternating scans reverse at odd-numbered stops (counting from zero). Each profile therefore scans a given
+        stop in the same direction under either iteration order."""
         scan, tiled = self._config.scan, self._config.scan.tiled()
         alternate = task.path.scan.get(scan.axis) == "alternate"
 
@@ -302,15 +294,12 @@ class Planner:
         stage: Mapping[SpecimenAxis, float],
         previous: Mapping[DeviceId, AxisPosition],
     ) -> _Setup:
-        """The position of each device that follows the stage, with the stage at ``stage``."""
         at = self._state.positions_at(stage, previous)
         return tuple((d, at[d]) for d in followers)
 
     def _footprints(
         self, task: SPIMTask, followers: Mapping[DeviceId, AxisPosition]
     ) -> dict[ProfileId, dict[DeviceId, Footprint]]:
-        """Each camera's footprint for each profile of ``task``, with the devices that follow the stage at
-        ``followers``."""
         picks = {**self._fixed, **followers}
         found: dict[ProfileId, dict[DeviceId, Footprint]] = {}
         for profile_id in task.profiles:
@@ -373,9 +362,8 @@ class Planner:
     def _tile_positions(
         self, region: Region, task: TaskDefaults, tile: Mapping[SpecimenAxis, Span]
     ) -> list[dict[SpecimenAxis, float]]:
-        """The stage position on each tiled axis of every stop, in the order they run. ``tile`` is what every camera
-        sees around the stage position. Tiles overlap by the task's overlap, and the ones that miss the region are left
-        out."""
+        """Explicit points supply tile centers in input order. For a grid, use the requested overlap to space centers
+        and drop tiles that miss the region after rounding their stage positions."""
         tiled = self._config.scan.tiled()
         outline = region.outline
         if isinstance(outline, ExplicitPoints):

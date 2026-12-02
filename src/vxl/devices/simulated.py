@@ -44,20 +44,17 @@ class SimulatedWiring(Device, kind="generic"):
         self._devices: dict[str, Device] = {}
 
     def register(self, device: Device) -> None:
-        """Make ``device`` findable by its name."""
         self._devices[device.id] = device
 
     def device(self, device_id: str) -> Device | None:
-        """The registered device named ``device_id``, if any."""
         return self._devices.get(device_id)
 
     def devices(self) -> list[Device]:
-        """Every registered device."""
         return list(self._devices.values())
 
     def turns(self, device_id: str, pin: str, volts: list[float]) -> list[tuple[int, bool]]:
-        """The samples of 1 repeating cycle of ``volts`` on ``pin`` where its digital wire turns on or off. Empty
-        when no digital wire leaves that pin."""
+        """Return (sample index, new level) at each digital transition in a repeating cycle. Sample zero
+        follows the last sample. An unwired pin or an analog wire produces no transitions."""
         found = self._thresholds.get((device_id, pin))
         if found is None or not volts:
             return []
@@ -66,7 +63,7 @@ class SimulatedWiring(Device, kind="generic"):
         return [(index, on[index]) for index in range(len(on)) if on[index] != on[index - 1]]
 
     def send(self, device_id: str, pin: str, on: bool) -> None:
-        """``pin`` of ``device_id`` turns on or off."""
+        """Notify listeners synchronously on the sending thread."""
         with self._lock:
             listeners = [
                 listener for end in self._ends.get((device_id, pin), []) for listener in list(self._listeners[end])

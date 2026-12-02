@@ -86,6 +86,7 @@ class InstrumentRouter(APIRouter):
     def __init__(self, instrument: Instrument[Any, Any, Any], *, lease: Lease | None = None) -> None:
         super().__init__(responses=ProblemDetails.described(), redirect_slashes=False)
         self._kind = type(instrument)
+        self._name = instrument.name
         self._view = instrument.view
         self._interface = HttpInstrumentInterface.of(instrument.interface, self._kind.state_cls)
         self._lease: Lease = lease or (lambda: contextlib.nullcontext(instrument))
@@ -228,7 +229,7 @@ class InstrumentRouter(APIRouter):
 
     async def _page(self) -> JSONResponse:
         """The API page of these routes, with the models that the operations name."""
-        page = get_openapi(title=self._view.value.config.name, version="1", routes=self.routes)
+        page = get_openapi(title=self._name, version="1", routes=self.routes)
         page.setdefault("components", {}).setdefault("schemas", {}).update(self._schemas)
         return JSONResponse(page)
 

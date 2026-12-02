@@ -6,6 +6,7 @@
 
   interface Props {
     data: unknown;
+    /** Highlight differences on keys present in data. Removed keys have no row of their own. */
     baseline?: unknown;
     expandDepth?: number;
     /** Keep the top level open, with no caret. */

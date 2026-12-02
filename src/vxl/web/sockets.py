@@ -18,10 +18,9 @@ from vxl.web.feed import FeedConnection, FeedRelay, FrameMessage, StateMessage
 
 
 class FeedSockets:
-    """The state socket and the frame socket of a relay, as routes of a Starlette or FastAPI app:
-    ``<prefix>/feed/state`` sends each state message as JSON text, and ``<prefix>/feed/frames`` sends each frame
-    message as 1 VXFP packet. A message is written 1 time for the readers that get it together. A reader sends
-    nothing. While the relay is closed, both refuse a reader with ``503``, which a reader takes as "try again"."""
+    """Serve JSON state messages at ``<prefix>/feed/state`` and binary VXFP messages at
+    ``<prefix>/feed/frames``. Each socket streams updates to its reader. A closed relay refuses the
+    handshake with HTTP 503 until a full state message reopens it."""
 
     def __init__(self, relay: FeedRelay) -> None:
         self._relay = relay
@@ -29,7 +28,6 @@ class FeedSockets:
         self._packet: tuple[FrameMessage, bytes] | None = None
 
     def routes(self, prefix: str = "") -> list[WebSocketRoute]:
-        """The 2 socket routes, under ``prefix``."""
         return [
             WebSocketRoute(f"{prefix}/feed/state", self._state),
             WebSocketRoute(f"{prefix}/feed/frames", self._frames),

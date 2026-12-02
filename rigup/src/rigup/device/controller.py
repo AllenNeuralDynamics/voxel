@@ -1,5 +1,3 @@
-"""The controller that runs a device's operations, property access and streaming."""
-
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Mapping
@@ -28,9 +26,8 @@ _NO_VALUE = object()
 class DeviceController[D: "Device"]:
     """Run a device's operations and property access on its own thread, and stream its properties.
 
-    A fact is read from the device once and cached; later reads return the cached value.
-
-    Subclass for device-specific behaviour. A device is owned by one open controller at a time."""
+    One open controller owns the device. Synchronous driver calls occupy its thread until they return.
+    Other calls can run while an async driver operation is suspended. Facts are cached after a successful read."""
 
     __default_streaming: ClassVar[dict[StreamTier, float]] = {"fast": 0.05, "normal": 1.0, "slow": 10.0}
 
@@ -46,7 +43,6 @@ class DeviceController[D: "Device"]:
         self._device = device
         self._publish_typed_fn: PublishTypedFn | None = None
         self._publish_bytes_fn: PublishBytesFn | None = None
-        # Most hardware libraries are not thread-safe, so everything that touches the device runs on one thread.
         check_pairing(type(device), type(self))
         self._device_loop = DeviceLoop(device.id)
         try:
@@ -229,6 +225,7 @@ class DeviceController[D: "Device"]:
                 await asyncio.sleep(interval)
 
     async def close(self) -> None:
-        """Stop streaming, dispose of the device on its thread, then end the thread. A second call does nothing."""
+        """Stop polling and close the device loop. If a synchronous driver call stays stuck through shutdown,
+        the loop logs a warning and cleanup returns without waiting for that thread to exit."""
         await self.stop_streaming()
         await asyncio.to_thread(self._device_loop.close, self._device.dispose)

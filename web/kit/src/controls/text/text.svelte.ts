@@ -5,9 +5,9 @@ import type { StringModel } from '../models.svelte';
 
 type ValueSource = {
   value: string | null | undefined;
-  /** Runs on Enter or blur, or on each key press with `live`. A failed save shows a toast and puts back `value`. */
+  /** Blur commits a draft. Enter also commits a text box, and Ctrl+Enter or Cmd+Enter commits a text area. */
   onChange: (value: string) => unknown;
-  /** Holds the edit queue from the first key press. The returned function ends the hold. */
+  /** Acquire an edit hold on the first input. Commit, cancellation or component teardown releases it. */
   onEditStart?: () => () => void;
   model?: never;
 };
@@ -20,7 +20,7 @@ type ModelSource = {
 };
 
 export type TextProps = (ValueSource | ModelSource) & {
-  /** Sends each key press. Enter and Esc then go to the form or dialog. */
+  /** Send each input event immediately, including paste. The editor leaves Enter and Escape to the surrounding UI. */
   live?: boolean;
   placeholder?: string;
   disabled?: boolean;

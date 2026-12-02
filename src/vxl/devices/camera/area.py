@@ -107,7 +107,6 @@ class AreaCameraController(CameraController["AreaCamera"], streaming={"fast": 0.
         self._task_kind: Literal["batch", "close"] | None = None
         self._batch = 0
         self._publish_tasks: dict[LiveLayer, asyncio.Task[None]] = {}
-        # Preview-publish counters (best-effort publish is skip-if-busy); reported per image.
         self._ram = self._system.ram
         self._ram.reserve(self.device.id, weight=1.0)
 
@@ -220,7 +219,6 @@ class AreaCameraController(CameraController["AreaCamera"], streaming={"fast": 0.
         if self._mode != CameraMode.IDLE:
             raise RuntimeError(f"Cannot start preview: camera in {self._mode} mode")
 
-        # start() lazily allocates the buffer, configures the trigger, and begins (frame_count=None → infinite).
         await self._run(
             lambda: self.device.start(frame_count=None, trigger_mode=trigger_mode, trigger_polarity=trigger_polarity)
         )
@@ -498,6 +496,9 @@ class AreaCameraController(CameraController["AreaCamera"], streaming={"fast": 0.
 
 
 class AreaCamera(Camera, kind=DeviceType.AREA_CAMERA, controller=AreaCameraController):
+    """Driver interface for rectangular frames. ROI coordinates refer to the unbinned sensor, while frame
+    destinations use the current ROI and binning."""
+
     trigger_mode: TriggerMode = TriggerMode.OFF
     trigger_polarity: TriggerPolarity = TriggerPolarity.RISING_EDGE
 
@@ -513,29 +514,27 @@ class AreaCamera(Camera, kind=DeviceType.AREA_CAMERA, controller=AreaCameraContr
     @stream()
     @abstractmethod
     def pixel_format(self) -> PixelFormat:
-        """Get the pixel format of the camera."""
+        """Sample format reported by the camera, including the number of valid bits."""
 
     @pixel_format.setter
     @abstractmethod
-    def pixel_format(self, pixel_format: str) -> None:
-        """Set the pixel format of the camera."""
+    def pixel_format(self, pixel_format: str) -> None: ...
 
     @property
     @stream()
     def pixel_type(self) -> Dtype:
-        """Get the pixel type of the camera."""
+        """Array storage dtype. Formats with 10, 12, or 14 valid bits use a 16-bit element."""
         return PIXEL_FMT_TO_DTYPE[cast("PixelFormat", str(self.pixel_format))]
 
     @integer(options=BINNING_OPTIONS)
     @stream()
     @abstractmethod
     def binning(self) -> int:
-        """Get the binning mode of the camera. Integer value, e.g. 2 is 2x2 binning."""
+        """Sensor pixels per output pixel along each axis. A value of 2 combines a 2 by 2 region."""
 
     @binning.setter
     @abstractmethod
-    def binning(self, binning: int) -> None:
-        """Set the binning mode of the camera. Integer value, e.g. 2 is 2x2 binning."""
+    def binning(self, binning: int) -> None: ...
 
     @number()
     @stream(label="Exposure Time", units="ms")
@@ -545,19 +544,17 @@ class AreaCamera(Camera, kind=DeviceType.AREA_CAMERA, controller=AreaCameraContr
 
     @exposure_time_ms.setter
     @abstractmethod
-    def exposure_time_ms(self, exposure_time_ms: float) -> None:
-        """Set the exposure time of the camera in ms."""
+    def exposure_time_ms(self, exposure_time_ms: float) -> None: ...
 
     @number()
     @stream(label="Frame Rate", units="Hz")
     @abstractmethod
     def frame_rate_hz(self) -> float:
-        """Get the frame rate of the camera in Hz."""
+        """Configured or estimated frame rate. Support for direct adjustment depends on the driver."""
 
     @frame_rate_hz.setter
     @abstractmethod
-    def frame_rate_hz(self, value: float) -> None:
-        """Set the frame rate of the camera in Hz."""
+    def frame_rate_hz(self, value: float) -> None: ...
 
     # ==================== Sensor ROI ====================
 
@@ -573,11 +570,7 @@ class AreaCamera(Camera, kind=DeviceType.AREA_CAMERA, controller=AreaCameraContr
     @stream(label="ROI Grid")
     @abstractmethod
     def roi_grid(self) -> ROIGrid:
-        """Hardware constraints for the sensor ROI.
-
-        Returns the valid size ranges (min/max/step) for each axis.
-        These are dynamic — they may change with binning mode.
-        """
+        """Valid ROI sizes and alignment in sensor pixels at the current binning."""
 
     @property
     @stream(label="Sensor ROI")
@@ -587,13 +580,8 @@ class AreaCamera(Camera, kind=DeviceType.AREA_CAMERA, controller=AreaCameraContr
 
     @action(label="Update ROI")
     def update_roi(self, roi: AreaROI, *, snap: bool = True) -> AreaROI:
-        """Set sensor ROI. Returns the actual applied ROI.
-
-        Args:
-            roi: Desired ROI in physical sensor pixels (pre-binning).
-            snap: If True (default), clamp and align to hardware grid.
-                  If False, raise ValueError if ROI doesn't conform.
-        """
+        """Apply a region in unbinned sensor pixels and read it back from the camera. With ``snap=False``,
+        raise ``ValueError`` before changing the camera if the region falls outside the grid."""
         grid = self.roi_grid
         snapped = roi.snap(grid)
         if not snap and roi != snapped:
@@ -609,7 +597,7 @@ class AreaCamera(Camera, kind=DeviceType.AREA_CAMERA, controller=AreaCameraContr
     @property
     @stream(label="Frame Size", units="px")
     def frame_size_px(self) -> IVec2D:
-        """Get the image size in pixels (post-binning frame coordinates)."""
+        """Output dimensions after cropping and binning."""
         roi = self.roi
         b = int(self.binning)
         return IVec2D(y=roi.h // b, x=roi.w // b)
@@ -617,13 +605,13 @@ class AreaCamera(Camera, kind=DeviceType.AREA_CAMERA, controller=AreaCameraContr
     @property
     @stream(label="Frame Size", units="MB")
     def frame_size_mb(self) -> float:
-        """Get the size of the camera image in MB."""
+        """Storage for one unpacked output frame, in decimal megabytes."""
         return (self.frame_size_px.x * self.frame_size_px.y * self.pixel_type.itemsize) / 1_000_000
 
     @property
     @stream(label="Frame Area", units="µm")
     def frame_area_um(self) -> Vec2D:
-        """Get the physical frame size in micrometers."""
+        """Physical extent of the ROI at the sensor, before optical magnification."""
         roi, pixel = self.roi, self.sensor.pixel_um
         return Vec2D(x=roi.w * pixel.x, y=roi.h * pixel.y)
 
@@ -631,18 +619,10 @@ class AreaCamera(Camera, kind=DeviceType.AREA_CAMERA, controller=AreaCameraContr
     @stream("fast")
     @abstractmethod
     def stream_info(self) -> StreamInfo | None:
-        """Return a dictionary of the acquisition state or None if not acquiring.
-
-        - Frame Index - frame number of the acquisition
-        - Input Buffer Size - number of free frames in buffer
-        - Output Buffer Size - number of frames to grab from buffer
-        - Dropped Frames - number of dropped frames
-        - Data Rate [MB/s] - data rate of acquisition
-        - Frame Rate [fps] - frames per second of acquisition
-        """
+        """Acquisition telemetry when available. Buffer sizes count frames."""
 
     def effective_pixel_size_um(self, magnification: float = 1.0) -> Vec2D:
-        """Physical size of each output pixel in µm, accounting for binning."""
+        """Size of a binned pixel at the specimen, given the optical magnification."""
         b = int(self.binning)
         pixel = self.sensor.pixel_um
         return Vec2D(x=pixel.x * b, y=pixel.y * b) / magnification
@@ -657,7 +637,7 @@ class AreaCamera(Camera, kind=DeviceType.AREA_CAMERA, controller=AreaCameraContr
 
     @abstractmethod
     def _start(self, frame_count: int | None = None) -> None:
-        """Begin acquiring ``frame_count`` frames (None = until stopped). Driver primitive for start()."""
+        """Start capture with the configured trigger. A count of ``None`` requests continuous acquisition."""
 
     @abstractmethod
     def _allocate_buffer(self) -> None:
@@ -683,16 +663,8 @@ class AreaCamera(Camera, kind=DeviceType.AREA_CAMERA, controller=AreaCameraContr
         trigger_mode: TriggerMode = TriggerMode.ON,
         trigger_polarity: TriggerPolarity = TriggerPolarity.RISING_EDGE,
     ) -> None:
-        """Start the camera to acquire a certain number of frames.
-
-        If frame number is not specified, acquires infinitely until stopped.
-        Initializes the camera buffer.
-
-        Arguments:
-            frame_count: The number of frames to acquire. If None, acquires indefinitely until stopped.
-            trigger_mode: The trigger mode to use. Defaults to TriggerMode.ON.
-            trigger_polarity: The trigger polarity to use. Defaults to None.
-        """
+        """Reuse the capture buffers if allocated, apply the trigger settings, then start acquisition.
+        A finite frame count is a request to the driver. The batch controller also counts frames and calls ``stop``."""
         if not self._buffer_allocated:
             self.allocate_buffer()
         self.trigger_mode = trigger_mode
@@ -702,7 +674,8 @@ class AreaCamera(Camera, kind=DeviceType.AREA_CAMERA, controller=AreaCameraContr
         self._start(frame_count)
 
     def grab_frame(self, *, out: np.ndarray) -> None:
-        """Populate a validated caller-owned frame destination."""
+        """Fill a writable, C-contiguous array in native byte order. Its shape must be (height, width) after
+        binning and its dtype must match ``pixel_type``."""
         expected_shape = (self.frame_size_px.y, self.frame_size_px.x)
         expected_dtype = np.dtype(self.pixel_type.dtype)
         if out.shape != expected_shape:

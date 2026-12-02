@@ -47,15 +47,19 @@ class WireSamples:
 
 @dataclass(frozen=True)
 class Rendered:
-    """Each wire's samples during 1 timeline, and the problems in them."""
+    """Sample buffers for one generator cycle. Buffers may be present alongside errors
+    so a client can display the waveform that failed a timing or limit check.
+    """
 
     wires: dict[WireName, WireSamples]
     problems: Problems
 
 
 def render(timeline: Timeline, wires: Mapping[WireName, WireConfig]) -> Rendered:
-    """Each wire's samples during 1 timeline, and the problems in them. A signal that the timeline's own checks reject
-    is left out."""
+    """Render one cycle for the wires named in the timeline. Check :meth:`Timeline.problems`
+    first for signal and wiring errors. Rendering checks the sampled output, including
+    pulse timing, motion and calibration limits. Inspect the returned problems before loading the cycle.
+    """
     rate, n = float(timeline.sample_rate), timeline.samples
     found = Problems()
     if abs(timeline.duration * rate - n) > 1e-6:
@@ -359,8 +363,9 @@ def tune(
 
 @dataclass(frozen=True)
 class Tuning:
-    """1 number of a signal as a tuning knob turns it: its value now and its unit, and the bounds and step that
-    :func:`tune` keeps it to. ``step`` is ``None`` for bounds with no end."""
+    """Current knob setting in the units accepted by :func:`tune`. A ``None`` step
+    means the value is clamped to its bounds without rounding to an increment.
+    """
 
     value: float
     unit: str

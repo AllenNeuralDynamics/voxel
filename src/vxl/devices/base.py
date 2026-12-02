@@ -31,17 +31,13 @@ def _check_pin_name(value: str) -> str:
 
 
 PinName = Annotated[str, AfterValidator(_check_pin_name)]
+"""Hardware terminal name, including slash-separated paths such as ``port0/line1``."""
 
 DeviceId = Annotated[str, identifier("Device ID")]
-"""The name of a device of the rig."""
-"""The name of a pin as on the hardware, such as ``ao0``, or ``port0/line1`` when the hardware names it in parts."""
 
 
 class Pin(FrozenModel):
-    """A pin of a device: 1 contact that carries 1 signal, named as on the hardware, such as ``ao0`` or ``ttl_out``.
-    A wire leaves from a pin that sends and reaches pins that receive; an ``in_out`` pin does both. An ``analog`` pin
-    carries any voltage in its range; a ``digital`` pin is only on or off. A device that has pins lists them in a
-    ``pins`` property."""
+    """A physical terminal in the rig wiring. Its direction is relative to the device that declares it."""
 
     name: PinName
     direction: Literal["in", "out", "in_out"]

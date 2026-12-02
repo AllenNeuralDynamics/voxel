@@ -1,4 +1,4 @@
-"""The files of an instrument: ``rig.yaml``, ``default.yaml`` and ``state.json``."""
+"""The hardware and optical layout shared by all profiles in an instrument folder."""
 
 import secrets
 from collections.abc import Mapping
@@ -24,9 +24,6 @@ _ID_ALPHABET = "0123456789abcdefghjkmnpqrstvwxyz"
 InstrumentId = Annotated[str, Field(pattern=f"^[0-7][{_ID_ALPHABET}]{{25}}$")]
 """128 random bits in 26 characters, safe in URLs and file names."""
 
-InstrumentName = Annotated[str, Field(min_length=1, max_length=32)]
-"""A label for people."""
-
 InstrumentModel = Annotated[str, Field(min_length=1, max_length=64)]
 """The lab's own label for the kind of instrument, such as ``exaSPIM`` or ``exaspim.v2``."""
 
@@ -45,16 +42,16 @@ class _NotDefault:
 
 
 NotDefault = _NotDefault()
-"""The mark of a state field that is about the specimen on the stage, and not about the instrument. Such a field is
-never saved as a default: ``plan: Annotated[list[Task], NotDefault]``."""
+"""Mark a specimen-specific state field with ``Annotated`` to exclude it from saved instrument defaults."""
 
 
 # === Stage and Specimen space ===
 
 
 class StageAxis(FrozenModel):
-    """1 specimen axis: the ``device`` that drives it, and the ``specimen`` range, in µm, where the specimen can be
-    imaged on it. Without ``specimen``, the device's own limits bound imaging."""
+    """Assign a stage device to a specimen axis. An optional ``specimen`` range in µm
+    restricts imaging within the device's travel limits.
+    """
 
     device: DeviceId
     specimen: Span | None = None
@@ -68,7 +65,7 @@ class StageAxis(FrozenModel):
 
 
 class Stage(FrozenModel):
-    """Each specimen axis of the instrument."""
+    """Map specimen coordinates to the devices that move the stage."""
 
     x: StageAxis
     y: StageAxis
@@ -76,7 +73,6 @@ class Stage(FrozenModel):
 
     @staticmethod
     def axes() -> tuple[SpecimenAxis, ...]:
-        """The specimen axes, in order."""
         return ("x", "y", "z")
 
     def axis(self, axis: SpecimenAxis) -> StageAxis:
@@ -86,7 +82,6 @@ class Stage(FrozenModel):
         return self.axis(axis).device
 
     def devices(self) -> dict[SpecimenAxis, DeviceId]:
-        """The device of each axis."""
         return {axis: self.device(axis) for axis in self.axes()}
 
 
@@ -97,17 +92,17 @@ _RESERVED_PREFIX = "__"  # the names of the devices that Voxel adds to a rig its
 
 
 class InstrumentConfig(RigConfig, frozen=True):
-    """An instrument's ``rig.yaml``: who the instrument is and what is on its bench. The ID is made when the
-    instrument is created and never changes. ``target`` names the class that runs the instrument. The parts of the
-    rig give the light path its facts: a :class:`~vxl.parts.Filter` its band, an :class:`~vxl.parts.Objective`
-    its magnification. ``autosave``
-    names, for each device, the properties that a change by a person saves in the active profile: a list of
-    names, or ``*`` for each property that can be written."""
+    """The installation described by ``rig.yaml``. Its ID is written into the file when the instrument is created, or
+    the first time it opens; the instrument's name is its folder's name. ``target`` selects the instrument class.
+    Optical paths take their filter bands and objective magnifications from the parts installed on the rig.
+
+    For devices on the active profile's light paths, ``autosave`` selects which operator
+    property edits are saved back to that profile. Use ``*`` for all writable properties.
+    """
 
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
 
-    id: InstrumentId
-    name: InstrumentName
+    id: InstrumentId | None = None
     model: InstrumentModel | None = None
     target: InstrumentTarget
     stage: Stage
@@ -116,7 +111,7 @@ class InstrumentConfig(RigConfig, frozen=True):
     autosave: dict[DeviceId, Literal["*"] | list[str]] = Field(default_factory=dict)
 
     def problems(self) -> Problems:
-        """Return the problems of the bench that the file shows."""
+        """Check device and part references against the rig declaration. Pin capabilities are checked at open."""
         devices, parts = self.all_devices, self.parts
         problems = self._name_problems()
         problems += self.wiring.problems(devices=devices, parts=parts).under("wiring")

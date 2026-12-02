@@ -32,7 +32,7 @@ from vxl.devices.axes.discrete.base import DiscreteAxisState
 from vxl.devices.axes.discrete.handle import DiscreteAxisHandle
 from vxl.devices.base import DeviceId, DeviceType
 from vxl.devices.signals.generator.base import Cycle, InputEdges, OwnClock, SampleEnvelope
-from vxl.instrument.config import InstrumentConfig
+from vxl.instrument.config import InstrumentConfig, InstrumentId
 from vxl.instrument.geometry import camera_frame
 from vxl.instrument.hal import HAL, DeviceView
 from vxl.instrument.interface import InstrumentInterface, check_operations
@@ -193,19 +193,25 @@ class Instrument[C: InstrumentConfig, S: InstrumentState, V: InstrumentView = In
     ) -> None:
         """Construct the instrument of ``folder`` without opening hardware. ``run_folder`` names the folder of each
         of its runs under the storage root. Raise :class:`StartupError` when the folder has a fatal problem, and
-        :class:`TypeError` when another class runs it. Its errors are issues of the open instrument, which refuse a
-        start."""
+        :class:`TypeError` when another class runs it. A rig with no ``id`` is refused:
+        :meth:`InstrumentFolder.instrument` writes one first. Its errors are issues of the open instrument, which
+        refuse a start."""
         config, default = folder.rig.model, folder.default.model
         if (blocking := folder.problems.fatal()) or config is None or default is None:
             raise StartupError(blocking)
+        if config.id is None:
+            msg = f"{folder.home / 'rig.yaml'} has no id"
+            raise StartupError([Problem(code="rig.no_id", msg=msg, loc=("rig", "id"), level=Level.FATAL)])
         if folder.kind is not None and not isinstance(self, folder.kind):
             raise TypeError(f"{folder.home} is run by {folder.kind.__name__}, not by {type(self).__name__}")
         self._config = config
+        self._id: InstrumentId = config.id
+        self._name = folder.name
         self._store = InstrumentStore(folder.home, config, default, folder.state.model or default)
         self._records = records
         self._system = system
         self._run_folder = PathTemplate(run_folder)
-        self._hal = HAL(config)
+        self._hal = HAL(config, folder.name)
         self._scheduler = ActivityScheduler(self._devices_resource_map(config))
         self._remote_stores = Cell[dict[str, Remote]]({})
         self._history = UndoHistory()
@@ -222,6 +228,11 @@ class Instrument[C: InstrumentConfig, S: InstrumentState, V: InstrumentView = In
         self._alerts: Computed[tuple[Alert, ...]] | None = None
         self._tuning: Computed[tuple[TuningKnobView, ...]] | None = None
         self._view: Computed[V] | None = None
+
+    @property
+    def name(self) -> str:
+        """The name of the instrument's folder, without its ``.voxel`` suffix."""
+        return self._name
 
     @property
     def config(self) -> C:
@@ -403,7 +414,7 @@ class Instrument[C: InstrumentConfig, S: InstrumentState, V: InstrumentView = In
         run_values = {
             PathTemplate.START_TIME: started,
             PathTemplate.ACQUISITION: name,
-            PathTemplate.INSTRUMENT: self._config.name,
+            PathTemplate.INSTRUMENT: self._name,
         }
         placeholders = {PathTemplate.START_TIME: "{start time}"} if started is None else None
         run = self._run_folder.fill(run_values, placeholders)
@@ -1077,7 +1088,7 @@ class Instrument[C: InstrumentConfig, S: InstrumentState, V: InstrumentView = In
         """Everything a client can ask this instrument, and the JSON Schema of its view."""
         kind = type(self)
         return InstrumentInterface(
-            id=self._config.id,
+            id=self._id,
             kind=f"{kind.__module__}.{kind.__qualname__}",
             operations=dict(self.operations),
             view=self.view_cls.model_json_schema(),

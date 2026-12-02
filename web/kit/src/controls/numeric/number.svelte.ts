@@ -25,7 +25,7 @@ type RangeLimits = Omit<NumberLimits, 'min' | 'max'> & { min: number; max: numbe
 type ValueSource<Limits, Clearable extends boolean> = Limits & {
   /** No value shows an empty box. */
   value: number | null | undefined;
-  /** Gets each change. The edit info groups the changes of 1 edit into 1 undo step. */
+  /** Continuous edits can share an edit ID so the caller can group their writes into one undo step. */
   onChange: (value: Clearable extends true ? number | null : number, edit: EditContext) => unknown;
   /** Clearing the box sends `null`. Without it, clearing the box puts back the last value. */
   clearable?: Clearable;
@@ -166,8 +166,8 @@ export class PageNumber extends NumericModel {
 }
 
 /**
- * A control gives its model to the parts that it uses, so they all show and change 1 value. Call it while a control
- * starts; it decides between `value` and `model` then.
+ * Choose the model once during component initialization. Pass the result to each part of a compound control so
+ * its text field, buttons and drag target share one edit.
  */
 export function useNumberModel(props: () => PageSource & { model?: NumericModel }): NumericModel {
   const { model } = props();
@@ -208,9 +208,8 @@ const MAX_DIGITS = 6;
 const DEFAULT_WIDTH = 8;
 
 /**
- * The step sets the most decimals, and the limits at those decimals set the width in characters, so the box keeps its
- * size while the value changes. A value with more decimals than the step, such as one that a device sets, shows as many
- * as fit. Only `decimals` keeps trailing zeros.
+ * Format stored values in display units. Bounds and step determine a stable width in characters. Explicit
+ * `decimals` preserves trailing zeros, and NaN displays as an empty input.
  */
 export function numberDisplay(
   { step, min, max }: Pick<NumericModel, 'step' | 'min' | 'max'>,

@@ -6,12 +6,11 @@
   import { layoutPrefs } from './pane-size.svelte';
 
   /**
-   * An {@link AutoSplit} that the person can stack anyway and turn around, with 1 button that steps through the
-   * layouts: the first pane left, right, top, then bottom, or only top and bottom while the panes do not fit side by
-   * side. Each pane shows the snippet of its name.
+   * A split with a bindable layout button. When the panes fit side by side, the first pane cycles through left,
+   * top, right and bottom. In a narrow container the button swaps the stacked order.
    */
   type Props = {
-    /** The panes, in their first order. */
+    /** Initial pane order. Each key also names its content snippet. */
     panes: Record<Id, SplitPane>;
     /** Saves the order, the choice to stack, and each extent that has a default, under this key. */
     persist: string;
@@ -83,7 +82,6 @@
     aria-label={label}
     onclick={step}
   >
-    <!-- A box split in 2, the main pane's half shaded, turned to the side it sits on now. -->
     <svg class="size-4" viewBox="0 0 24 24" aria-hidden="true">
       <g transform="rotate({ROTATION[side]} 12 12)" stroke="currentColor" stroke-width="2" fill="none">
         <rect x="3" y="3" width="7.5" height="18" fill="currentColor" fill-opacity="0.75" stroke="none" />

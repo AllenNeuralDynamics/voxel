@@ -22,7 +22,9 @@ from vxl.instrument.samples import render
 from vxl.instrument.signals import Timeline
 from vxl.instrument.state import InstrumentState, StageFollowRule, Task
 from vxl.instrument.store import ABSENT, InstrumentStore, Merge
+from vxl.records import Records
 from vxl.station.errors import NotFoundError, RejectedError, StartupError
+from vxl.system import System
 
 from .support import basic, codes, load, problems, profile, rig, simulated, template
 
@@ -49,13 +51,28 @@ def test_a_template_makes_instruments_with_new_ids(tmp_path: Path) -> None:
     assert left is not None
     assert right is not None
     assert left.id != right.id
-    assert (left.name, left.model, first.name) == ("left", "bench.v1", "left")
+    assert (left.model, first.name) == ("bench.v1", "left")
+
+
+def test_a_handwritten_rig_gets_its_id_the_first_time_it_opens(tmp_path: Path) -> None:
+    home = InstrumentFolder.create(template(rig()), "left", tmp_path).home
+    rig_file = home / "rig.yaml"
+    rig_file.write_text("".join(line for line in rig_file.read_text().splitlines(True) if not line.startswith("id:")))
+    folder = InstrumentFolder.read(home)
+    assert (folder.ok, folder.rig.data.get("id")) == (True, None)
+
+    records = Records(tmp_path / "records.sqlite3", resolve_root=lambda _spec: tmp_path)
+    system = System(store=tmp_path / "data", scratch=tmp_path / "scratch", remotes={}, max_ram_fraction=0.1)
+    first = folder.instrument(records=records, system=system)
+    again = InstrumentFolder.read(home).instrument(records=records, system=system)
+    assert first.interface.id == again.interface.id == load_yaml(rig_file)["id"]
+    assert first.name == "left"
 
 
 def test_a_folder_keeps_the_content_of_each_file(tmp_path: Path) -> None:
     folder = InstrumentFolder.create(template(rig()), "left", tmp_path)
     assert ((folder.rig.model is not None), (folder.default.model is not None), folder.ok) == (True, True, True)
-    assert folder.rig.data["name"] == "left"
+    assert ("id" in folder.rig.data, "name" in folder.rig.data) == (True, False)
     assert set(folder.default.data) == {"profiles"}
     # No state.json: no content and no problem, and the instrument starts from its defaults.
     assert (folder.state.data, (folder.state.model is not None), list(folder.problems)) == (None, False, [])
@@ -73,9 +90,9 @@ def test_a_folder_with_a_bad_file_keeps_the_others(tmp_path: Path) -> None:
     good, good_default = (home / "rig.yaml").read_text(), (home / "default.yaml").read_text()
 
     # A value that the rig's checks refuse: the rig has content and no model, and the default is read, not checked.
-    (home / "rig.yaml").write_text(good.replace("name: left", "name: " + "x" * 33))
+    (home / "rig.yaml").write_text(good.replace("model: bench.v1", "model: " + "x" * 65))
     folder = InstrumentFolder.read(home)
-    assert (folder.ok, (folder.rig.model is not None), folder.rig.data["name"]) == (False, False, "x" * 33)
+    assert (folder.ok, (folder.rig.model is not None), folder.rig.data["model"]) == (False, False, "x" * 65)
     assert {problem.loc[0] for problem in folder.problems} == {"rig"}
     assert ((folder.default.model is not None), set(folder.default.data)) == (False, {"profiles"})
 
@@ -83,10 +100,10 @@ def test_a_folder_with_a_bad_file_keeps_the_others(tmp_path: Path) -> None:
     (home / "rig.yaml").write_text(good.replace("target: ", "target: nothing.here."))
     folder = InstrumentFolder.read(home)
     assert (folder.kind, (folder.rig.model is not None), folder.problems.codes()) == (None, False, ["rig.target"])
-    assert folder.rig.data["name"] == "left"
+    assert folder.rig.data["model"] == "bench.v1"
 
     # Text that is not YAML: no content, and the other files are still read.
-    (home / "rig.yaml").write_text("name: [left")
+    (home / "rig.yaml").write_text("model: [bench")
     (home / "default.yaml").write_text("profiles: {gfp: [")
     folder = InstrumentFolder.read(home)
     assert (folder.rig.data, folder.default.data) == (None, None)
@@ -111,7 +128,7 @@ def test_a_folder_with_a_bad_file_keeps_the_others(tmp_path: Path) -> None:
 def test_a_template_has_no_id(tmp_path: Path) -> None:
     data = rig()
     with_identity = template(data)
-    with_identity["rig"] |= {"id": data["id"], "name": data["name"]}
+    with_identity["rig"] |= {"id": data["id"], "name": "left"}
     with pytest.raises(RejectedError, match="a template has no id and no name"):
         InstrumentFolder.create(with_identity, "left", tmp_path)
 

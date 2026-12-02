@@ -13,8 +13,8 @@ from vxlib.imaging.writer import FrameLease
 
 from .protocol import LiveFrame, LiveLayer, LiveViewport, ValidBits
 
-OVERVIEW_WIDTH = 2048  # overview output width (the overview is the main view)
-RENDER_CAP = 2048  # max width of a single coherent viewport-image render (rendered on demand, not per frame)
+OVERVIEW_WIDTH = 2048
+RENDER_CAP = 2048
 # Fraction each axis grows beyond the viewport so small pans stay covered without a re-render. Its area cost
 # is quadratic in 1 + 2*margin, so keep it small while retaining a little coverage during interaction.
 OVERSCAN_MARGIN = 0.05
@@ -96,11 +96,8 @@ class _LiveSource:
 
 
 class LiveGenerator:
-    """Generates the overview frame and the zoomed viewport image from raw camera frames.
-
-    The overview is always generated at `target_width`. The viewport image is one coherent crop
-    (expanded by overscan) at the display resolution, replacing the old pyramid tiles.
-    """
+    """Generate a full-frame overview and, when zoomed, a crop with overscan. Both preserve native pixels
+    up to their respective width limits."""
 
     def __init__(
         self,
@@ -142,13 +139,9 @@ class LiveGenerator:
         return None
 
     def submit_frame(self, frame: np.ndarray | FrameLease, idx: int, *, valid_bits: ValidBits = 16) -> None:
-        """Process a new raw frame: dispatch overview and viewport work in the background.
-
-        The viewport uses cancel-stale (latest viewport invalidates prior work). Overview
-        uses skip-if-busy — if the previous overview hasn't finished, drop this
-        frame's preview rather than queueing. Returns immediately so callers
-        (preview loop, acquisition grab loop) are not gated by preview work.
-        """
+        """Retain the source for idle zoom and schedule rendering. Callers must leave the array intact.
+        Passing a writer lease transfers responsibility for closing it once the cache and workers release it.
+        A busy overview skips the new capture. The newest viewport request supersedes earlier work."""
         source = _LiveSource(frame)
         previous = self._current_source
         self._frame_idx = idx
@@ -194,7 +187,7 @@ class LiveGenerator:
                 )
             )
         else:
-            self.health.record_overview_drop()  # Gate 1 drop: prior overview still generating
+            self.health.record_overview_drop()
         if previous is not None:
             previous.release()
 
@@ -220,7 +213,7 @@ class LiveGenerator:
         self._overview_future = None
 
     def close(self) -> None:
-        """Shutdown the preview generator and cleanup resources."""
+        """Release the cached source and shut down the workers without waiting for active renders."""
         self.cancel_pending()
         self.clear_frame()
         self._overview_executor.shutdown(wait=False, cancel_futures=True)

@@ -49,7 +49,7 @@
   /** Picks or includes something, or sets a form option. A click calls `onChange` at once. */
   type Props = ValueProps<boolean, BoolModel> &
     Attributes & {
-      /** Shows the mixed mark, for a group where only some items are checked. A click sends true. */
+      /** Parent-controlled mixed state. Update it when the selection changes. */
       indeterminate?: boolean;
       size?: 'sm' | 'md' | 'lg';
       disabled?: boolean;
@@ -70,7 +70,6 @@
   const control = useValue<boolean>(() => ({ value, onChange, model, disabled }));
 </script>
 
-<!-- The page decides when the box stops being mixed, so the box ignores its own change to it. -->
 <Checkbox.Root
   {...attributes}
   bind:checked={() => control.value, (on) => void control.change(on)}

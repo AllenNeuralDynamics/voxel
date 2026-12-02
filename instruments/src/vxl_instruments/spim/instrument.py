@@ -173,8 +173,10 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
 
     @query(on="acquisition", verb="space")
     async def acquisition_space(self, storage: StorageSpec) -> list[StorageSpace]:
-        """What the plan would put on each disk if it started now into ``storage``: its bytes without compression,
-        the most it fills the disk at once, and the disk's free space."""
+        """Estimate how much space the current plan needs on each disk.
+
+        Each estimate gives the uncompressed image size, the peak space needed on that disk, and its free space.
+        """
         state = self._store.value
         images = self._plan.value.images(state.profiles)
         return StorageSpace.of(await self._hal.write_sizings(storage, images, state.writer))
@@ -183,14 +185,16 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
     async def start_acquisition(
         self, storage: StorageSpec, operator: str, name: str | None = None, plan_fingerprint: str | None = None
     ) -> uuid.UUID:
-        """Acquire the plan in ``planned_tasks`` in the background into ``storage``, and give back the new
-        acquisition's id once its record exists. ``name`` is the run's own, which its folder can carry. Refused while
-        an issue is an error, such as a task with no plan, no stop, a run past the stage limits (a sweep's run-up
-        included), an empty required metadata field, a folder name that cannot be written, a run folder that already
-        exists, a camera's writer short of memory, or a disk that the run would fill. With ``plan_fingerprint``, the
-        plan must still be the one that it names. The preview stops first, and every camera of the plan must be able
-        to write ``storage``. While it runs, it holds every device
-        and the state."""
+        """Start the current plan and return the acquisition ID once its record exists.
+
+        The acquisition runs in the background. Pass the displayed plan's ``plan_fingerprint`` to reject a start
+        if that plan has changed. The run folder template can include the optional ``name``.
+
+        Start checks the planned stops, stage travel (including sweep run-up), required metadata, folder names,
+        writer memory and disk space. An existing run folder also blocks Start. Before imaging, the instrument
+        stops preview and checks that every participating camera can write to ``storage``. The acquisition holds
+        all instrument devices and the saved state until it ends.
+        """
         async with self._scheduler.run("starting acquisition", requires=()):
             if self._acquisition is not None:
                 raise RejectedError("An acquisition is already running")

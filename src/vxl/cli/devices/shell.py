@@ -4,12 +4,13 @@ import cmd
 import logging
 import shlex
 import time
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable
 from contextlib import ExitStack
 from datetime import datetime
 from pathlib import Path
-from typing import Any, TextIO
+from typing import Annotated, Any, TextIO
 
+import typer
 from rich.console import Console
 from rich.logging import RichHandler
 from rich.table import Table
@@ -249,27 +250,50 @@ def _params(operation: OperationInfo) -> list[str]:
     return params
 
 
-def run(config: Path, devices: Sequence[str] = (), *, log: Path | None = None) -> int:
-    """Open the shell on the devices of ``config``, with ``devices`` open at start, and return the exit code."""
-    console = Console()
-    with ExitStack() as stack:
-        transcript = stack.enter_context(log.open("a", encoding="utf-8")) if log else None
-        output = Output(console, transcript)
-        _configure_logging(console, transcript)
-        try:
-            session = Session(load_configs(config))
-        except (OSError, ValueError) as error:
-            output.print(str(error), style="red")
-            return 1
-        if unknown := [dev_id for dev_id in devices if dev_id not in session.configs]:
-            output.print(f"Unknown devices: {', '.join(unknown)}", style="red")
-            return 1
+class DevicesCommands:
+    """The ``vxl devices`` command. Each method is 1 subcommand; its docstring is the subcommand's help."""
 
-        stack.callback(_close, session, output)
-        shell = DeviceShell(session, output)
-        shell.open(devices)
-        shell.run()
-    return 0
+    def __init__(self) -> None:
+        self.app = typer.Typer(
+            name="devices", help="Try devices without an instrument.", no_args_is_help=True, rich_markup_mode="markdown"
+        )
+        self.app.command("shell", epilog="Example: vxl devices shell ~/.voxel/instruments/demo.voxel/rig.yaml camera")(
+            self.shell
+        )
+
+    def shell(
+        self,
+        rig: Annotated[Path, typer.Argument(metavar="RIG", help="A rig file, such as an instrument's `rig.yaml`.")],
+        devices: Annotated[
+            list[str] | None,
+            typer.Argument(metavar="DEVICES", help="Devices to open at start. The first becomes the active device."),
+        ] = None,
+        log: Annotated[Path | None, typer.Option(help="Append a transcript of the session to this file.")] = None,
+    ) -> None:
+        """Open devices from a rig file in an interactive shell.
+
+        Each device runs in this process, without the rest of the instrument. Type `help` in the shell for its
+        commands. Exits with 1 when the rig file or a device name is refused.
+        """
+        devices = devices or []
+        console = Console()
+        with ExitStack() as stack:
+            transcript = stack.enter_context(log.open("a", encoding="utf-8")) if log else None
+            output = Output(console, transcript)
+            _configure_logging(console, transcript)
+            try:
+                session = Session(load_configs(rig))
+            except (OSError, ValueError) as error:
+                output.print(str(error), style="red")
+                raise typer.Exit(1) from None
+            if unknown := [dev_id for dev_id in devices if dev_id not in session.configs]:
+                output.print(f"Unknown devices: {', '.join(unknown)}", style="red")
+                raise typer.Exit(1)
+
+            stack.callback(_close, session, output)
+            shell = DeviceShell(session, output)
+            shell.open(devices)
+            shell.run()
 
 
 def _configure_logging(console: Console, transcript: TextIO | None) -> None:

@@ -39,7 +39,7 @@ export function toggle<K>(pick: Pick<K>, key: K): Pick<K> {
   return { picked, focus: key, anchor: key };
 }
 
-/** Picks the items from the anchor to `key`, and drops the others. Without an anchor in `keys`, it picks only `key`. */
+/** Replace the selection with the inclusive range and retain the anchor. If either endpoint is missing, select only the target. */
 export function range<K>(pick: Pick<K>, keys: readonly K[], key: K): Pick<K> {
   const from = pick.anchor === null ? -1 : keys.indexOf(pick.anchor);
   const to = keys.indexOf(key);
@@ -49,8 +49,8 @@ export function range<K>(pick: Pick<K>, keys: readonly K[], key: K): Pick<K> {
 }
 
 /**
- * Gives the items from the anchor to `key` the new state of `key`, as Shift+click does on checkboxes in Gmail. The
- * other items stay. Without an anchor in `keys`, it turns only `key` on or off.
+ * Toggle the target and apply its new state across the inclusive range. Keep selections outside the range, then
+ * move the anchor to the target. If either endpoint is missing, toggle only the target.
  */
 export function span<K>(pick: Pick<K>, keys: readonly K[], key: K): Pick<K> {
   const from = pick.anchor === null ? -1 : keys.indexOf(pick.anchor);

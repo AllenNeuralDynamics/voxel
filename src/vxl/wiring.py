@@ -45,8 +45,10 @@ _UnitName = Annotated[str, Field(min_length=1)]
 
 
 class DigitalWire(FrozenModel):
-    """An on/off wire. ``off`` and ``on`` are given only from an analog pin; the times are the shortest pulse, gap
-    and period the receiver accepts."""
+    """For a digital signal sent from an analog pin, specify both output voltages
+    (``off`` and ``on``). A digital output pin supplies its own levels. The optional
+    times give the receiver's minimum pulse width, off interval and repetition period.
+    """
 
     pin: PinName
     to: _PinRefs
@@ -71,8 +73,15 @@ class DigitalWire(FrozenModel):
 
 
 class AnalogWire(FrozenModel):
-    """A wire carrying a value in ``unit``. ``scales`` convert step by step down to volts; ``limits`` may use any
-    unit on that path; ``park`` is the value when nothing plays."""
+    """An analog output calibrated from the wire's physical unit to volts.
+
+    Each scale converts to the next unit, and limits can apply at any unit along that
+    path. Specify the nominal rest value ``park`` in the wire's own unit. Omitting a
+    signal from a timeline sends no samples to that wire.
+
+    ``travel_time`` is the rest-to-rest time across the limits in the wire's own unit.
+    ``jerk_time`` specifies how long acceleration takes to build when rounding a turn.
+    """
 
     pin: PinName
     to: _PinRefs
@@ -187,12 +196,16 @@ class Wire:
 
 
 class Wiring(RootModel[dict[DeviceId, dict[WireName, WireConfig]]]):
-    """``wiring``: each sender's wires by name."""
+    """Physical connections grouped by sending device. Each wire has one output pin
+    and can feed several receiving pins. Each pin belongs to at most one wire.
+    """
 
     model_config = ConfigDict(frozen=True)
 
     def pin_problems(self, pins: Mapping[str, Mapping[str, Pin]]) -> Problems:
-        """The problems of every wire against the devices' reported pins; devices missing from ``pins`` are skipped."""
+        """Check connectors, directions and signal kinds for devices that report pins.
+        Endpoints on devices absent from ``pins`` are skipped.
+        """
         problems = Problems()
         for sender, wires in self.root.items():
             for name, wire in wires.items():
@@ -204,7 +217,9 @@ class Wiring(RootModel[dict[DeviceId, dict[WireName, WireConfig]]]):
         return dict(self.root.get(device, {}))
 
     def problems(self, *, devices: Collection[str], parts: Collection[str]) -> Problems:
-        """The problems that need no hardware: unknown senders and receivers, and pins used by 2 wires."""
+        """Check the declared topology before opening hardware. Senders must be devices,
+        receivers may be devices or parts, and separate wires cannot share a pin.
+        """
         problems = Problems()
         owner: dict[str, tuple[str, str]] = {}
 

@@ -19,7 +19,6 @@ Example entry in a rig's devices mapping (replace the resource address)::
 The optional visa_library argument selects the PyVISA backend. Construction
 selects absolute power in watts and disables delta mode; other sensor corrections
 are retained. Keep the sensor attached and avoid external reconfiguration during use.
-Property docstrings describe measurement and range settings.
 
 Transactions are serialized and check SCPI errors. A nonfinite value, an overflow
 sentinel, or a questionable status gives no reading. Optical settling belongs to the caller;

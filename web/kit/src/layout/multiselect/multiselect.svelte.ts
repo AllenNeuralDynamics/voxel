@@ -24,28 +24,30 @@ const SETTLE_MS = 1000;
 const DOUBLE_CLICK_MS = 300;
 
 export interface MultiSelectOptions<K> {
+  /** Current display order. Range selection, keyboard navigation and the order passed to save all follow it. */
   keys: () => readonly K[];
-  /** The saved pick, for example a list on the server. It shows while you do not pick. */
+  /** Read the authoritative selection. After a save, its result stays visible for up to a second while the old keys persist. */
   saved: () => readonly K[];
-  /** Saves a finished pick, in item order. While it runs, newer picks wait, and only the last one is saved next. */
+  /**
+   * Save keys in display order. A save in flight receives no concurrent calls. Only the latest finished selection
+   * is sent next. Failures go to the kit’s failure handler.
+   */
   save: (picked: K[]) => unknown;
-  /** No picks while it is true, for example during a run. */
+  /** Suspend selection changes. Arrow keys can still move focus. */
   disabled?: () => boolean;
   /** `select` by default. */
   mode?: ClickMode;
 }
 
 /**
- * Picks items from a list. On an item, ↑ and ↓ move, Space adds or removes it, and Cmd+A (Ctrl+A) picks all.
+ * Manage ordered selection with one tab stop. Arrow keys move focus and Space toggles the focused item. Create
+ * during component initialization and attach each item with element(key) for keyboard focus.
  *
- * - `select` mode, like a file list: a click picks only the item, Cmd+click (Ctrl+click) adds or removes it, and
- *   Shift+click picks a range. Enter picks only the item, and Shift+Space picks a range. Cmd+clicks are saved when
- *   Cmd goes up.
- * - `toggle` mode, like checkboxes: a click adds or removes the item, a double-click picks only it (or all, when it is
- *   the only pick), and Shift+click gives the items from the last click to it the new state of the item. Enter acts
- *   like a double-click, and Shift+Space like Shift+click. A click is saved after a short wait for a second click.
+ * In select mode, a click selects one item and Shift selects the range from the anchor. Cmd-click (Ctrl-click
+ * off macOS) toggles items and batches the save until the modifier is released.
  *
- * Other picks are saved at once. Create it while the component starts.
+ * In toggle mode, a click toggles one item. Shift applies its new state across the range and preserves items
+ * outside it. A double-click or Enter selects that item alone, or selects all if it was already the only one.
  */
 export class MultiSelect<K> {
   /** The key that adds or removes 1 item in `select` mode, for hints. */
@@ -92,7 +94,7 @@ export class MultiSelect<K> {
     });
   }
 
-  /** The pick that shows: yours while you pick and while it saves, else the saved one. */
+  /** Visible selection, including edits awaiting a save or acknowledgement. */
   get picked(): ReadonlySet<K> {
     return this.#shown;
   }
@@ -105,7 +107,7 @@ export class MultiSelect<K> {
     return ordered(this.#options.keys(), this.#shown).length;
   }
 
-  /** A pick waits or saves. */
+  /** True during a save or while a finished selection awaits one. An open click gesture alone leaves it false. */
   get pending(): boolean {
     return this.#saving !== null || (this.#draft !== null && !this.#open);
   }
@@ -153,6 +155,10 @@ export class MultiSelect<K> {
     }
   }
 
+  /**
+   * Arrow keys move focus. Cmd+A (Ctrl+A off macOS) selects all. Shift+Space applies the same range
+   * gesture as Shift+click. Enter selects one in select mode and acts like a double-click in toggle mode.
+   */
   keydown(key: K, event: KeyboardEvent): void {
     if (event.isComposing) return;
     const action = keyAction(event, isMac, this.#mode);
@@ -167,7 +173,7 @@ export class MultiSelect<K> {
     }
   }
 
-  /** Picks all items, or none. */
+  /** Select or clear all current keys and finish any open click gesture. */
   setAll(on: boolean): void {
     if (this.disabled) return;
     const next = on ? all(this.#pick(), this.#options.keys()) : none(this.#pick());
@@ -197,7 +203,7 @@ export class MultiSelect<K> {
     void this.#flush();
   }
 
-  /** Saves the waiting pick, unless a save runs. That save saves it when it ends, so the last pick wins. */
+  /** Serialize saves. When one settles, submit the latest finished selection if it still differs. */
   async #flush(): Promise<void> {
     const picked = this.#draft;
     if (picked === null || this.#open || this.#saving !== null) return;

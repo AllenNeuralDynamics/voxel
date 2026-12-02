@@ -24,12 +24,13 @@
    * Each pane shows the snippet of its name, and a divider between 2 panes sets their sizes.
    */
   type Props = {
+    /** Pane IDs and size bounds are read at initialization. Each ID names its content snippet. */
     panes: Record<Id, SplitPane>;
     /** Saves each extent that has a default, under this key. */
     persist: string;
     /** `auto` sits the panes side by side when they fit, else stacks them; `vertical` always stacks them. */
     arrange?: 'auto' | 'vertical';
-    /** The order the panes show in. By default, the order of `panes`. */
+    /** Supply every pane ID once. An incomplete or invalid order falls back to the original order. */
     order?: readonly Id[];
     class?: string;
   } & Record<NoInfer<Id>, Snippet>;
@@ -48,6 +49,7 @@
   let groupEl = $state<HTMLElement | null>(null);
   const box = new ElementSize(() => boxEl);
 
+  // Include position in each pane’s render key because paneforge registers pane order at mount.
   const shown = $derived(order && order.length === ids.length && ids.every((id) => order.includes(id)) ? order : ids);
   const fits = $derived.by(() => {
     const width = box.width || boxEl?.getBoundingClientRect().width || 0;
@@ -72,7 +74,7 @@
     })
   ) as Record<Id, Record<Direction, PaneSize>>;
 
-  /** How the panes sit now. */
+  /** Current direction after accounting for the measured width and the requested arrangement. */
   export function layout(): Direction {
     return direction;
   }
@@ -80,7 +82,6 @@
 
 <div bind:this={boxEl} class={cn('size-full', className)}>
   <PaneGroup {direction} bind:ref={groupEl}>
-    <!-- paneforge sorts its panes only when they mount, so a new order mounts them again. -->
     {#each shown as id, index (`${index}:${id}`)}
       {#if index > 0}<PaneDivider />{/if}
       <Pane id="{uid}-{id}" order={index} {...sizes[id][direction]}>

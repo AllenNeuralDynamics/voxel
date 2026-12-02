@@ -22,7 +22,6 @@
   )}
   {...restProps}
 >
-  <!-- The thumb keeps the full 12px hit target; its 4px strip uses the same outer inset on either axis. -->
   <ScrollAreaPrimitive.Thumb
     data-slot="scroll-area-thumb"
     class={cn(

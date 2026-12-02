@@ -12,8 +12,7 @@
     /** The text of an option. By default, the option shows as it is. */
     formatLabel?: (option: T) => string;
     disabled?: boolean;
-    /** The option it should be at. While the value is another, that value shows in the warning color and this option
-     * in the accent color. */
+    /** With an explicit value, highlight a mismatch and mark the expected option. */
     expected?: T | null;
     size?: 'sm' | 'md' | 'lg';
     'aria-label'?: string;
@@ -40,7 +39,6 @@
 {/snippet}
 
 <div class={cn('relative min-w-0', className)} bind:clientWidth={room}>
-  <!-- The copy is placed in this box, so it never widens the page. -->
   <div class="pointer-events-none invisible absolute top-0 left-0 w-max" aria-hidden="true" inert>
     <div bind:offsetWidth={needed}>
       <RadioBar {...rest as EnumeratedProps<T>} display={formatLabel} {disabled} {size} trailing={mark} />

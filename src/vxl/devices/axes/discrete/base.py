@@ -28,10 +28,9 @@ SlotName = Annotated[str, BeforeValidator(slot_label)]
 class DiscreteAxisState(BaseModel, frozen=True):
     """Discrete-axis feedback and command state.
 
-    ``slot`` is the slot that the feedback resolves to, or ``None`` between slots. ``position`` is the label of that
-    slot, as ``move_to`` takes it, or ``None`` between slots and at a slot with no label. ``target`` retains the last
-    successfully issued slot across arrival, halt, timeout, and external moves. Both indices are zero-based; an unset
-    target is ``None``. A driver makes a state with ``DiscreteAxis._state_at``, which adds the label.
+    ``slot`` comes from feedback and can be unknown between slots or on devices without feedback.
+    ``position`` is its label, if known. ``target`` records the last successfully commanded slot, even after
+    arrival, halt, timeout, or external motion. Both indices are zero-based.
     """
 
     position: str | None
@@ -57,7 +56,6 @@ class DiscreteAxis(Axis[str], kind=DeviceType.DISCRETE_AXIS):
         """
         super().__init__(device_id=device_id)
 
-        # Normalize slots: convert string keys to int (YAML might parse numeric keys as strings)
         normalized_slots: dict[int, str | None] = {}
         for key, content in slots.items():
             label = slot_label(content)
@@ -67,13 +65,11 @@ class DiscreteAxis(Axis[str], kind=DeviceType.DISCRETE_AXIS):
                 check_identifier(label, "Slot label")
             normalized_slots[int(key)] = label
 
-        # Determine slot count
         max_idx = max(normalized_slots.keys()) if normalized_slots else -1
         self._slot_count = slot_count if slot_count is not None else (max_idx + 1)
         if self._slot_count <= 0:
             raise ValueError("slot_count must be > 0")
 
-        # Fill missing indices with None; enforce 0-based contiguous indices
         self._labels: dict[int, str | None] = {i: normalized_slots.get(i) for i in range(self._slot_count)}
 
     # State properties _______________________________________________________________________________________________
@@ -81,7 +77,6 @@ class DiscreteAxis(Axis[str], kind=DeviceType.DISCRETE_AXIS):
     @property
     @fact(desc="Total number of physical slots.")
     def slot_count(self) -> int:
-        """Physical slot count."""
         return self._slot_count
 
     @property

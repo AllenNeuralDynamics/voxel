@@ -5,8 +5,8 @@ import { randomId } from '../utils/random-id';
 import { decimalsOf } from './numeric/decimals';
 
 /**
- * Linked models merge their bounds and options and patch together. Change membership only through this class so
- * each member's `group` back-reference stays in sync.
+ * A patch from one member updates every enabled member. Adding a model transfers it from its previous group.
+ * Joining or leaving a group preserves the current values.
  */
 export class LinkGroup<M extends { group?: LinkGroup<M> }> {
   members = $state(new SvelteSet<M>());
@@ -23,7 +23,7 @@ export class LinkGroup<M extends { group?: LinkGroup<M> }> {
     if (model.group === this) model.group = undefined;
   }
 
-  /** Detach every member when unlinked, the active profile changes, or the session closes. */
+  /** Detach all members with their current values. */
   dissolve(): void {
     for (const m of this.members) this.remove(m);
   }
@@ -60,7 +60,7 @@ export abstract class BasePropModel<T> {
   // subclass a field-init clash.
   value: T = $state(undefined as T);
 
-  /** Mutated only via `LinkGroup.add/remove`. Typed `LinkGroup<this>` so each subclass gets a group of its class. */
+  /** Use the group’s membership methods to keep both sides of the link in sync. */
   group: LinkGroup<this> | undefined = $state(undefined);
 
   #onPatch?: (value: T, context: EditContext) => void;
@@ -76,14 +76,12 @@ export abstract class BasePropModel<T> {
     return this.#disabled();
   }
 
-  /**
-   * Sync from an authoritative source such as a backend echo. The snapshot is `<unknown>` so an `AnyPropModel` union
-   * can dispatch without narrowing; `kind` already fixed the model's runtime type, so the cast is sound.
-   */
+  /** Apply an incoming snapshot to this model without publishing a change to its peers or upstream. */
   update(snapshot: PropSnapshot<unknown>): void {
     this.value = snapshot.value as T;
   }
 
+  /** Apply the edit and publish once per enabled member. A disabled model ignores edits initiated through it. */
   patch(value: T): void {
     if (this.disabled) return;
     if (this.group) {
@@ -121,6 +119,7 @@ export class BoolModel extends BasePropModel<boolean> {
 export class EnumeratedModel<T extends string | number> extends BasePropModel<T> {
   #rawOptions: T[] = $state([] as T[]);
 
+  /** Choices shared by every linked member, in this model’s option order. */
   get options(): T[] {
     if (!this.group) return this.#rawOptions;
     const group = this.group;
@@ -184,8 +183,11 @@ function niceStep(x: number): number {
   return (n < 1.5 ? 1 : n < 3.5 ? 2 : n < 7.5 ? 5 : 10) * mag;
 }
 
+/**
+ * Linked models use the highest minimum, lowest maximum and largest step across all members.
+ * Each enabled member publishes edits through its own callback.
+ */
 export class NumericModel extends BasePropModel<number> {
-  // Bounds from the backend; the public getters merge them across linked peers.
   #rawMin: number | null = $state(null);
   #rawMax: number | null = $state(null);
   #rawStep: number | null = $state(null);
@@ -256,6 +258,7 @@ export class NumericModel extends BasePropModel<number> {
     this.#onEditStart = opts.onEditStart;
   }
 
+  /** Clamp to the bounds and snap to a positive step measured from the minimum, or from zero when unbounded below. */
   resolve(raw: number): number {
     let v = raw;
     if (this.min != null && v < this.min) v = this.min;
@@ -272,13 +275,16 @@ export class NumericModel extends BasePropModel<number> {
     return v;
   }
 
-  /** Does not publish. */
+  /** Preview the resolved value on this model alone. */
   stage(raw: number): number {
     this.value = this.resolve(raw);
     return this.value;
   }
 
-  /** Immediate by default, cancelling a pending throttle; `{ throttled: true }` coalesces calls within `throttleMs`. */
+  /**
+   * Update enabled members locally on every call. Throttling publishes only the latest value per member in its
+   * interval. An immediate patch supersedes a queued one.
+   */
   patch(value: number, opts: { throttled?: boolean } = {}): void {
     if (this.disabled) return;
     const resolved = this.resolve(value);
@@ -364,7 +370,7 @@ export class NumericModel extends BasePropModel<number> {
     this.cancelEdit();
   }
 
-  /** Sync authoritative bounds without replacing the value under an active drag. */
+  /** Apply supplied bounds immediately. Ignore incoming values during an edit or while a throttled patch is pending. */
   update(snapshot: PropSnapshot<unknown>): void {
     if (!this.#editId && !this.#pending) super.update(snapshot);
     if (snapshot.minimum !== undefined) this.#rawMin = snapshot.minimum;
@@ -372,6 +378,7 @@ export class NumericModel extends BasePropModel<number> {
     if (snapshot.step !== undefined) this.#rawStep = snapshot.step;
   }
 
+  /** Drag horizontally by one step per pixel. Double-click to apply the current home value when configured. */
   scrubber: Attachment<HTMLElement> = (node) => {
     let dragStartX = 0;
     let dragStartValue = 0;
@@ -444,6 +451,10 @@ export type AnyPropModel =
   | StringModel
   | PropModel;
 
+/**
+ * A non-null options list selects an enumerated model even when empty. The chosen model class is fixed for its
+ * lifetime. Create a new model when the kind or choice of control changes.
+ */
 export function createPropModel(snapshot: PropSnapshot<unknown>, opts: PropOptions<unknown> = {}): AnyPropModel {
   const { disabled, onPatch } = opts;
   if (snapshot.options != null) {

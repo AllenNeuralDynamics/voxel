@@ -8,10 +8,10 @@
 
   interface Props {
     value: string;
-    /** Gets each color you pick. A failed save shows a toast and puts back `value`. */
+    /** Receives a preset or native picker selection immediately. Typed hex commits on blur when valid and changed. */
     onChange: (value: string) => unknown;
     presetColors?: string[];
-    /** The color that the value has when nothing is picked. It is the first quick pick, as a square. */
+    /** First preset, shown as a square. Selecting it sends its color value. */
     defaultColor?: string;
     align?: PopoverContentProps['align'];
     /** Names the swatch for screen readers. */

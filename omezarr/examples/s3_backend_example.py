@@ -1,11 +1,4 @@
-"""Example: writing OME-Zarr to S3 with the streaming writer.
-
-The writer takes a `Storage` describing *where* to write and *how* to reach it: `DirectS3`
-writes arrays straight to S3, `StagedS3` stages shards to a local scratch dir then uploads
-them. The `S3Store` connection carries only routing (endpoint/region/profile) -- never
-secrets: credentials come from the standard AWS chain (a named profile, an instance role,
-or ambient env), which the underlying clients resolve natively.
-"""
+"""S3 storage examples for direct writes and staged uploads. The functions require a configured bucket."""
 
 from pathlib import Path
 
@@ -21,7 +14,6 @@ from ome_zarr_writer import (
     WriterConfig,
 )
 from ome_zarr_writer.array.ts import TSArrayReader
-from ome_zarr_writer.writer import _as_ome_zarr
 from vxlib.s3 import ProfileCredentials
 from vxlib.vector import Transform, Vec3D
 
@@ -34,16 +26,18 @@ def write_volume(storage: Storage) -> None:
         max_level=ScaleLevel.L3,
     )
     writer = OMEZarrWriter(slots=3)
-    writer.open_dataset(cfg, storage)
-    for i in range(z):
-        with writer.new_frame() as frame:
-            frame.fill(i + 1)
-    writer.release()
-    print(f"wrote {z} frames to {_as_ome_zarr(storage.target)}")
+    try:
+        dataset = writer.open_dataset(cfg, storage).target
+        for i in range(z):
+            with writer.new_frame() as frame:
+                frame.fill(i + 1)
+    finally:
+        writer.release()
+    print(f"wrote {z} frames to {dataset}")
 
 
 def example_direct() -> None:
-    """Write arrays straight to S3, credentials from the ambient AWS chain (empty `S3Store`)."""
+    """Use the default environment credential selector for the TensorStore backend."""
     write_volume(DirectS3(target=S3Path("s3://my-bucket/experiments/2024.ome.zarr"), store=S3Store()))
 
 

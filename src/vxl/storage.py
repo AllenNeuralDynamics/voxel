@@ -19,8 +19,8 @@ if TYPE_CHECKING:
 
 
 class RemoteTarget(FrozenModel):
-    """An object store and the root in it, named in the station's store registry. With ``stage``, a computer writes
-    on its own disk first and copies to the store after."""
+    """Select a configured connection by ``store`` and supply the bucket or bucket/prefix in ``root``. With
+    ``stage`` enabled, each writer uses its machine's scratch disk before uploading."""
 
     store: str = Field(min_length=1)
     root: str = Field(min_length=1)
@@ -137,9 +137,8 @@ class PathTemplate:
 
 
 class StorageSpace(FrozenModel):
-    """What a run puts on 1 disk of 1 computer, from the cameras that write there: their images' bytes without
-    compression, and the most they fill the disk at once. ``disk`` is None and ``free_bytes`` -1 when the cameras
-    write straight to an object store."""
+    """Uncompressed image bytes and peak disk space needed by cameras writing to the same disk on the same host.
+    Direct object-store writes have no local disk and report -1 for free bytes."""
 
     host: str
     disk: str | None
@@ -150,11 +149,11 @@ class StorageSpace(FrozenModel):
 
     @property
     def fits(self) -> bool:
+        """Unknown capacity passes the preflight check. A false result means a measured disk has too little space."""
         return self.free_bytes < 0 or self.needed_bytes <= self.free_bytes
 
     @classmethod
     def of(cls, sizings: Mapping[DeviceId, "CameraSizing"]) -> list[Self]:
-        """1 row for each disk of each computer, with the needs of the cameras that write there added up."""
         groups: dict[tuple[str, str | None], list[DeviceId]] = {}
         for camera, sizing in sizings.items():
             groups.setdefault((sizing.host, sizing.disk), []).append(camera)

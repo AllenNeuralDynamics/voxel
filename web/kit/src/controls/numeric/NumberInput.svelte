@@ -10,7 +10,7 @@
     useNumberModel
   } from './number.svelte';
 
-  /** The bare number, with no box. Put it in a frame of your own, or use NumberBox for the usual box. */
+  /** Edit in display units. Enter or blur commits finite input. Incomplete text such as a lone minus sign is allowed while typing. */
   type Props = NumberProps<Clearable> & InputProps;
 
   let {
@@ -119,7 +119,6 @@
   }
 </script>
 
-<!-- A text input, not type="number", so that steps like "-" and "1." stay while you type. -->
 <input
   bind:this={ref}
   type="text"

@@ -14,7 +14,7 @@ from vxl._utils.files import load_yaml
 
 
 def load_configs(path: Path) -> dict[str, DeviceConfig]:
-    """Read every device of a rig file, such as an instrument's ``rig.yaml``, in its own process or on a node."""
+    """Collect device declarations from the rig and all its nodes. The shell opens selected devices locally."""
     data = load_yaml(path) or {}
     rig = RigConfig.model_validate({key: data[key] for key in ("devices", "nodes") if key in data})
     configs = rig.all_devices
@@ -24,7 +24,7 @@ def load_configs(path: Path) -> dict[str, DeviceConfig]:
 
 
 class Session:
-    """All configs from one file and the devices opened from them, in dependency order, each with its controller."""
+    """Open devices on demand in the shell process and reuse their dependencies across commands."""
 
     def __init__(self, configs: dict[str, DeviceConfig]) -> None:
         self.configs = configs
@@ -33,7 +33,6 @@ class Session:
         self._runner = asyncio.Runner()
 
     def run[R](self, call: Coroutine[Any, Any, R]) -> R:
-        """Wait for a controller call."""
         return self._runner.run(call)
 
     def open(self, device_id: str) -> tuple[list[str], dict[str, Problem]]:
@@ -76,7 +75,7 @@ class Session:
 
 
 async def stop(controller: DeviceController[Any]) -> bool:
-    """Run every failsafe operation of a device; return False when it has none."""
+    """Attempt every declared failsafe and report operation errors together. Return False when none are declared."""
     names = [name for name, info in controller.interface.operations.items() if info.intent == "failsafe"]
     errors = [error for name in names if (error := (await controller.execute(name)).error) is not None]
     if errors:

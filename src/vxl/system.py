@@ -1,12 +1,4 @@
-"""Machine-local facts and configuration for the box this code runs on.
-
-``System`` exposes what is true of *this* machine — CPU count, platform, hostname,
-the RAM budget, and the local storage roots (``store``/``scratch``). The Voxel processes on one machine
-share its RAM budget through a registry file (:class:`MachineRegistry`).
-Machine-specific knobs are sourced from ``VOXEL_*`` env vars and one machine file. A
-control station's ``station.yaml`` is a superset of ``system.yaml`` and takes its place
-when present; nodes and other non-control processes can use ``system.yaml`` or defaults.
-"""
+"""Machine configuration and the registry used by local Voxel processes to share resources."""
 
 import logging
 import os
@@ -62,16 +54,8 @@ def load_voxel_env() -> None:
 
 
 class Remote(BaseModel):
-    """A configured object store in the registry: the :class:`~vxlib.S3Store` ``connection`` plus the
-    ``roots`` (display label -> write root) an operator may select. A root is a bucket, optionally
-    narrowed by a key prefix (``bucket`` or ``bucket/prefix``). Holds no secrets -- credentials come
-    from the AWS chain.
-
-    The connection is held, not inherited: ``roots`` is operator-facing catalog data, while a
-    :class:`~vxlib.S3Store` is a frozen *value* that writers hash to key their S3 client per
-    connection. Subclassing would make a ``Remote`` an unhashable ``S3Store`` -- accepted by every
-    ``store:`` field, then failing inside a cache lookup layers away. Pass ``.connection``.
-    """
+    """An object-store connection and the roots offered to operators. Each display label maps to a bucket or
+    bucket/prefix. Writers use the connection with credentials from the AWS credential chain."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -212,9 +196,8 @@ class MachineRegistry:
 
 
 class RamBudget:
-    """Divide a machine's RAM budget among the consumers of every registered process, in proportion to their
-    weights. It keeps the weights of its own consumers and writes them again on each read, so a registry that was
-    emptied or replaced is restored."""
+    """Share the machine's current RAM budget by weight across live Voxel processes. A share is a sizing estimate.
+    Reading a share republishes this instance's weights so its claims survive replacement of the registry file."""
 
     _RESOURCE = "ram"
 
@@ -247,17 +230,8 @@ class RamBudget:
 
 
 class System(BaseSettings):
-    """This machine: ``VOXEL_*`` env knobs, machine YAML config, and introspected facts.
-
-    Construct to read and validate the environment plus ``~/.voxel/station.yaml`` when it exists,
-    otherwise ``~/.voxel/system.yaml`` (init > env > yaml). The selected file is not merged with
-    the fallback. Exposes the local storage roots (``store``/``scratch``, overridable via
-    ``VOXEL_STORE``/``VOXEL_SCRATCH``), the object-store registry (:attr:`remotes`), the fixed config
-    home (:attr:`dir`), the pure machine
-    facts (``cpu_count``/``platform``/``hostname``), and the RAM budget that the Voxel processes of this
-    machine share (:attr:`ram`). Paths
-    are resolved only; whoever writes creates them.
-    """
+    """Machine settings use constructor arguments first, then ``VOXEL_*`` environment variables, then the selected
+    machine YAML. Local store and scratch paths default to directories under the Voxel home. Writers create them."""
 
     model_config = SettingsConfigDict(env_prefix="VOXEL_", extra="ignore")
 
@@ -279,11 +253,7 @@ class System(BaseSettings):
 
     @classmethod
     def config_path(cls) -> Path:
-        """Return the selected machine config: station first, then system.
-
-        Selection is whole-file precedence, not a merge. This keeps exactly one authority for
-        structured machine settings while allowing nodes to run without a station identity.
-        """
+        """Use station.yaml when present in the Voxel home. Nodes without it use system.yaml."""
         station = voxel_home() / "station.yaml"
         return station if station.is_file() else voxel_home() / "system.yaml"
 
@@ -296,13 +266,11 @@ class System(BaseSettings):
         dotenv_settings: PydanticBaseSettingsSource,
         file_secret_settings: PydanticBaseSettingsSource,
     ) -> tuple[PydanticBaseSettingsSource, ...]:
-        """Layer the selected machine YAML under env (priority: init > env > yaml)."""
         del dotenv_settings, file_secret_settings
         return (init_settings, env_settings, yaml_source(settings_cls, cls.config_path()))
 
     @property
     def dir(self) -> Path:
-        """The fixed config/state home (``~/.voxel``); see :func:`voxel_home`."""
         return voxel_home()
 
     @field_validator("store", "scratch", mode="after")
@@ -358,7 +326,8 @@ class System(BaseSettings):
             return "127.0.0.1"
 
     def resolve_storage(self, spec: StorageSpec, subpath: PurePosixPath | None = None) -> Storage:
-        """Resolve portable storage against this machine's configuration."""
+        """Use this machine's store for local output and its scratch root for staged uploads. A remote destination
+        must name a connection configured on this machine."""
         relpath = subpath or PurePosixPath()
         if spec.remote is None:
             return Local(target=self.store / relpath)

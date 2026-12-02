@@ -1,6 +1,6 @@
 /**
- * Compares 2 values that are data: text, numbers, true and false, null, and lists and maps of these, however deep. A
- * list is compared item by item, by place. A value that is missing counts as null.
+ * Compare JSON-like trees by enumerable key, including array indices. Missing values, undefined and null compare
+ * equal at leaves. Use acyclic input.
  */
 export class ObjectDiff {
   /** The items of a list or a map by key, or undefined for a plain value. */
@@ -14,8 +14,8 @@ export class ObjectDiff {
   }
 
   /**
-   * How many plain values of `now` are not the values of `was`. A list or a map against a plain value, or against
-   * one with nothing in it, is at least 1.
+   * Count differing leaves. Comparing a container to a scalar counts at least once, even for an empty container.
+   * Two containers are compared solely by their children.
    */
   static count(now: unknown, was: unknown): number {
     const [a, b] = [ObjectDiff.parts(now), ObjectDiff.parts(was)];
@@ -24,7 +24,6 @@ export class ObjectDiff {
     return a && b ? inside : Math.max(1, inside);
   }
 
-  /** Whether `now` and `was` hold the same values. */
   static same(now: unknown, was: unknown): boolean {
     return ObjectDiff.count(now, was) === 0;
   }

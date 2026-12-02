@@ -1,17 +1,5 @@
-"""Vector types for 2D and 3D coordinates.
-
-Provides float, integer, and non-negative-validated variants:
-- Vec2D, Vec3D: Float vectors for physical coordinates (micrometers, etc.)
-- IVec2D, IVec3D: Integer vectors for pixel coordinates, shapes, etc.
-- UVec2D, UVec3D: Non-negative float vectors (all components >= 0)
-- UIVec2D, UIVec3D: Non-negative (unsigned) integer vectors (all components >= 0)
-- Span: 2 numbers in the order they were given, with ``low`` and ``high``
-- StagePosition: an XYZ stage position in micrometers
-- Transform: where each element of a 3D array sits in space
-
-Components are named everywhere: vectors are built with keywords, and they are saved as maps such as
-``{x: 1.5, y: 2.0}``. Iterating yields y,x (and z,y,x), the order of NumPy array indexes.
-"""
+"""Vectors use named components in constructors and serialized mappings. Iteration follows array
+order, (y, x) or (z, y, x). Transform maps 3D array indices into physical space."""
 
 import math
 from collections.abc import Callable, Iterator, Mapping, Sequence
@@ -50,14 +38,7 @@ def _schema(parse: Callable[[Any], Any], axes: str, number: CoreSchema) -> CoreS
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Vec2D:
-    """Float 2D vector with y,x components.
-
-    Use for physical coordinates, scales, field of view, pixel sizes (in micrometers), etc.
-
-    Examples:
-        pixel_pitch = Vec2D(y=6.5, x=6.5)  # micrometers
-        fov = Vec2D(y=1000.0, x=1500.0)    # micrometers
-    """
+    """Floating-point coordinates in (y, x) array order."""
 
     y: float
     x: float
@@ -94,7 +75,6 @@ class Vec2D:
         raise ValueError(f"Expected a map with keys x, y for {cls.__name__}, got {v!r}")
 
     def to_dict(self) -> dict[str, float]:
-        """The saved form: a map from component name to value."""
         return {"x": self.x, "y": self.y}
 
     def to_int(self) -> "IVec2D":
@@ -108,14 +88,7 @@ class Vec2D:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class IVec2D:
-    """Integer 2D vector with y,x components.
-
-    Use for pixel coordinates, sensor sizes, ROI dimensions, array shapes, etc.
-
-    Examples:
-        sensor_size = IVec2D(y=10640, x=14192)  # pixels
-        roi_offset = IVec2D(y=100, x=200)       # pixels
-    """
+    """Integer coordinates in (y, x) array order."""
 
     y: int
     x: int
@@ -149,11 +122,9 @@ class IVec2D:
         raise ValueError(f"Expected a map with keys x, y for {cls.__name__}, got {v!r}")
 
     def to_dict(self) -> dict[str, int]:
-        """The saved form: a map from component name to value."""
         return {"x": self.x, "y": self.y}
 
     def to_float(self) -> Vec2D:
-        """Convert to float vector."""
         return Vec2D(y=float(self.y), x=float(self.x))
 
     @classmethod
@@ -166,14 +137,7 @@ class IVec2D:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Vec3D:
-    """Float 3D vector with z,y,x components.
-
-    Use for physical positions, volumes, voxel sizes, etc.
-
-    Examples:
-        stage_pos = Vec3D(z=100.0, y=1000.5, x=500.0)  # micrometers
-        voxel_size = Vec3D(z=2.0, y=0.5, x=0.5)        # micrometers
-    """
+    """Floating-point coordinates in (z, y, x) array order."""
 
     z: float
     y: float
@@ -206,7 +170,6 @@ class Vec3D:
         return f"{type(self).__name__}(z={self.z}, y={self.y}, x={self.x})"
 
     def dot(self, other: Self) -> float:
-        """The dot product with ``other``."""
         return self.z * other.z + self.y * other.y + self.x * other.x
 
     def cross(self, other: Self) -> Self:
@@ -218,7 +181,6 @@ class Vec3D:
         )
 
     def length(self) -> float:
-        """The length of the vector."""
         return math.sqrt(self.dot(self))
 
     @classmethod
@@ -231,7 +193,6 @@ class Vec3D:
         raise ValueError(f"Expected a map with keys x, y, z for {cls.__name__}, got {v!r}")
 
     def to_dict(self) -> dict[str, float]:
-        """The saved form: a map from component name to value."""
         return {"x": self.x, "y": self.y, "z": self.z}
 
     def to_int(self) -> "IVec3D":
@@ -240,7 +201,6 @@ class Vec3D:
 
     @property
     def xy(self) -> Vec2D:
-        """Get the y,x components as a Vec2D."""
         return Vec2D(y=self.y, x=self.x)
 
     @classmethod
@@ -250,14 +210,7 @@ class Vec3D:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class IVec3D:
-    """Integer 3D vector with z,y,x components.
-
-    Use for voxel coordinates, stack dimensions, array shapes, etc.
-
-    Examples:
-        stack_shape = IVec3D(z=100, y=2048, x=2048)  # voxels
-        voxel_pos = IVec3D(z=50, y=1024, x=512)      # indices
-    """
+    """Integer coordinates in (z, y, x) array order."""
 
     z: int
     y: int
@@ -296,16 +249,13 @@ class IVec3D:
         raise ValueError(f"Expected a map with keys x, y, z for {cls.__name__}, got {v!r}")
 
     def to_dict(self) -> dict[str, int]:
-        """The saved form: a map from component name to value."""
         return {"x": self.x, "y": self.y, "z": self.z}
 
     def to_float(self) -> Vec3D:
-        """Convert to float vector."""
         return Vec3D(z=float(self.z), y=float(self.y), x=float(self.x))
 
     @property
     def xy(self) -> IVec2D:
-        """Get the y,x components as an IVec2D."""
         return IVec2D(y=self.y, x=self.x)
 
     @classmethod
@@ -398,8 +348,12 @@ class StagePosition(FrozenModel):
 
 @dataclass(frozen=True)
 class Transform:
-    """Where each element of a 3D array sits in space. Element ``[i, j, k]`` is at
-    ``origin + i * steps[0] + j * steps[1] + k * steps[2]``. Array axes are in z, y, x order, slowest first."""
+    """Map 3D array indices to element centers in physical space.
+
+    ``origin`` is the center of element [0, 0, 0]. Each step vector gives the physical
+    displacement for one index along that array axis. A step can point along any
+    spatial axis or contribute to several, as in a tilted camera frame.
+    """
 
     origin: Vec3D
     steps: tuple[Vec3D, Vec3D, Vec3D]
@@ -407,21 +361,22 @@ class Transform:
 
     @classmethod
     def grid(cls, shape: tuple[int, int, int], step: Vec3D, origin: Vec3D | None = None) -> Self:
-        """A stack whose array axes run along +z, +y and +x, ``step`` apart on each, with pixel [0, 0, 0] at
-        ``origin`` (0 when left out)."""
+        """Construct an axis-aligned grid in (z, y, x) array order. Each signed step
+        sets the spacing and direction along its axis.
+        """
         zero = Vec3D(z=0.0, y=0.0, x=0.0)
         steps = (Vec3D(z=step.z, y=0.0, x=0.0), Vec3D(z=0.0, y=step.y, x=0.0), Vec3D(z=0.0, y=0.0, x=step.x))
         return cls(origin if origin is not None else zero, steps, shape)
 
     def position(self, index: Sequence[float]) -> Vec3D:
-        """The position of an index, 1 value for each array axis."""
+        """Locate an array index in physical space. Fractional indices interpolate between element centers."""
         position = self.origin
         for i, step in zip(index, self.steps, strict=True):
             position = position + step * i
         return position
 
     def bounds(self) -> dict[Literal["z", "y", "x"], Span]:
-        """The span on each axis that holds every element, out to the outer edges of the first and last."""
+        """Return axis-aligned physical extents including the half-element margin around the outermost centers."""
         corners = [self.position(c) for c in product(*((-0.5, size - 0.5) for size in self.shape))]
         return {
             axis: Span(min(getattr(c, axis) for c in corners), max(getattr(c, axis) for c in corners))

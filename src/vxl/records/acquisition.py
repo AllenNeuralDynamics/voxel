@@ -1,8 +1,6 @@
-"""The record of 1 acquisition: what ran, and the facts of what happened to each visit and each image.
+"""Acquisition records track frame collection and writer closure separately.
 
-The record stores facts only: times, results, failures, frames written and locations. Each status is worked out from
-them, so a wrong mix of statuses cannot be stored. ``acquisition.json`` holds the same facts and adds the statuses
-for readers.
+``acquisition.json`` includes the statuses and visit progress derived from those facts.
 """
 
 import datetime
@@ -77,10 +75,11 @@ class ImageFormat(StrEnum):
 
 
 class Image(FrozenModel):
-    """1 camera's image of 1 visit. ``transform`` gives its shape and where each pixel sits, in specimen µm; its first
-    axis counts the frames. ``frames_collected`` counts the frames the writer took into memory, and ``dropped`` holds
-    the frames it dropped because every buffer was busy. ``closed_at`` is when the writer closed the image with every
-    frame it collected written to each location; it stays empty when the close failed or never ran."""
+    """One camera's image during a visit. Axis 0 of ``transform`` counts planned frames,
+    and the transform locates pixel centers in specimen µm. ``frames_collected`` counts
+    frames accepted into writer memory. ``dropped`` records inclusive frame ranges.
+    ``closed_at`` records a successful writer close, including for a partial image.
+    """
 
     format: ImageFormat = ImageFormat.OME_ZARR
     transform: Transform
@@ -133,12 +132,16 @@ class Visit(FrozenModel):
 
     @property
     def progress(self) -> tuple[int, int]:
-        """The frames done and the frames planned, for the camera that is furthest behind."""
+        """Return the lowest collected count and the highest planned count across cameras.
+        The two counts can come from different cameras. Dropped frames do not advance the collected count.
+        """
         images = self.images().values()
         return min(image.frames_collected for image in images), max(image.frames_total for image in images)
 
     def image_status(self, camera: str) -> ImageStatus:
-        """How many frames the camera collected for its image, from its frames and the visit's result."""
+        """Report frame coverage. Collecting all planned frames yields ``completed``.
+        Accounting for the rest with dropped ranges yields ``gaps``. Both can be known before the writer closes.
+        """
         image = self.images()[camera]
         if image.frames_collected == image.frames_total:
             return ImageStatus.COMPLETED
@@ -151,8 +154,9 @@ class Visit(FrozenModel):
         return ImageStatus.PARTIAL if image.frames_collected else ImageStatus.FAILED
 
     def location_status(self, camera: str) -> LocationStatus:
-        """Whether the image of ``camera`` is complete at its locations: available once its writer closed it, still
-        writing while the visit runs, and failed once the visit ended without a close."""
+        """Report ``available`` once a successful close is recorded, even for an image with missing frames.
+        Until then the location is ``writing`` while the visit has no result and ``failed`` once it ends.
+        """
         image = self.images()[camera]
         if image.closed_at is not None:
             return LocationStatus.AVAILABLE
@@ -249,7 +253,9 @@ class Acquisition(FrozenModel):
 
     @classmethod
     def from_readers(cls, data: dict[str, Any]) -> Self:
-        """The record in the form of :meth:`for_readers`, read back: each worked-out status is left out."""
+        """Load the facts from ``acquisition.json``. Supplied statuses and visit progress are discarded
+        so subsequent reads derive them from frame counts, timestamps and results.
+        """
         facts = {key: value for key, value in data.items() if key != "status"}
         facts["visits"] = [
             {

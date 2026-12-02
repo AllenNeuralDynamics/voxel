@@ -11,12 +11,10 @@ _DECLARATION = "__rigup_declaration"
 
 
 def declare(function: Callable[..., Any], declaration: object) -> None:
-    """Leave ``declaration`` on ``function``, where :func:`declaration_of` finds it."""
     function.__dict__[_DECLARATION] = declaration
 
 
 def declaration_of(function: object) -> object | None:
-    """The declaration a decorator left on ``function``, or ``None``."""
     return getattr(function, "__dict__", {}).get(_DECLARATION)
 
 

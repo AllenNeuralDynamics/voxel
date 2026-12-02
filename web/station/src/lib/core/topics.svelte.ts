@@ -2,7 +2,7 @@ import { SvelteMap } from 'svelte/reactivity';
 
 import type { StateMessage } from './client.svelte';
 
-/** The last value of each feed topic. Reading 1 topic tracks only that topic. Only the Client writes. */
+/** Reactive feed values. Reading a topic tracks that key. */
 export class Topics {
   readonly #cells: SvelteMap<string, unknown>;
   readonly #prefix: string;
@@ -12,7 +12,7 @@ export class Topics {
     this.#prefix = prefix;
   }
 
-  /** A read-only store. */
+  /** Start an independent topic map from these entries. */
   static of(values: Record<string, unknown>): Topics {
     return new Topics(new SvelteMap(Object.entries(values)));
   }
@@ -35,11 +35,12 @@ export class Topics {
     return [...found];
   }
 
+  /** Read a subtree of the same live map using names relative to the prefix. */
   scope(prefix: string): Topics {
     return new Topics(this.#cells, `${this.#prefix}${prefix}.`);
   }
 
-  /** A full message also removes every topic it does not name. */
+  /** Message keys are absolute even on a scoped view. Null deletes a topic. A full message replaces the whole map. */
   apply(message: StateMessage): void {
     if (message.full) {
       for (const key of this.#cells.keys()) {

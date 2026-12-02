@@ -8,7 +8,6 @@ from ._transport import TransportNode
 
 
 def _parse_address(address: str) -> NodeAddress:
-    """Parse a ``tcp://host:port`` or ``ipc://path`` address."""
     if address.startswith("ipc://"):
         path = address[len("ipc://") :]
         if path.endswith((".rpc", ".pub")):

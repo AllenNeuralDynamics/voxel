@@ -102,7 +102,7 @@ class WriteRun(BaseModel):
 
 
 class BatchTiming(BaseModel):
-    """One batch's stage offsets in seconds from the run's first collect start; [start, end] per stage,
+    """One batch's stage offsets in seconds from the earliest recorded stage timestamp. Each pair is [start, end],
     [null, null] for a stage that did not run (transfer only runs for StagedS3)."""
 
     batch: int
@@ -114,7 +114,7 @@ class BatchTiming(BaseModel):
 
 class WriteResult(BaseModel):
     collect_s: float  # wall time of the paced add loop
-    wall_s: float  # add loop + end_stack drain
+    wall_s: float  # collection start through close_image(), including drain time
     stored_bytes: int  # compressed bytes actually on the store
     raw_bytes: int  # uncompressed bytes the codec ingested (writer's flushed_bytes)
     batches: list[BatchTiming]
@@ -392,7 +392,7 @@ def run_combo(
 ) -> WriteResult:
     """Write `batches` batches through `writer` at `fps`, measure, record a JSONL row, print. All the
     varying inputs are explicit args so the sweep can drive it without a BenchConfig."""
-    dw = writer.open_dataset(wconfig, storage)  # DatasetWriter; its .target + metrics.json survive end_stack
+    dw = writer.open_dataset(wconfig, storage)
     interval = 1.0 / fps
     t0 = next_t = time.perf_counter()
     for batch_idx in range(batches):

@@ -1,4 +1,4 @@
-"""1 linear axis of an ASI Tiger controller, on the new axis API.
+"""Linear motion, triggered steps, and single-axis sweeps on an ASI Tiger controller.
 
 Facts from ASI's docs (docs.asiimaging.com): positions are in 0.1 µm steps; ``S`` is the speed in mm/s; ``AC`` is
 the ramp time in ms to full speed and back; ``<card>HALT`` stops 1 card; ``SCAN`` with no slow axis (id 9) runs a

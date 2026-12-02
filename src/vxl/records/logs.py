@@ -1,4 +1,4 @@
-"""The station's log: every log line of the session, in order, kept in SQLite."""
+"""Station log capture, durable sequence numbers, and acquisition log windows."""
 
 from __future__ import annotations
 
@@ -120,12 +120,9 @@ class _JournalHandler(logging.Handler):
 
 
 class LogJournal:
-    """Capture, persist, publish, and query operational log entries.
-
-    :meth:`capture` installs one process-root handler. The handler only places a
-    bounded representation into a thread-safe queue; one async worker performs
-    every SQLite write. Subscribers see entries only after those writes commit.
-    """
+    """Persist station logs in SQLite and notify subscribers after commit. During root logger capture,
+    the handler queues records for a worker. Overflow is recorded as a warning with the dropped count.
+    Explicit appends wait for their committed entry."""
 
     def __init__(self, database: Database, *, capture_queue_size: int = _DEFAULT_CAPTURE_QUEUE_SIZE) -> None:
         if capture_queue_size < 1:
@@ -242,7 +239,7 @@ class LogJournal:
         node_id: str | None = None,
         limit: int = _DEFAULT_QUERY_LIMIT,
     ) -> list[LogEntry]:
-        """Return an ascending, cursor-pageable slice of the journal."""
+        """Return entries in ascending sequence order, after ``after_seq`` and up to and including ``through_seq``."""
         self._validate_query(after_seq, through_seq, minimum_level, limit)
         return await asyncio.to_thread(
             self._query,
@@ -277,7 +274,8 @@ class LogJournal:
         node_id: str | None = None,
         limit: int = _DEFAULT_QUERY_LIMIT,
     ) -> list[LogEntry]:
-        """Return the station journal timeline within one acquisition's boundaries."""
+        """Read station entries after the opening mark through the closing mark, inclusive at the end. An open
+        window extends through the available entries. A window without an opening mark is empty."""
         self._validate_query(after_seq, None, minimum_level, limit)
         return await asyncio.to_thread(
             self._for_acquisition,

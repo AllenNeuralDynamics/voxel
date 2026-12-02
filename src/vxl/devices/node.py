@@ -100,8 +100,6 @@ class NodeMonitor(Device, kind="node_monitor", controller=NodeMonitorController)
 
 
 class NodeMonitorHandle(DeviceHandle[NodeMonitor]):
-    """A node monitor, typed."""
-
     def __init__(self, adapter: Adapter[NodeMonitor]) -> None:
         super().__init__(adapter)
         self.pid: PropView[int] = self.props.view("pid", TypeAdapter(int).validate_python)

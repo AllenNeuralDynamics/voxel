@@ -210,9 +210,8 @@ class _Waiting[M: _Message]:
 
 
 class FeedConnection[M: _Message]:
-    """The messages of 1 service for 1 reader, in order. Iteration ends when the sending end closes, after the last
-    message. A slow reader misses no topic: what waits for it is merged into 1 message, with the newest value of each
-    topic."""
+    """An asynchronous reader with one pending message. While the reader is busy, newer values for each
+    topic supersede earlier ones. Closing the source lets the reader drain that message before iteration ends."""
 
     def __init__(self, waiting: _Waiting[M]) -> None:
         self._waiting = waiting
@@ -225,12 +224,9 @@ class FeedConnection[M: _Message]:
 
 
 class FeedRelay:
-    """Gives each message of 1 service to every connection, unchanged, with no transport of its own. It keeps the last
-    value of each state topic and the newest frame of each frame topic, so a new connection to either starts with 1
-    full message.
-
-    A relay is closed until a full message arrives, and :meth:`close` closes it again when its source is gone. While
-    it is closed, it accepts no connection and drops each message that is not full."""
+    """Keep the current state topics and latest frame per topic for new readers. A full state message
+    opens the relay to connections. Until then, incremental state messages are ignored. Frame messages
+    update a separate snapshot and cannot open the relay."""
 
     def __init__(self) -> None:
         self._state = StateMessage(
@@ -245,7 +241,7 @@ class FeedRelay:
 
     @property
     def closed(self) -> bool:
-        """Whether the relay has no source now: it accepts no connection until the next full message."""
+        """Connections are refused until a full state message opens the relay."""
         return self._closed
 
     def snapshot(self) -> StateMessage:
@@ -284,7 +280,7 @@ class FeedRelay:
 
     def close(self) -> None:
         """The source is gone: end every connection after the message that waits for it, drop every frame kept, and
-        accept none until the next full message."""
+        accept none until the next full state message."""
         self._closed = True
         self._frames = self._frames.model_copy(update={"topics": {}})
         for reader in (*self._state_readers, *self._frame_readers):

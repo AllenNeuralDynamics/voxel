@@ -42,13 +42,11 @@ class Node(ABC):
         """Close and remove one device; do nothing if ``id`` is unknown."""
 
     @abstractmethod
-    async def close_all_devices(self) -> None:
-        """Close every device on this node."""
+    async def close_all_devices(self) -> None: ...
 
     @property
     @abstractmethod
-    def devices(self) -> dict[str, DeviceHandle]:
-        """Return the built device handles by id."""
+    def devices(self) -> dict[str, DeviceHandle]: ...
 
 
 async def first_read(handle: DeviceHandle) -> Problem | None:

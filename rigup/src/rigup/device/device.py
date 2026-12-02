@@ -1,5 +1,3 @@
-"""The base class of every device."""
-
 import contextlib
 import logging
 from collections.abc import Callable, Mapping
@@ -17,7 +15,8 @@ class Device[T: StrEnum]:
     """A hardware component with a driver, declared as ``class Camera(Device, kind="camera", controller=...)``.
 
     Declarations are checked against the bases at definition: an override keeps an operation's intent and a property's
-    description. Public members refuse calls from any thread but the owning controller's."""
+    description. Once owned by a controller, driver methods and properties run on the device thread. A call
+    from another managed device is forwarded there. Application code uses a handle."""
 
     __kind: ClassVar[str] = ""
     __controller_class: ClassVar[type[DeviceController[Any]]] = DeviceController
@@ -69,5 +68,4 @@ class Device[T: StrEnum]:
         return self.__controller_class(self, streaming=streaming)
 
     def dispose(self) -> None:
-        """Give back the hardware and resources the constructor took. Its controller calls it once, on the device
-        thread, when it closes."""
+        """Release resources acquired by the driver. Normal controller shutdown calls this on the device thread."""

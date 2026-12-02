@@ -21,10 +21,8 @@
   >;
 
   /**
-   * Sets a number by small moves inside a large range, such as a focus position. A needle at the center marks the
-   * value, and a ruler with 1 tick for each step moves under it: drag the ruler, or use the arrow keys or Alt+scroll.
-   * The value is sent when the drag ends, or a moment after the last key or scroll. Use a Slider for a value whose
-   * whole range means something.
+   * Stage the target locally while dragging and publish on release. Arrow keys and Alt+scroll publish after a pause
+   * or on blur. The optional reading can follow the device independently of the target.
    */
   type Props = SliderProps &
     Attributes & {

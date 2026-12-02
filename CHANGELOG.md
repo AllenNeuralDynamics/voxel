@@ -32,6 +32,8 @@ The format follows https://keepachangelog.com/en/1.1.0/, and the versions follow
 - `vxl station check` checks `station.yaml` and every instrument folder, and reports each problem as fatal, error or
   warning.
 - `vxl devices shell` opens the devices of a rig file to try them without an instrument.
+- `vxl --version`, shell completion for commands, instrument names and template names, and help with an example
+  for each command.
 - `vxl-server`, the web server of 1 station, which `vxl station start` runs.
 - Light devices: modulators and shutters next to lasers, each with its power set in software or by a digital or
   analog signal.
@@ -48,7 +50,7 @@ The format follows https://keepachangelog.com/en/1.1.0/, and the versions follow
   of `config.yaml` and `state.json`.
   Write each rig's `rig.yaml` and `default.yaml` again, starting from a template in
   `instruments/src/vxl_instruments/spim/templates/`.
-- **Breaking:** commands read as a product, then an action: `vxl serve` is `vxl station start`, `vxl check` is
+- **Breaking:** each command takes a subcommand: `vxl serve` is `vxl station start`, `vxl check` is
   `vxl station check`, and `vxl node <id>` is `vxl node start <id>`.
 - **Breaking:** profiles name their channels by color, then camera, then light.
 - **Breaking:** rigup 0.2: devices declare facts, streams, queries and actions, and a device id replaces its uid.

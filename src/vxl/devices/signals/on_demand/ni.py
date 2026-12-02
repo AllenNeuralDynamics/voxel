@@ -1,4 +1,4 @@
-"""NI-DAQmx on-demand digital output."""
+"""Software-timed analog and digital output on NI-DAQmx cards."""
 
 import logging
 from collections.abc import Mapping
@@ -14,7 +14,8 @@ from .base import OnDemandAO, OnDemandDO
 
 
 class NiOnDemandAO(OnDemandAO):
-    """On-demand voltage output on an NI card: one AO task, all ports held together."""
+    """The first write claims all declared ports in one task. Omitted ports start at zero and retain their
+    last requested voltage on subsequent writes. Reset closes the task without writing a final sample."""
 
     def __init__(self, device_id: str, *, hub: NiDaqmx, ports: Mapping[str, str]) -> None:
         super().__init__(device_id=device_id, ports=ports)
@@ -30,7 +31,6 @@ class NiOnDemandAO(OnDemandAO):
         return self._hub.voltage_range
 
     def _ensure_task(self) -> NiTask:
-        """Create the single AO task with one channel per declared port (lazy, once)."""
         if self._task is not None:
             return self._task
         lease = self._hub.reserve_ao_task(

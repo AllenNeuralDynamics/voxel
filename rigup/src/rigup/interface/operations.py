@@ -75,7 +75,7 @@ def query[F: Callable[..., Any]](
     label: str | None = None,
     desc: str | None = None,
 ) -> Callable[[F], F]:
-    """Expose a read-only operation. It has no side effects, so it is safe to run at any time."""
+    """Declare a read-only operation. Callers rely on the driver to honor that intent."""
     return _operation(OperationDeclaration("query", on, key, verb, label, desc))
 
 

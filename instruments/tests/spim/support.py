@@ -17,7 +17,6 @@ _DIGITAL = {"kind": "digital", "off": "0 V", "on": "5 V"}
 
 _CONFIG: dict[str, Any] = {
     "id": "5x8k2m9q4r7t1v3w6y0z2b4c8d",
-    "name": "exaSPIM left",
     "model": "exaspim.v2",
     "target": "vxl_instruments.spim.Microscope",
     "parts": {
@@ -120,12 +119,12 @@ def load(data: dict[str, Any]) -> Example:
 def load_file(path: Path) -> Example:
     """The instrument that a template file makes."""
     found = load_yaml(path)
-    return load({"id": _CONFIG["id"], "name": "example", **found["rig"], "default": found["default"]})
+    return load({"id": _CONFIG["id"], **found["rig"], "default": found["default"]})
 
 
 def template(data: dict[str, Any]) -> dict[str, Any]:
-    """``data`` as a template: ``rig`` with no ID and no name, and ``default``."""
-    rig = {key: value for key, value in data.items() if key not in {"id", "name", "default"}}
+    """``data`` as a template: ``rig`` with no ID, and ``default``."""
+    rig = {key: value for key, value in data.items() if key not in {"id", "default"}}
     return {"rig": rig, "default": data["default"]}
 
 

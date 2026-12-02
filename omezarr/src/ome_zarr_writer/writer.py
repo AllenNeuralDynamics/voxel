@@ -1,25 +1,4 @@
-"""OME-Zarr writer that separates dataset lifetime from buffer-resource lifetime.
-
-The module provides two objects:
-
-- :class:`DatasetWriter` writes one multiscale OME-Zarr dataset (1 image: a stack of frames) from a
-  frame stream, using a ring of buffer slots supplied by the caller. It borrows the ring for its
-  lifetime and never closes it; it owns and releases the remaining per-dataset resources (the
-  per-level array writers, the thread pools, and the batch metrics).
-- :class:`OMEZarrWriter` is a per-camera coordinator that owns a reusable :class:`Ring` and writes a
-  sequence of datasets with it, one :class:`DatasetWriter` per volume. Because the ring — the only
-  resource whose allocation is expensive — is retained across volumes, it is allocated once per frame
-  geometry rather than once per volume.
-
-    writer = OMEZarrWriter(slots=5)
-    for config, storage in volumes:
-        writer.begin_stack(config, storage)
-        for source in frames:
-            with writer.new_frame() as frame:
-                np.copyto(frame, source)
-        writer.end_stack()
-    writer.close()
-"""
+"""A per-camera writer owns the shared-memory ring. Each open dataset borrows it for one image."""
 
 import json
 import logging
@@ -83,13 +62,10 @@ def _as_ome_zarr(path: Path | S3Path) -> Path | S3Path:
 
 
 class WriterSettings(BaseModel):
-    """Output-format settings applied during acquisition. Broadcast uniformly to every camera so all
-    channels produce a coherent dataset; the camera conforms or raises. Mutable — it's an editable
-    fragment of the controller's bench state."""
+    """Pyramid, shard, and batch settings shared across images."""
 
     model_config = ConfigDict(extra="forbid")
 
-    # sync-critical (determine the batch)
     max_level: ScaleLevel = Field(default=ScaleLevel.L7, description="Maximum pyramid downscale level")
     shard_frame_chunks: int = 1
     batch_frames: int = Field(
@@ -97,7 +73,6 @@ class WriterSettings(BaseModel):
         ge=1,
         description="Frames in 1 batch, rounded up to whole shards: a step scan pauses after each, and a slot holds 1",
     )
-    # coherence (uniform for a consistent dataset; camera conforms)
     compression: Compression = Field(default=Compression.BLOSC_LZ4, description="Compression codec for zarr chunks")
     downscale_type: DownscaleType = Field(
         default=DownscaleType.GAUSSIAN,
@@ -127,7 +102,6 @@ class WriterConfig(WriterSettings):
 
     model_config = ConfigDict(frozen=True)
 
-    # the image: its shape, and where each pixel sits
     transform: Transform
     voxel_unit: SpaceUnit = SpaceUnit.MICROMETER
     dtype: Dtype = Dtype.UINT16
@@ -339,23 +313,8 @@ class Ring:
 
 
 class DatasetWriter:
-    """Writes one multiscale OME-Zarr dataset (1 image: a stack of frames) from a frame stream, using a
-    ring of :class:`BatchSlot`s supplied by the caller.
-
-    Frames are ingested via :meth:`new_frame`; each frame fills the current slot until a batch is complete,
-    then the slot's worker downsamples **and** writes that batch to the store — off the main process, so
-    the compress+write never contends with the caller's capture loop. The main process only feeds frames
-    and waits on the per-batch flush futures (for slot reuse and at close). The ring is borrowed: the
-    writer drives the slots but never closes them, leaving every slot IDLE on :meth:`close` for reuse.
-
-    ``when_full`` says what a batch does when every slot is busy at its first frame: ``wait`` for a slot, or
-    ``drop`` the whole batch. A dropped batch's frames go into scratch memory and are thrown away; nothing is
-    written for it, so readers see the fill value there.
-
-    Metadata is authored (main process) before binding; then each slot's worker opens the arrays. For a
-    `StagedS3` storage the worker writes shards to local scratch and the main process uploads them per
-    batch (s5cmd) as each flush completes; `Local`/`DirectS3` write straight to the target.
-    """
+    """Write one image using a borrowed ring. Workers downsample and flush batches. For staged S3 writes,
+    the parent queues uploads as each flush completes. Retained frame leases can delay slot reuse."""
 
     def __init__(
         self,
@@ -620,9 +579,8 @@ class DatasetWriter:
             raise RuntimeError("writer cannot continue after a pipeline failure") from self._failure
 
     def close(self) -> None:
-        """Flush the final (often partial) batch, harvest every in-flight flush, finish uploads, then
-        release this writer's own resources (the upload pool). The ring is left untouched — every slot
-        IDLE — for reuse by its owner. Raises if a flush or upload failed."""
+        """Flush the partial batch and wait for pending writes and uploads. Propagate a write or upload failure
+        after draining outstanding work. The owner retains the ring."""
         if self._frame_open:
             raise RuntimeError("cannot close writer while a frame is open")
         flush_error = self._failure
@@ -807,21 +765,8 @@ def _levels_that_fit(side: int, wanted: ScaleLevel) -> ScaleLevel:
 
 
 class OMEZarrWriter(ImageWriter[WriterSettings, Storage]):
-    """Writes each image as 1 OME-Zarr dataset, through a reusable :class:`Ring` of batch buffers.
-
-    The ring is kept from image to image and reused while the frame geometry stays the same; a change in batch
-    shape, pyramid depth, or pixel type allocates a new one, sized from the memory the caller allows.
-    :meth:`release` frees it.
-
-        writer = OMEZarrWriter()
-        location = writer.open_image(storage, size, dtype, transform, settings, ram_bytes)
-        with writer.new_frame() as destination:
-            np.copyto(destination, frame)
-        ...
-        writer.close_image()
-        ...
-        writer.release()
-    """
+    """Write one dataset per image. Retain the ring across images with matching batch shape, pyramid depth,
+    and dtype. A failed image close forces a fresh ring on the next open."""
 
     def __init__(self, *, backend: ArrayWriter.Backend = ArrayWriter.Backend.TS, slots: int | None = None) -> None:
         """``slots`` fixes the ring depth, as a benchmark does; when it is ``None`` each ring is sized from the memory
@@ -995,20 +940,29 @@ class OMEZarrWriter(ImageWriter[WriterSettings, Storage]):
 
     @contextmanager
     def new_frame(self) -> Generator[np.ndarray]:
-        """The memory for the next frame of the open image."""
+        """Fill one frame inside the block. A clean exit advances the frame index, including
+        for a dropped batch. An exception from the caller leaves the same index available
+        to retry. Read a committed frame through :meth:`latest_frame` if needed afterward.
+        """
         if self._active is None:
             raise RuntimeError("no image open; call open_image() first")
         with self._active.new_frame() as frame:
             yield frame
 
     def latest_frame(self) -> FrameLease | None:
-        """The last frame of the open image, lent read-only; ``None`` when it was dropped or none has come yet."""
+        """Lease the latest collected frame between frame writes. Returns ``None`` before
+        the first frame or after a dropped frame. Holding a lease prevents reuse of its
+        buffer. Calling while a frame block is open or without an open image raises ``RuntimeError``.
+        """
         if self._active is None:
             raise RuntimeError("no image open; call open_image() first")
         return self._active.latest_frame()
 
     def close_image(self) -> None:
-        """Write what is left of the open image and close it, keeping a healthy ring for the next image."""
+        """Flush the final batch, including a partial batch, and wait for pending writes
+        and uploads. A failure propagates and also ends the active image. A successful
+        close keeps the buffers available for reuse by the next image.
+        """
         if self._active is None:
             raise RuntimeError("no image open")
         try:
@@ -1022,7 +976,9 @@ class OMEZarrWriter(ImageWriter[WriterSettings, Storage]):
             self._active = None
 
     def release(self) -> None:
-        """Close any open image and free the ring."""
+        """Close any open image and tear down the retained buffers, even if closing raises.
+        Finish using any borrowed frame arrays before releasing the writer.
+        """
         try:
             if self._active is not None:
                 self._active.close()

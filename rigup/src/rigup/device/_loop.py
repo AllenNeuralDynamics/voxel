@@ -1,4 +1,4 @@
-"""Run each device on its own thread and event loop, so calls into one device never overlap."""
+"""Dispatch driver calls and callbacks on the thread that owns the device."""
 
 import asyncio
 import concurrent.futures
@@ -16,7 +16,7 @@ from rigup.interface.limits import Limited
 log = logging.getLogger(__name__)
 
 CLOSE_GRACE = 5.0
-"""Seconds ``DeviceLoop.close`` waits for running calls before it ends them."""
+"""Seconds allowed for pending calls to finish before shutdown attempts cancellation."""
 
 
 class DeviceClosedError(RuntimeError):

@@ -11,8 +11,8 @@
   >;
 
   /**
-   * Drags a number between its limits. `track` is a thin line with a round thumb. `bar` is a box that fills up to
-   * the value, so it lines up with the boxes in a dense row.
+   * Publish throttled updates while sliding and flush the final value when the gesture ends. Both visual variants
+   * use a native range input for keyboard and pointer interaction.
    */
   type Props = SliderProps &
     Attributes & {
@@ -52,6 +52,7 @@
     disabled
   }));
   const locked = $derived(disabled || model.disabled);
+  // Match the native thumb width to the visible marker so their endpoints coincide.
   const fraction = $derived(rangeFraction(model));
 
   // 1 drag is 1 edit. The drag sends its values a little apart, and its end sends the last one.
@@ -71,7 +72,6 @@
   }
 </script>
 
-<!-- A native range input lies on top, so the keys, the clicks and the drags work as usual. -->
 {#snippet range(thumb: string)}
   <input
     type="range"
@@ -95,11 +95,6 @@
 {/snippet}
 
 {#if variant === 'bar'}
-  <!--
-    The bar fills up to the value, and a thin line marks it. The fill shows an amount, so it takes the muted accent;
-    the line is a mark, so it takes the accent fg color. The input thumb is as wide as the line, so they move together. The
-    parts sit 1px inside the box, so the fill does not cover the box line.
-  -->
   <div
     class={cn(
       box({ row: true, size, state: locked ? 'locked' : 'idle', hover: false }),
@@ -124,10 +119,6 @@
     </div>
   </div>
 {:else}
-  <!--
-    The thumb is round: a round part is a handle that slides. Its center moves 6px inside each end. The fill takes
-    the muted accent and the thumb takes the accent fg color. Focus shows outside the thumb, so it stays clear of the blue.
-  -->
   <div
     class={cn(
       'group relative flex min-w-16 items-center',

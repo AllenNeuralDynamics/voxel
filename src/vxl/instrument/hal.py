@@ -68,9 +68,9 @@ class HAL:
     it. The lasers, the modulators and the shutters are not public: the HAL sets their powers and what controls them,
     lights the specimen, and makes it dark."""
 
-    def __init__(self, config: InstrumentConfig) -> None:
+    def __init__(self, config: InstrumentConfig, name: str) -> None:
         self._config = config
-        self._rig = Rig(config, config.name)
+        self._rig = Rig(config, name)
         self._devices: dict[DeviceId, DeviceHandle[Any]] = {}
         self._stage: dict[SpecimenAxis, LinearAxisHandle] = {}
         self._area_cameras: dict[DeviceId, AreaCameraHandle] = {}

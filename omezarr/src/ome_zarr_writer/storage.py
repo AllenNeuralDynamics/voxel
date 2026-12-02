@@ -1,21 +1,4 @@
-"""Resolved write locations for a writer run, and the S3 connection that reaches them.
-
-A `StorageSpec` (control-side, logical) resolves on the node into one concrete `Storage` variant,
-one per write pipeline:
-
-- `Local`    — write straight to a local directory.
-- `DirectS3` — write straight to S3 (the array writers hit S3 via TensorStore).
-- `StagedS3` — write to a local scratch dir, then upload the shards to S3 (s5cmd).
-
-A `Storage` is a plain *location* — a base ``target`` path plus (for S3) a connection. It carries
-no dataset naming; `OMEZarrWriter` appends the ``.ome.zarr`` suffix. Every variant's fields are
-mandatory and always meaningful (there is no "scratch set but target is local" state to guard).
-
-`S3Store` carries only connection *routing* (endpoint/region/profile), never secrets: credentials
-come from the standard AWS chain, which TensorStore, cloudpathlib, and s5cmd all resolve natively.
-Only the endpoint (and, for a custom endpoint, the region) must be passed explicitly, because
-TensorStore cannot read the endpoint from the environment.
-"""
+"""Local and S3 destinations for a dataset. Staged writes use local scratch until the shards have uploaded."""
 
 from functools import lru_cache
 from pathlib import Path
@@ -29,11 +12,7 @@ from vxlib.schema import FrozenModel
 
 @lru_cache
 def _s3_client(store: S3Store) -> S3Client:
-    """A cloudpathlib client for `store`'s connection (endpoint + credential strategy; region via the
-    profile/env). Bind S3 paths to it so cloudpathlib operations reach the configured endpoint.
-
-    Cached per `S3Store` (frozen/hashable): `resolve()` rebuilds a `Storage` on every call, but the
-    boto session + credential-chain walk should happen once per connection, not once per resolve."""
+    """Reuse a cloudpathlib client per connection so constructing another target can reuse the boto session."""
     creds = store.credentials
     profile_name = creds.name if isinstance(creds, ProfileCredentials) else None
     return S3Client(
@@ -87,5 +66,4 @@ class StagedS3(_S3):
 
 
 Storage = Local | DirectS3 | StagedS3
-"""A resolved, concrete write *location*: a base path plus connection. `OMEZarrWriter` names the
-dataset (appends ``.ome.zarr``). Built from a `StorageSpec` on the node."""
+"""The writer appends the dataset suffix to the target if needed."""

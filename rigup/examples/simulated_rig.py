@@ -50,9 +50,9 @@ async def write(handle: DeviceHandle, **values: Any) -> None:
 async def main() -> None:
     logging.basicConfig(level=logging.ERROR)
     rig = Rig(CONFIG, name="simulated")
-    await rig.open()
-    laser, camera, card = rig.devices["laser_488"], rig.devices["camera"], rig.devices["card"]
     try:
+        await rig.open()
+        laser, camera, card = rig.devices["laser_488"], rig.devices["camera"], rig.devices["card"]
         print("Interfaces")
         for handle in (laser, camera, card):
             await show_interface(handle)

@@ -49,13 +49,15 @@
       /** The name of the field, at the left in the box. */
       prefix?: string;
       placeholder?: string;
-      /** The page waits for something that it did not start, such as a wheel that moves. */
+      /** Keep the trigger focusable while waiting for external work. Opening the menu and choosing a value are suspended. */
       loading?: boolean;
       disabled?: boolean;
       size?: 'sm' | 'md' | 'lg';
       /** `plain` has no line and no fill until you point at it. */
       variant?: 'filled' | 'plain';
       side?: 'top' | 'bottom';
+      /** The edge of the box that a wider list lines up with; `end` lets it grow to the left. */
+      align?: 'start' | 'end';
       /** Small marks at the right of an option, in the list and in the box. */
       trailing?: Snippet<[T]>;
       /** An option drawn in the accent color in the list. */
@@ -76,6 +78,7 @@
     size = 'sm',
     variant = 'filled',
     side = 'bottom',
+    align = 'start',
     trailing,
     accented = null,
     class: className,
@@ -94,7 +97,6 @@
   let open = $state(false);
 </script>
 
-<!-- A busy box keeps its focus, but it does not open, and it ignores picks. -->
 <Select.Root
   type="single"
   bind:value={
@@ -129,7 +131,7 @@
   </Select.Trigger>
 
   <Select.Portal>
-    <Select.Content {side} sideOffset={4} align="start" class={styles.list()}>
+    <Select.Content {side} sideOffset={4} {align} class={styles.list()}>
       <Select.Viewport class="max-h-(--bits-select-content-available-height) overflow-y-auto">
         {#each control.options as option (option)}
           <Select.Item

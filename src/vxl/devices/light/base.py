@@ -18,18 +18,16 @@ type ControlMode = Literal["software", "digital", "analog", "mixed"]
 
 
 class Dimmable(Device):
-    """The device side of a dimmable device, with its power in the unit of its kind or its driver.
+    """Shared contract for adjustable light sources and modulators.
 
-    What a driver must make true:
+    Power is the requested setpoint in the driver's unit. Reapplying the current setting must leave
+    emission uninterrupted. While a pin controls power or gating, retain the software setting
+    so it can take effect when control returns to software.
 
-    - :attr:`power` is the power it is set to, not a measurement.
-    - A command that asks for what the device already does changes nothing: the same power, on when on, the mode it
-      is in. So sending a setup again never blinks the light.
-    - While a pin controls the power or the switch, a command for it is kept, and holds again once the pin stops.
-    - :attr:`pins` has at most 1 digital pin and 1 analog pin that take a signal, and is fixed while the device is
-      open.
-    - After :meth:`off` no light leaves the device. A driver can keep the device warm then. When the driver opens
-      or closes, the device is fully off."""
+    The input pins stay fixed while the device is open, with at most one analog and one digital input.
+    Opening and disposing leave the device fully off. An ``off`` command must block light but may keep
+    the source warm.
+    """
 
     unit: ClassVar[str]
 
@@ -90,8 +88,6 @@ class Dimmable(Device):
 
 
 class DimmableHandle[D: Dimmable](DeviceHandle[D]):
-    """A dimmable device, typed. Each kind has its own handle."""
-
     def __init__(self, adapter: Adapter[D]) -> None:
         super().__init__(adapter)
         self.power: PropView[float] = self.props.view("power", TypeAdapter(float).validate_python)

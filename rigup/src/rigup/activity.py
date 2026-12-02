@@ -1,8 +1,4 @@
-"""Coordinate short and long-running work on a rig.
-
-An operation is short work; one runs at a time. An activity is long-running work, such as a preview or a capture.
-Both declare the resources they require. An operation that requires a resource of a running activity restarts that
-activity, or is refused if the activity cannot restart."""
+"""Coordinate resource use between instrument operations and long-running activities."""
 
 import asyncio
 from collections.abc import AsyncGenerator, Awaitable, Callable, Collection, Hashable, Mapping
@@ -23,7 +19,7 @@ type Stop = Callable[[], Awaitable[None]]
 
 
 class ActivityBusyError(Exception):
-    """Raised when work cannot run because a running activity requires one of its resources and cannot restart."""
+    """An activity conflicts with another activity, or an operation conflicts with an activity that cannot restart."""
 
 
 class ActivityInfo(BaseModel, frozen=True):
@@ -61,7 +57,7 @@ class Activity:
         await self._changed()
 
     async def end(self) -> None:
-        """End the activity and release its resources. Further calls have no effect."""
+        """Release the reservation after the work has stopped. Safe to call again during cleanup."""
         await self._ended(self)
 
 
@@ -70,9 +66,10 @@ _operations: ContextVar[frozenset[object]] = ContextVar("operations", default=fr
 
 
 class ActivityScheduler:
-    """Serialize operations and track running activities. Scheduling is not time-based: an operation waits only for
-    the operation before it. :attr:`operation` names the operation that runs now. ``covers`` maps a resource to the
-    resources it also stands for, such as a hub and its axes."""
+    """Serialize outer operations and reserve resources for the lifetime of each registered activity.
+
+    Each resource in ``covers`` also reserves its directly listed resources. For example, reserving a hub
+    can reserve all its axes while operations on individual axes can request them separately."""
 
     def __init__(self, covers: Mapping[Resource, Collection[Resource]] | None = None) -> None:
         self._covers = covers or {}
@@ -94,10 +91,11 @@ class ActivityScheduler:
 
     @asynccontextmanager
     async def run(self, name: str, requires: Collection[Resource], *, restart: bool = True) -> AsyncGenerator[None]:
-        """Run one operation in this block, after the operation before it has finished. ``name`` says what it is doing,
-        for a person: a phrase that starts with a verb in ``-ing``, such as ``starting preview``. Every activity that
-        requires one of ``requires`` is restarted around the block, or left running when ``restart`` is false. Raises
-        :class:`ActivityBusyError` if one of them cannot restart. A nested operation does not wait."""
+        """Publish ``name`` while the block runs. Nested operations keep the outer name and check their own resources.
+
+        A conflicting activity without a restart callback raises :class:`ActivityBusyError` before entry.
+        For restartable conflicts, run the block inside each activity's restart context. Pass ``restart=False``
+        to leave those activities running during the operation."""
         if self._operation in _operations.get():
             async with self._cleared(name, requires, restart=restart):
                 yield
@@ -119,9 +117,10 @@ class ActivityScheduler:
     async def start(
         self, info: ActivityInfo, requires: Collection[Resource], *, stop: Stop, restart: Restart | None = None
     ) -> Activity:
-        """Start an activity; end it with :meth:`Activity.end`. :meth:`stop_all` calls ``stop``. Pass ``restart`` to
-        allow operations to restart it. Raises :class:`ActivityBusyError` if a running activity requires one of
-        ``requires``."""
+        """Reserve resources and publish the activity's initial state. The caller starts and owns the work.
+
+        Raises :class:`ActivityBusyError` if another activity holds any requested resource. Supply ``stop`` for
+        scheduler shutdown and, if interruptions are supported, a ``restart`` context for conflicting operations."""
         required = self._spread(requires)
         for other in self._running:
             if required & other.requires:
@@ -157,7 +156,6 @@ class ActivityScheduler:
 
     @asynccontextmanager
     async def _cleared(self, name: str, requires: Collection[Resource], *, restart: bool) -> AsyncGenerator[None]:
-        """Refuse the operation, or restart every activity that requires one of its resources when ``restart``."""
         required = self._spread(requires)
         restarts: list[Restart] = []
         for activity, (_, restarter) in self._running.items():

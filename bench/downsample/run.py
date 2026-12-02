@@ -1,17 +1,6 @@
-"""Benchmark the production 3D pyramid downsample (`ome_zarr_writer.pyramid.pyramids_3d_numba`).
-
-Measures the SHIPPED kernel -- no bench-local kernels -- sweeping numba's active thread count and the
-reduction on one in-RAM block, recording GB/s vs threads (the process-stage scaling behind the write
-bench's numba-thread findings). Results accumulate in results/downsample/<host>.jsonl; analyse with
-`bench.downsample.analysis` / `loaders`.
-
-    uv run -m bench.downsample.run [Z Y X] [--level=L7] [--reductions=gaussian,mean]
-                                   [--threads=1,2,4,8,16,32,64] [--repeats=3]
-
-Default block 128 x 2048 x 2048 uint16 (~1 GiB), generated once and reused across all points.
-`NUMBA_NUM_THREADS` caps the pool; `--threads` above it are clamped. Set `NUMBA_THREADING_LAYER` to compare
-layers (numba fixes it at import); the active layer is recorded per run.
-"""
+"""Time the production 3D pyramid kernel on one seeded uint16 block reused across thread counts and reductions.
+Each point gets an untimed warm-up call before the timed repeats. Requested thread counts are capped at the
+available Numba pool size. The loader derives throughput from input bytes divided by median runtime."""
 
 import argparse
 import time
@@ -73,7 +62,7 @@ def run(
     pool_max = numba.get_num_threads()
     thread_counts = sorted({max(1, min(t, pool_max)) for t in threads})
     z, y, x = block_shape
-    block = np.random.default_rng(0).integers(0, 4000, size=block_shape, dtype=np.uint16)  # real data in RAM
+    block = np.random.default_rng(0).integers(0, 4000, size=block_shape, dtype=np.uint16)
     l0_gb = block.nbytes / 1e9
 
     run_id = new_run_id()

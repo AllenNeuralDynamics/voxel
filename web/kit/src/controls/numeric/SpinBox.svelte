@@ -45,7 +45,6 @@
 </script>
 
 {#snippet stepper(key: Key, atLimit: boolean)}
-  <!-- The buttons keep the focus where it is. -->
   <button
     type="button"
     tabindex={-1}

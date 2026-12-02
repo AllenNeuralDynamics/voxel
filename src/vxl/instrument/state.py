@@ -40,9 +40,10 @@ type PowerMode = Literal["full", "dim"]
 
 
 class Power(FrozenModel):
-    """The power of 1 laser or modulator that software sets, in the device's own unit. ``dim`` is for a dim light: where
-    there is none, the full power holds. Each is 1 power, or 1 for each position of ``router``, a device that sends the
-    light a different way."""
+    """Software-controlled laser or modulator power, expressed in the device's unit.
+    A scalar applies at every router position. Use a mapping when different light paths
+    need different powers, and name the device selecting the path in ``router``.
+    """
 
     full: dict[str, Quantity] | Quantity
     dim: dict[str, Quantity] | Quantity | None = None
@@ -55,8 +56,9 @@ class Power(FrozenModel):
         return self
 
     def at(self, mode: PowerMode, position: str | None = None) -> Quantity | None:
-        """The power in a power mode, with the router at ``position``. Where there is no dim power, the full one
-        holds. ``None`` when there is no power for the position."""
+        """Resolve power at the current router position. A missing dim setting falls
+        back to full power for that position. Return ``None`` if neither supplies a value.
+        """
         for level in (self.dim, self.full) if mode == "dim" else (self.full,):
             if not isinstance(level, dict):
                 if level is not None:
@@ -66,8 +68,10 @@ class Power(FrozenModel):
         return None
 
     def replace(self, mode: PowerMode, power: Quantity, position: str | None = None) -> Self:
-        """A copy with ``power`` in a power mode. A power for each position changes only at ``position``, and a new dim
-        power takes the shape of the full one. Raise ``ValueError`` when a power for each position gets no position."""
+        """Return a copy with the selected power changed. Editing a mapping requires
+        a position. If full power is a mapping, the first dim override applies only at
+        the selected position. Other positions still fall back to full power.
+        """
         level = self.full if mode == "full" or self.dim is None else self.dim
         if not isinstance(level, dict):
             return self.model_copy(update={mode: power})
@@ -95,8 +99,9 @@ class Power(FrozenModel):
 
 
 class TuningKnob(FrozenModel):
-    """1 number of a timeline that the Live profile panel shows under ``label``, so a person can tune it during
-    preview: ``field`` of the signal on ``wire`` in the timeline of ``generator``."""
+    """Expose one field of a profile's timeline in live preview. The generator and wire
+    identify the signal. For a start or end edge, the knob changes its offset from the reference edge.
+    """
 
     label: Annotated[str, Field(min_length=1, pattern=r"\S")]
     generator: DeviceId
@@ -105,11 +110,12 @@ class TuningKnob(FrozenModel):
 
 
 class Profile(FrozenModel):
-    """What is on at the same moment, and all that it needs to run. ``channels`` names each channel, with its cameras
-    and the light each uses; a camera is in at most 1 channel. ``positions`` gives the position of each device that
-    this profile sets, ``power`` the power of each laser and modulator that software sets, and ``timelines`` what each
-    signal generator plays. ``tuning_knobs`` names the numbers of the timelines that a person tunes during preview. A
-    kind of instrument adds its own fields in a subclass."""
+    """A set of channels imaged together under the same device settings.
+
+    Each channel maps its cameras to their light sources. A camera can belong to only
+    one channel per profile. If a played analog signal sets a light's power, adjust
+    that signal in its generator's timeline. The ``power`` table is for software-controlled levels.
+    """
 
     channels: dict[ChannelName, ChannelCameras] = Field(min_length=1)
     positions: dict[DeviceId, AxisPosition] = Field(default_factory=dict)
@@ -122,7 +128,7 @@ class Profile(FrozenModel):
     label: str | None = None
 
     def lights(self) -> dict[DeviceId, DeviceId]:
-        """Each camera of the profile, with the light it uses."""
+        """Map each camera to its light source across all channels."""
         return {camera: light for cameras in self.channels.values() for camera, light in cameras.items()}
 
     def pixel_format(self, camera: DeviceId) -> PixelFormat | None:
@@ -131,9 +137,10 @@ class Profile(FrozenModel):
         return self.props.get(camera, {}).get("pixel_format")
 
     def live_inputs(self, config: InstrumentConfig) -> dict[PinRef, Wire]:
-        """Each pin that gets a signal in this profile, with the wire that feeds it: a wire of a generator that has a
-        signal in its timeline, and each wire of a camera of this profile or of a stage axis, which make their own
-        pulses."""
+        """Find the wire feeding each receiving pin for this profile. Generators
+        contribute only wires named in their timelines. Profile cameras and stage axes
+        can supply their own pulses, so their outputs count without a timeline.
+        """
         played = {generator: set(timeline.signals) for generator, timeline in self.timelines.items()}
         found: dict[PinRef, Wire] = {}
         for sender in (*played, *self.lights(), *config.stage.devices().values()):
@@ -143,8 +150,9 @@ class Profile(FrozenModel):
         return found
 
     def path_nodes(self, config: InstrumentConfig) -> set[str]:
-        """Every node on the light paths of the channels, on both sides of the specimen, with each device at any
-        position."""
+        """Collect nodes on any illumination or detection path for these channels,
+        allowing every router position. This includes routes inactive at the current position.
+        """
         nodes: set[str] = set()
         for camera, light in self.lights().items():
             optics = config.optics
@@ -304,9 +312,9 @@ class Profile(FrozenModel):
 
 
 class ProfileDeviceFields(TypedDict, total=False):
-    """The saved entries of 1 device in a profile that an update may replace, each one optional: its whole ``props``
-    (empty removes them), its ``position`` (``None`` removes it), and its whole ``setup`` command list (empty removes
-    it)."""
+    """Each supplied field replaces that device's entire entry in the profile. Omit
+    a field to keep it. To clear an entry, pass empty ``props``, empty ``setup`` or a ``None`` position.
+    """
 
     props: dict[PropertyName, Any]
     position: AxisPosition | None
@@ -341,9 +349,9 @@ class TaskFields(TypedDict, total=False):
 
 
 class StageFollowRule(FrozenModel):
-    """A device follows the stage. Along ``axis``, it takes the positions in ``order``, 1 after the other. ``at``
-    gives the points, in µm, where it changes to the next position; within ``margin`` of a point, it keeps the
-    position it has."""
+    """Select a discrete device position from a stage coordinate in µm. The thresholds
+    in ``at`` divide the axis into regions in ``order``, from lowest to highest.
+    """
 
     axis: SpecimenAxis
     order: Annotated[UniqueList[str], Field(min_length=2)]
@@ -360,8 +368,10 @@ class StageFollowRule(FrozenModel):
         return self
 
     def position(self, coordinate: float, *, previous: str | None = None) -> str:
-        """The position at ``coordinate`` on ``axis``. Next to ``previous``, it stays there until ``coordinate``
-        passes the point between them by the margin."""
+        """At a threshold, select the higher region unless hysteresis applies.
+        With a known previous position, ``margin`` delays a switch between adjacent
+        regions. A jump across multiple thresholds selects the destination immediately.
+        """
         index = bisect_right(self.at, coordinate)
         if previous in self.order and abs(index - (before := self.order.index(previous))) == 1:
             point = self.at[min(index, before)]
@@ -378,10 +388,13 @@ type _DevicePositions = Mapping[DeviceId, AxisPosition]
 
 
 class InstrumentState(BaseModel, frozen=True):
-    """What the operator edits. ``state.json`` and ``default.yaml`` have this form. A kind of
-    instrument adds its own fields in a subclass. ``plan`` is the tasks to run, and ``metadata_cls`` the form of the
-    metadata of each task. ``positions`` gives the position of each device that the instrument sets, the same for
-    every profile: 1 position, or the rule by which the device follows the stage."""
+    """Operator settings and the specimen's task plan, saved together in ``state.json``.
+    Instrument defaults use the same schema with specimen-specific fields such as ``plan`` omitted.
+
+    Each task's metadata is validated against ``metadata_cls``. Declare a device position
+    here to share a fixed setting or stage-follow rule across profiles. To vary the setting
+    by profile, declare it on each profile whose light paths use the device.
+    """
 
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
 
@@ -433,9 +446,10 @@ class InstrumentState(BaseModel, frozen=True):
         return found
 
     def problems(self, config: InstrumentConfig) -> Problems:
-        """Return the problems of this state against ``config``: those of its positions and of each profile, whose
-        errors are fatal since the instrument applies them to its devices, and those of the plan, which only refuse a
-        start. A kind of instrument adds its own."""
+        """Check the state against the installed rig. Errors in device positions or
+        profiles are fatal because those settings are applied to hardware. A task naming
+        a missing profile blocks acquisition and can be repaired on the open instrument.
+        """
         problems = self._position_problems(config).under("positions").as_fatal()
         for profile_id, profile in self.profiles.items():
             problems += profile.problems(config).under("profiles", profile_id).as_fatal()

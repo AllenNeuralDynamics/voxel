@@ -16,23 +16,8 @@ def spawn[T](
     log: logging.Logger | None = None,
     timeout: float | None = None,
 ) -> asyncio.Task[T]:
-    """Schedule a coroutine and retain its task until completion.
-
-    The returned task may be awaited, cancelled, or ignored. Exceptions are
-    logged on completion so ignored tasks do not fail silently. A task is held
-    strongly until it completes, after which it is removed from the background
-    set.
-
-    Args:
-        coro: The coroutine to run.
-        name: Optional name for the task (for debugging).
-        log: Optional logger to use. Defaults to the module logger.
-        timeout: Maximum seconds the task may run before being cancelled.
-            ``None`` disables the timeout.
-
-    Returns:
-        The created task.
-    """
+    """Keep a strong reference until the task completes, even if the caller discards it. Failures are
+    logged on completion and remain available to a caller awaiting the task. The optional timeout is in seconds."""
     logger = log or _log
 
     async def _with_timeout() -> T:

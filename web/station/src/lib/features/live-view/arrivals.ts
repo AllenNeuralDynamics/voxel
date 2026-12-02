@@ -3,7 +3,8 @@ export const FRAME_HISTORY_MS = 60_000;
 const RATE_WINDOW_MS = 2000;
 
 /**
- * Frames per second from arrival times, oldest first. `null` until 2 frames arrive, and 'stopped' when frames stop.
+ * Arrival rate on the client clock, oldest sample first. An empty or expired history is 'stopped'.
+ * A recent history with no elapsed time between samples has no rate yet (`null`).
  */
 export function frameRate(times: readonly number[], now: number): number | 'stopped' | null {
   const recent = times.filter((at) => at >= now - FRAME_HISTORY_MS);

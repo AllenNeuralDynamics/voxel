@@ -54,3 +54,20 @@ def test_the_server_gets_the_built_app_of_the_package_unless_the_settings_name_a
     assert not_built == []
     assert from_package == ["--web", str(built)]
     assert from_settings == ["--web", str(tmp_path / "other")]
+
+
+@pytest.mark.parametrize("headless", [False, True])
+def test_the_start_block_names_the_addresses_unless_headless(
+    headless: bool, service: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("VOXEL_HOME", str(tmp_path))
+    output = io.StringIO()
+    config = StationConfig(id=UUID(int=1), name="scope", server=ServerSettings(port=8123))
+
+    StationRun(service, config, headless=headless, output=output).show()
+
+    text = output.getvalue()
+    assert "station scope" in text
+    assert ("http://localhost:8123" in text) is not headless
+    assert "Instruments  none yet" in text
+    assert "Press Ctrl+C to stop." in text

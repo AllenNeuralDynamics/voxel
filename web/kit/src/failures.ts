@@ -1,8 +1,3 @@
-/**
- * Code reports here instead of importing the Issues feature, so low layers such as the model and the kit stay
- * independent of it. Issues registers the handler; until then, failures go to the console.
- */
-
 /** What a failure is about, when the error does not say. */
 export interface FailureSubject {
   device?: string;
@@ -25,14 +20,12 @@ type FailureHandler = (error: unknown, options: ReportOptions) => void;
 
 let handler: FailureHandler = (error) => console.error(error);
 
+/** Install the application-wide reporter, replacing the previous handler. Failures go to the console until one is installed. */
 export function handleFailures(next: FailureHandler): void {
   handler = next;
 }
 
-/**
- * `failure` is a promise that can fail, or an error from a `catch` block. `undefined` does nothing, so
- * `reportFailure(instrument?.save())` is safe.
- */
+/** Report a caught error or observe a promise for rejection. Passing undefined is a no-op, so optional calls can be passed directly. */
 export function reportFailure(failure: unknown, options: ReportOptions = {}): void {
   if (isThenable(failure)) failure.then(undefined, (error: unknown) => handler(error, options));
   else if (failure !== undefined) handler(failure, options);

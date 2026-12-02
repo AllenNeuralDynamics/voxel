@@ -2,9 +2,8 @@ import { FRAME_HISTORY_MS } from './arrivals';
 import type { LiveLayer } from './protocol';
 
 /**
- * When the frames of each camera and layer arrived over the last FRAME_HISTORY_MS, and when the page was hidden, so
- * a gap from hiding the page reads apart from a gap in the frames. Times are `performance.now()` milliseconds: a clock
- * that never jumps, so gaps stay true when the computer's clock changes.
+ * Track frame arrivals and page visibility on the same monotonic clock. The page closes its frame socket
+ * while hidden, so the Frames tab can distinguish that gap from a gap while watching.
  */
 export class FrameArrivals {
   times = $state.raw<Record<string, Record<LiveLayer, number[]>>>({});
@@ -30,8 +29,7 @@ export class FrameArrivals {
     this.hidden = this.hidden.map(([start, end]) => [start, end ?? at]);
   }
 
-  /** Whether the frames of a layer stopped because the page was hidden: it is hidden now, or it was hidden after the
-   * newest frame. */
+  /** Whether the page is hidden or has been hidden since the latest arrival. */
   hiddenSince(newest: number | undefined): boolean {
     const last = this.hidden.at(-1);
     return last !== undefined && (last[1] === null || newest === undefined || last[1] > newest);

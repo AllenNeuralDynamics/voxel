@@ -1,5 +1,3 @@
-"""The rig: devices built across this process and its nodes."""
-
 import logging
 
 from vxlib.issues import Problem
@@ -48,9 +46,10 @@ class Rig:
         return self._build_errors
 
     async def open(self) -> None:
-        """Start the nodes and build the devices.
+        """Open all nodes, then build their devices. Inspect ``build_errors`` for per-device failures.
 
-        A device that fails to build does not stop the others; its problem is in ``build_errors``.
+        A node startup exception propagates and earlier nodes can remain open. Include this call
+        in the try block whose finally calls :meth:`close`.
         """
         self._log.info("Opening rig '%s'", self.name)
         self._build_errors.clear()
@@ -72,7 +71,7 @@ class Rig:
         )
 
     async def close(self) -> None:
-        """Close the nodes in reverse order, logging a node that fails to close and going on."""
+        """Close nodes in reverse order, log individual close failures, and clear the build diagnostics."""
         self._log.info("Closing rig '%s'", self.name)
         for node in reversed(list(self._nodes.values())):
             try:

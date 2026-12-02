@@ -113,7 +113,6 @@ class SimulatedCamera(AreaCamera):
         self._frame_count = -1
         self._reference_frame: np.ndarray | None = None
 
-        # Track actual frame timing for diagnostics
         self._last_grab_frame_time: float = 0
         self._actual_frame_rate_fps: float = 0
         self._wiring = wiring
@@ -276,27 +275,20 @@ class SimulatedCamera(AreaCamera):
         self.log.debug("started, acquiring %s frames", frame_msg)
 
     def _grab_frame(self, out: np.ndarray) -> None:
-        """Populate one frame from the cached simulated-camera reference.
-
-        Simulates real camera behavior by blocking until next frame is ready based on frame_rate_hz.
-
-        Raises:
-            RuntimeError: If camera is not started or reference frame not generated.
-        """
+        """With external triggering and simulated wiring, wait for a matching trigger or raise ``TimeoutError``.
+        Otherwise pace frames at the configured rate. A specimen scene is rendered at capture time."""
         if self._frame_count < 0:
             raise RuntimeError("Camera not started. Call start() first.")
 
         if self._reference_frame is None:
             raise RuntimeError("Reference frame not generated. Call start() first.")
 
-        # Check if we've reached requested frame count
         if self._requested_frame_count > 0 and self._frame_count >= self._requested_frame_count:
             raise RuntimeError(f"Reached requested frame count: {self._requested_frame_count}")
 
         if self._waits_for_triggers:
             if not self._triggers.acquire(timeout=self._trigger_timeout_s):
                 raise TimeoutError(f"{self.id} got no trigger within {self._trigger_timeout_s} s")
-        # Simulate real camera frame rate by blocking until next frame is ready
         elif self._frame_count > 0 and self._frame_rate_hz > 0:
             frame_interval_s = 1.0 / self._frame_rate_hz
             current_time = time.perf_counter()
@@ -306,7 +298,6 @@ class SimulatedCamera(AreaCamera):
             if elapsed < frame_interval_s:
                 time.sleep(frame_interval_s - elapsed)
 
-            # Calculate actual frame rate based on measured time
             actual_elapsed = time.perf_counter() - self._last_grab_frame_time
             if actual_elapsed > 0:
                 # Use exponential moving average for smoother readings

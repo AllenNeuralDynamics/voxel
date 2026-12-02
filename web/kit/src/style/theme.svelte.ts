@@ -50,8 +50,7 @@ export type ThemeId = (typeof registry)[number]['id'];
 export type ThemeEntry = (typeof registry)[number];
 
 export type Mode = 'light' | 'dark' | 'auto';
-/** The size is the root font size in px, at the browser default of 16 px. The label is not shown yet: the settings
- * panel is too narrow for 4 words. */
+/** Root font sizes in pixels at the browser default of 16px. Each scales proportionally with the browser font size. */
 export const DENSITIES = [
   { size: 12, label: 'Compact' },
   { size: 13, label: 'Cozy' },
@@ -144,7 +143,10 @@ class ThemeManager {
 
 export const themes = new ThemeManager();
 
-/** Run initially and after effective theme changes settle in the DOM. Call during component initialization. */
+/**
+ * Run after the effective mode or theme has been applied to the DOM, including on mount. Use during component
+ * initialization to refresh drawings that read computed colors.
+ */
 export function watchTheme(callback: () => void): void {
   $effect(() => {
     void themes.resolvedMode;

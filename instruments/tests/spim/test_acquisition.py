@@ -474,5 +474,5 @@ async def test_the_folder_preview_names_the_run_and_each_task_with_a_placeholder
 ) -> None:
     folders = await stepping.acquisition_folders("beads")
 
-    assert folders.run == f"{stepping.view.value.config.name}_{{start time}}_beads"
+    assert folders.run == f"{stepping.name}_{{start time}}_beads"
     assert folders.tasks == {"brain": f"{folders.run}/brain"}

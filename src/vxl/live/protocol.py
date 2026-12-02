@@ -62,13 +62,8 @@ def byte_unshuffle_u16(shuffled: bytes | bytearray | memoryview, *, width: int, 
 
 
 class LiveViewport(FrozenModel):
-    """Visible region in normalized coordinates [0, 1].
-
-    When sent from the frontend, coordinates are stage-normalized.
-    The rig inverse-rotates per camera to produce sensor-normalized viewports.
-    Origin values are clamped to absorb floating-point drift from arithmetic
-    like ``1 - x - w``.
-    """
+    """A rectangle expressed as fractions of a single frame. The camera receives it in readout coordinates.
+    The instrument projects the screen's box in specimen-plane micrometers into each camera's picture."""
 
     x: float = Field(default=0.0, description="Top-left X in normalized coords.")
     y: float = Field(default=0.0, description="Top-left Y in normalized coords.")

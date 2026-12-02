@@ -6,16 +6,15 @@
   import { type FieldProblem, PROBLEM_LOOKS } from './problem';
 
   /**
-   * A label at the left of its controls: 1 row of a `Field.Rows`. The controls share the width and wrap. A problem
-   * shows as an icon after the label, with its message in a tooltip, and the controls take the outline of its level.
-   * The icon's place is kept free, so the label column is as wide with a problem as without.
+   * Place inside Field.Rows to share the label column. A problem describes the whole group and marks its controls.
+   * Space for the indicator is reserved so validation does not shift the controls.
    */
   interface Props {
     label: string;
     problem?: FieldProblem | null;
     /** After the label. */
     trailing?: Snippet;
-    /** How the controls share the width. */
+    /** Applied to the wrapping flex container shared by the controls. */
     controlsClass?: string;
     children: Snippet;
   }

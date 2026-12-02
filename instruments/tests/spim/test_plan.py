@@ -143,7 +143,7 @@ def _edited(name: str, edit: Callable[[dict[str, Any]], None]) -> Example:
     """A shipped template after ``edit`` changes its file."""
     found = load_yaml(TEMPLATES / name)
     edit(found)
-    return load({"id": "5x8k2m9q4r7t1v3w6y0z2b4c8d", "name": "example", **found["rig"], "default": found["default"]})
+    return load({"id": "5x8k2m9q4r7t1v3w6y0z2b4c8d", **found["rig"], "default": found["default"]})
 
 
 def _planner(

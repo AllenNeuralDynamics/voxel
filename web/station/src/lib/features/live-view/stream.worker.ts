@@ -66,7 +66,7 @@ function connect(): void {
   const next = new WebSocket(websocketUrl);
   next.binaryType = 'arraybuffer';
   socket = next;
-  // A new socket starts a new feed stream, whose seq starts over.
+  // A reconnect can reach a different publisher. Its sequence numbers are independent.
   next.onopen = () => {
     reconnectAttempt = 0;
     latestSeen.clear();

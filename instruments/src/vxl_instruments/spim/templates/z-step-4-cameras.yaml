@@ -1,4 +1,4 @@
-# A Z-step light sheet with 8 lasers and 4 cameras, on simulated drivers: it opens on any computer.
+# A Z-step light sheet with 8 lasers and 4 cameras in 1 process, on simulated drivers: it opens on any computer.
 # Each laser has an AOM that the generator gates. Both illumination sides have a focus. Behind the objective, 1 shared
 # filter wheel feeds a splitter to 4 cameras, each with its own focus and filter wheel; 1 focus moves all 4.
 # Each round of profiles images DAPI on camera 1 through the same filters, so the rounds line up.

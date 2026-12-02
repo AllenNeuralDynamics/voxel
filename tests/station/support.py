@@ -13,7 +13,6 @@ from vxl.system import System
 
 _IDENTITY: dict[str, Any] = {
     "id": "5x8k2m9q4r7t1v3w6y0z2b4c8d",
-    "name": "bench",
     "target": "tests.Bench",
 }
 
@@ -27,7 +26,6 @@ _DIGITAL = {"kind": "digital", "off": "0 V", "on": "5 V"}
 
 _RIG: dict[str, Any] = {
     "id": "5x8k2m9q4r7t1v3w6y0z2b4c8d",
-    "name": "bench",
     "model": "bench.v1",
     "target": "vxl.instrument.basic.BasicInstrument",
     "parts": {
@@ -123,8 +121,8 @@ def signals(data: dict[str, Any]) -> dict[str, Any]:
 
 
 def template(data: dict[str, Any]) -> dict[str, Any]:
-    """``data`` as a template: ``rig`` with no ID and no name, and ``default``."""
-    files = {key: value for key, value in data.items() if key not in {"id", "name", "default"}}
+    """``data`` as a template: ``rig`` with no ID, and ``default``."""
+    files = {key: value for key, value in data.items() if key not in {"id", "default"}}
     return {"rig": files, "default": data["default"]}
 
 

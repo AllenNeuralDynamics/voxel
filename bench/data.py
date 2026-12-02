@@ -1,13 +1,7 @@
-"""Load blocks of REAL acquired frames from public S3 OME-Zarr tiles into RAM (anonymous, no creds).
+"""Read full-resolution exaSPIM frame blocks anonymously from public S3. Successive real frames retain
+the spatial and temporal variation that affects compression measurements.
 
-The bench needs realistic pixels, not the simulated camera's identical broadcast frames (which compress
-unrealistically well). `load_real_block` opens a full-res exaSPIM tile anonymously and returns a
-`(n, y, x)` uint16 array from a z-window centred on real signal. 128 frames == one writer batch.
-
-    uv run bench/data.py            # standalone: read the default block and report
-    from data import CATALOG, load_real_block   # or import for the bench
-
-Public dataset (AWS Open Data, us-west-2) -- read-only, unsigned.
+Run ``uv run -m bench.data`` to read the default block. Benchmark runners import ``bench.data.load_real_block``.
 """
 
 import time

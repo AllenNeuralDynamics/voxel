@@ -149,12 +149,10 @@ class VieworksCamera(AreaCamera):
         self._pixel_size_um = Vec2D.parse(pixel_size_um)
         self._dev = get_dev_by_serial(serial)
 
-        # cache static properties
         self._sensor_size_px: IVec2D = self._query_sensor_size_px()
         self._trigger_source_opts = self._query_trigger_sources()
         self._pixel_format_options: list[PixelFormat] = self._query_pixel_format_options()
 
-        # constrained properties
         self._binning = Binning()
         self._exposure_ms = ExposureTime(min=float("-inf"), max=float("inf"), val=10.0)
         self._frame_rate_hz = MinMaxProp(min=0.0, max=12.0, val=3.0)
@@ -293,7 +291,6 @@ class VieworksCamera(AreaCamera):
         curr_source = self._dev.fetch_remote("TriggerSource", str)
         if "Line0" in self._trigger_source_opts and curr_source != "Line0":
             self._dev.remote.set("TriggerSource", "Line0")
-        # consider:: self._dev.remote.set('TriggerSelector', 'ExposureStart')
 
     def _configure_trigger_polarity(self, polarity: TriggerPolarity) -> None:
         match polarity:
@@ -303,24 +300,12 @@ class VieworksCamera(AreaCamera):
                 self._dev.remote.set("TriggerActivation", "FallingEdge")
 
     def _allocate_buffer(self) -> None:
-        """Prepare the camera to acquire images.
-
-        This method sets up the camera buffer for Vieworks cameras.
-        It calculates the appropriate buffer size based on the current camera settings
-        and allocates the buffer in PC RAM.
-        :raises RuntimeError: If the camera preparation fails.
-        """
         num_frames = max(1, round(self.BUFFER_SIZE_MB / self.frame_size_mb))
         self._dev.grabber.realloc_buffers(num_frames)
 
         self.log.info("Prepared camera with buffer for %s frames", num_frames)
 
     def _start(self, frame_count: int | None = None) -> None:
-        """Start the camera to acquire a certain number of frames.
-
-        If frame number is not specified, acquires infinitely until stopped.
-        Initializes the camera buffer.
-        """
         frame_count = GENTL_INFINITE if frame_count is None else frame_count
 
         self._dev.grabber.start(frame_count)
@@ -329,10 +314,6 @@ class VieworksCamera(AreaCamera):
         self.log.debug("AcquisitionStatus: %s", raw)
 
     def _grab_frame(self, out: np.ndarray) -> None:
-        """Copy one acquired SDK buffer directly into the caller-owned destination."""
-        # Note: creating the buffer and then "pushing" it at the end has the
-        #   effect of moving the internal camera frame buffer from the output
-        #   pool back to the input pool, so it can be reused.
         frame_time_ms = math.ceil(1000 / self.frame_rate_hz)
         input_buf_frame_count = math.ceil(self.BUFFER_SIZE_MB / self.frame_size_mb)
         timeout_ms = frame_time_ms * input_buf_frame_count * 2
@@ -344,26 +325,20 @@ class VieworksCamera(AreaCamera):
             if not isinstance(ptr, int):
                 raise TypeError(f"Expected pointer to be of type int, got {type(ptr)}")
 
-            # Get actual buffer dimensions directly from camera (not frame_size_px which divides by binning)
-            # The camera's Width/Height already reflects hardware binning
+            # GenICam dimensions already include hardware binning.
             column_count = self._dev.fetch_remote("Width", int)
             row_count = self._dev.fetch_remote("Height", int)
             bytes_per_pixel = 2 if self.pixel_type.dtype == np.uint16 else 1
 
-            # Read frame data directly (matches old working driver)
+            # Copy before leaving the context, when the SDK can reuse the buffer.
             buffer_size = column_count * row_count * bytes_per_pixel
             data = ct.cast(ptr, ct.POINTER(ct.c_ubyte * buffer_size)).contents
             frame = np.frombuffer(data, count=column_count * row_count, dtype=self.pixel_type.dtype)
             np.copyto(out, frame.reshape((row_count, column_count)), casting="no")
 
     def stop(self) -> None:
-        """Stop the camera from acquiring frames."""
         try:
             self._dev.grabber.stop()
-            # Reset stream to ensure clean state for next acquisition
-            # bit_packing_mode = self._dev.stream.get("UnpackingMode")
-            # self._dev.stream.execute("StreamReset")
-            # self._dev.stream.set("UnpackingMode", bit_packing_mode)
             self.log.info("Camera stopped successfully.")
         except GenTLException as e:
             self.log.warning("EGrabber error when attempting to stop camera. Error: %s", e)
@@ -371,7 +346,6 @@ class VieworksCamera(AreaCamera):
             self.log.exception("Failed to stop camera")
 
     def _free_buffer(self) -> None:
-        """Release camera capture buffers."""
         try:
             self._dev.grabber.realloc_buffers(0)
             self.log.info("Camera buffers released.")
@@ -397,7 +371,6 @@ class VieworksCamera(AreaCamera):
                 skipped_options.add(opt)
         if skipped_options:
             ...
-            # self.log.debug('Skipped unsupported binning options: %s', skipped_options)
 
         if h not in h_options:
             h = h_options[0]
@@ -424,7 +397,7 @@ class VieworksCamera(AreaCamera):
         return IVec2D(y=y, x=x)
 
     def _query_trigger_sources(self) -> set[str]:
-        """Query the available trigger sources."""
+        """Some advertised sources cannot be selected. Probe them and restore the original selection."""
         trigger_source_options = self._dev.remote.get("@ee TriggerSource", dtype=list)
         init_trigger_source = self._dev.remote.get("TriggerSource")
 
@@ -434,17 +407,12 @@ class VieworksCamera(AreaCamera):
             with suppress(Exception):
                 self._dev.remote.set("TriggerSource", trigger_source)
                 opts.add(trigger_source)
-        # reset to initial value
+
         self._dev.remote.set("TriggerSource", init_trigger_source)
         return opts
 
     def _query_pixel_format_options(self) -> list[PixelFormat]:
-        """Internal function that queries camera SDK to determine pixel type options.
-
-        Note:
-            EGrabber defines pixel format settings as strings: 'Mono8', 'Mono12' 'Mono16' etc.
-
-        """
+        """Keep the advertised formats that the camera accepts when written."""
         options: list[PixelFormat] = []
         initial = None
         try:

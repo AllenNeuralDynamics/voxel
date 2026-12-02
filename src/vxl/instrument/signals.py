@@ -24,7 +24,9 @@ class TimelineEdge(FrozenModel):
 
 
 class SignalEdge(FrozenModel):
-    """An edge placed from an edge of another signal in the same timeline."""
+    """Anchor to a named signal's start or end in the same timeline. The offset follows
+    that edge when its timing changes. A signal can anchor its end to its own start.
+    """
 
     signal: WireName
     edge: EdgeName
@@ -121,8 +123,10 @@ class AnalogPoints(_Windowed):
 
 
 class AnalogWave(_Windowed):
-    """``cycles`` periods of a shape around ``center``. ``split`` is the part of each period spent rising; ``1`` is a
-    sawtooth."""
+    """Repeat the waveform within its signal window. Its nominal levels are ``center ± amplitude``.
+    For triangle and sine waves, ``split`` is the fraction of the period spent rising.
+    For a square wave it is the fraction spent high.
+    """
 
     kind: Literal["wave"]
     shape: Literal["triangle", "sine", "square"]
@@ -141,7 +145,9 @@ class AnalogWave(_Windowed):
 
 
 class AnalogFollow(FrozenModel):
-    """Another wire's volts * ``scale`` + ``offset``, ``delay`` later."""
+    """Copy another signal's output volts from the same timeline, then apply scale and
+    voltage offset. Delay is rounded to whole samples and wraps around the cycle.
+    """
 
     kind: Literal["follow"]
     source: WireName
@@ -245,8 +251,10 @@ _EDGE_TOLERANCE = 1e-12
 
 
 class Timeline(FrozenModel):
-    """What 1 signal generator plays on each tick, with 1 signal for each wire it plays. A wire with no signal stays
-    at rest: off for a digital wire, ``park`` for an analog wire."""
+    """One cycle of output for a single generator. Each signal names a wire on that
+    generator. Only named wires contribute samples to the cycle. To drive a digital
+    wire off for the whole cycle, give it an explicit ``off`` signal.
+    """
 
     sample_rate: Frequency
     duration: Time
@@ -262,11 +270,13 @@ class Timeline(FrozenModel):
 
     @property
     def samples(self) -> int:
-        """The number of samples in 1 tick."""
+        """Sample count per cycle, rounded to the nearest integer. Rendering reports a fractional count."""
         return round(self.sample_rate * self.duration)
 
     def windows(self) -> dict[WireName, Span]:
-        """Each signal's start and end, in seconds. A signal whose edges cannot be placed is left out."""
+        """Resolve signal edges to seconds from the cycle start. Signals with an
+        unresolved edge are omitted. Use :meth:`problems` for the reason.
+        """
         return _place_edges(self.signals, self.duration)[0]
 
     def problems(self, wires: Mapping[WireName, WireConfig]) -> Problems:

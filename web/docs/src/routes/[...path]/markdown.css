@@ -1,0 +1,187 @@
+/* A page written in Markdown under the repository's `docs/`: Tailwind's `prose` rhythm, in the kit's colors, with
+   lighter text and headings. Two classes, so these win over the plugin's own `.prose` rules. */
+.markdown.prose {
+  --tw-prose-body: var(--fg);
+  --tw-prose-headings: var(--fg);
+  --tw-prose-lead: var(--fg-muted);
+  --tw-prose-links: var(--accent-fg);
+  --tw-prose-bold: var(--fg);
+  --tw-prose-counters: var(--fg-muted);
+  --tw-prose-bullets: var(--fg-faint);
+  --tw-prose-hr: var(--line-faint);
+  --tw-prose-quotes: var(--fg-muted);
+  --tw-prose-quote-borders: var(--line-muted);
+  --tw-prose-captions: var(--fg-muted);
+  --tw-prose-kbd: var(--fg);
+  --tw-prose-code: var(--fg);
+  --tw-prose-pre-code: var(--fg);
+  --tw-prose-pre-bg: var(--element-bg);
+  --tw-prose-th-borders: var(--line-muted);
+  --tw-prose-td-borders: var(--line-faint);
+  /* A little lighter than the kit's 400, for long reading; IBM Plex Sans is variable, so any weight works. */
+  font-weight: 370;
+
+  & :is(h2, h3, h4) {
+    scroll-margin-top: calc(var(--docs-top) + var(--docs-title-height) + var(--spacing) * 4);
+  }
+  /* h2 and h3 are 1.25 squared and 1.25 times the body; h4 is the body size with some weight. The gap above an h2 is
+     smaller than prose's 1.87em, as these headings are light, and the gap below is about a third of it, so the
+     heading sits with its own text. */
+  & h2 {
+    margin-top: 1.5em;
+    margin-bottom: 0.6em;
+    font-size: 1.5625em;
+    font-weight: 300;
+    line-height: 1.3;
+  }
+  & h3 {
+    font-size: 1.25em;
+    font-weight: 400;
+    line-height: 1.4;
+  }
+  & h4 {
+    font-size: 1em;
+    font-weight: 500;
+  }
+  /* prose gives h5 and h6 no style; these follow GitHub's Markdown: smaller and strong, h6 also muted. */
+  & h5,
+  & h6 {
+    margin-top: 2em;
+    margin-bottom: 0.5em;
+    font-weight: 600;
+    line-height: 1.5;
+  }
+  & h5 {
+    font-size: 0.875em;
+  }
+  & h6 {
+    font-size: 0.85em;
+    color: var(--fg-muted);
+  }
+  & :is(h5, h6) + * {
+    margin-top: 0;
+  }
+  /* A list item that is a few words stays tight; one written as paragraphs (blank lines between items) keeps the
+     paragraph spacing that prose gives it. */
+  & li {
+    margin-block: 0.25em;
+  }
+  & :is(ul, ol) :is(ul, ol) {
+    margin-block: 0.25em;
+  }
+  & blockquote {
+    font-weight: inherit;
+  }
+  & blockquote p::before,
+  & blockquote p::after {
+    content: none;
+  }
+  & a {
+    font-weight: inherit;
+    text-decoration: none;
+  }
+  & a:hover {
+    text-decoration: underline;
+  }
+  & :not(pre) > code {
+    @apply rounded-sm bg-element-bg px-1 py-0.5;
+    font-weight: inherit;
+  }
+  & :not(pre) > code::before,
+  & :not(pre) > code::after {
+    content: none;
+  }
+  & th {
+    font-size: 0.875em;
+    font-weight: 400;
+    color: var(--fg-muted);
+  }
+}
+
+/* A code block: a bar with its language and a copy button, then the code, which scrolls sideways and never wraps.
+   The copy button shows on hover and keyboard focus, and always on touch screens. */
+.markdown.prose .code-block {
+  margin-block: 1.75em;
+  overflow: hidden;
+  border-radius: var(--radius-md);
+  background: var(--element-bg);
+
+  & pre {
+    margin: 0;
+    border-radius: 0;
+    padding-top: 0.25em;
+    padding-bottom: 1.5em;
+    background: transparent;
+  }
+
+  /* A shell block's prompts sit in a column of their own, outside the code: copying never takes them. The column is a
+     code element too, so its lines are exactly as tall as the code's. */
+  & pre:has(> .code-prompt) {
+    display: flex;
+  }
+  & pre > code {
+    flex: none;
+  }
+}
+.code-prompt {
+  flex: none;
+  padding-right: 1ch;
+  color: var(--fg-faint);
+  user-select: none;
+}
+
+/* A table is as wide as its content needs. A wide one may reach past the text, up to the column's edge, and then
+   scrolls sideways. */
+.markdown.prose .table-block {
+  width: max-content;
+  max-width: min(100cqi, 100% + var(--docs-breakout-width));
+  margin-block: 2em;
+  overflow-x: auto;
+
+  & table {
+    margin: 0;
+  }
+}
+
+/* Prose's edge rules have no weight, so the margins above beat them; they come back here, after those margins. */
+.markdown.prose {
+  & > :first-child,
+  & hr + * {
+    margin-top: 0;
+  }
+  & > :last-child {
+    margin-bottom: 0;
+  }
+}
+.code-bar {
+  @apply flex h-8 items-center justify-between pr-1.5 pl-[1.1428571em] text-xs text-fg-muted;
+}
+.code-copy {
+  @apply flex h-6 items-center gap-1.5 rounded-sm px-1.5 text-fg-muted opacity-0 hover:text-fg focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-focus;
+
+  .code-block:hover & {
+    opacity: 1;
+  }
+  @media (hover: none) {
+    opacity: 1;
+  }
+  & svg {
+    width: 0.875rem;
+    height: 0.875rem;
+  }
+  & .code-check-icon,
+  & .code-copied {
+    display: none;
+  }
+  &.copied {
+    opacity: 1;
+    color: var(--success-fg);
+  }
+  &.copied .code-copy-icon {
+    display: none;
+  }
+  &.copied .code-check-icon,
+  &.copied .code-copied {
+    display: inline;
+  }
+}

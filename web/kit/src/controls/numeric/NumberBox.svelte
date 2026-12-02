@@ -9,7 +9,7 @@
   /** A number in the box. Parts that you put in it, like a button, go at its right end. */
   type Props = NumberProps<Clearable> &
     BoxProps & {
-      /** The number takes the free width. Without it, the parts at the end take it, like a slider. */
+      /** Defaults to true. Set false to let trailing content, such as a slider, take the remaining width. */
       grow?: boolean;
       children?: Snippet;
     };
@@ -55,11 +55,6 @@
   const locked = $derived(disabled || model.disabled);
 </script>
 
-<!--
-  The parts sit 1px inside the box, so a filled part does not cover the box line. A press on the box, on the free
-  room of the number or on the suffix puts the cursor in the number. With `subgrid`, the number and the end take 2
-  columns of the parent grid, with no gap between them.
--->
 <div
   role="group"
   class={cn(

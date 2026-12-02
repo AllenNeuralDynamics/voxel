@@ -11,9 +11,8 @@ export interface PrefGroupOptions {
 }
 
 /**
- * 1 saved value of a group, with its default. A value that is equal to the default is not saved, so `changed` is true
- * only for a value that differs from it. A saved value that `check` refuses counts as not saved. Reads take part in
- * Svelte reactivity. `get` and `set` work as loose functions: `bind:x={pref.get, pref.set}`.
+ * A reactive preference backed by its group. Setting the default removes the override, using JSON serialization
+ * for equality. Its accessors can be passed directly to a Svelte binding, e.g. `bind:value={pref.get, pref.set}`.
  */
 export class Pref<T> {
   readonly #initial: T;
@@ -42,7 +41,7 @@ export class Pref<T> {
     this.#write(JSON.stringify(value) === JSON.stringify(this.#initial) ? undefined : value);
   };
 
-  /** Whether a value that differs from the default is saved. */
+  /** Whether a saved entry passes this preference’s read check. */
   get changed(): boolean {
     return this.#saved() !== undefined;
   }
@@ -70,14 +69,10 @@ export class Pref<T> {
 }
 
 /**
- * A group of values that this browser saves, under the keys `voxel:<id>:<name>`. Only a value that differs from its
- * default is saved, so the group is `changed` exactly when it has a saved value, and `reset` puts every value back to
- * its default. A change in another window of this browser shows here at once. The owner of a group makes it 1 time and
- * other code imports it; a second group with the same id, as a module that loads again makes, shares the values of the
- * first.
+ * Browser preferences stored under `voxel:<id>:<name>`. Groups with the same ID share entries in the browser,
+ * and storage events propagate changes across windows. Writes remain available in memory if storage fails.
  *
- * The group has a version. When the saved values are of another version, `migrate` changes them to the form of this
- * one; with no `migrate` they are dropped.
+ * On first opening a group with entries from another version, migrate them or clear them if no migration was supplied.
  */
 export class PrefGroup {
   static readonly #VERSIONS = 'voxel:versions';
@@ -128,7 +123,7 @@ export class PrefGroup {
     );
   }
 
-  /** Every saved value, by name. To set it replaces them all: `{}` is a reset, and a copy read before puts it back. */
+  /** A snapshot of all parseable entries. Assigning a snapshot replaces the group, including removing omitted keys. */
   get saved(): SavedPrefs {
     const values: SavedPrefs = {};
     for (const [name, text] of this.#entries) {
@@ -149,7 +144,7 @@ export class PrefGroup {
     }
   }
 
-  /** Whether a value of the group differs from its default. */
+  /** Whether the group has any stored entries, including ones an individual preference rejects. */
   get changed(): boolean {
     return this.#entries.size > 0;
   }

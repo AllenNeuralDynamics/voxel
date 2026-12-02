@@ -11,12 +11,7 @@ from vxl.devices.base import DeviceType
 
 
 class OnDemandAOController(DeviceController["OnDemandAO"], streaming={"fast": 0.1}):
-    """Thin async orchestration for an ``OnDemandAO`` driver.
-
-    On-demand output has no running state to track (no clock, no cycle), so unlike
-    ``SignalGeneratorController`` there is no state machine or diffing here — each call
-    dispatches straight to the driver on the thread pool.
-    """
+    """Dispatch software-timed voltage commands on the device loop."""
 
     def __init__(self, device: "OnDemandAO", *, streaming: Mapping[StreamTier, float] | None = None) -> None:
         super().__init__(device, streaming=streaming)
@@ -30,18 +25,13 @@ class OnDemandAOController(DeviceController["OnDemandAO"], streaming={"fast": 0.
     async def pulse(self, port: str, volts: float, duration_s: float, rest_volts: float = 0.0) -> None:
         await self._run(self.device.pulse, port, volts, duration_s, rest_volts)
 
-    @failsafe(desc="Release all outputs to a safe state")
+    @failsafe(desc="Release the analog output task and its pins")
     async def reset(self) -> None:
         await self._run(self.device.reset)
 
 
 class OnDemandAO(Device, kind=DeviceType.DAQ_AO, controller=OnDemandAOController):
-    """Abstract on-demand (unclocked) voltage output.
-
-    Subclasses implement the hardware primitives; ``ports`` maps logical names to
-    physical AO pins, as for ``SignalGenerator``, but there are no triggers —
-    an on-demand output neither watches for nor emits a clock edge.
-    """
+    """Software-timed voltage output. Each logical port names a physical analog output pin."""
 
     def __init__(self, device_id: str, *, ports: Mapping[str, str]) -> None:
         super().__init__(device_id=device_id)
@@ -60,7 +50,6 @@ class OnDemandAO(Device, kind=DeviceType.DAQ_AO, controller=OnDemandAOController
     # ---- validation helpers (protect the direct-call path, not just the controller) ----
 
     def _resolve_port(self, port: str) -> str:
-        """Return the physical pin for ``port`` or raise if it isn't a declared port."""
         if port not in self._ports:
             raise ValueError(f"Unknown port '{port}' on {self.id}: {sorted(self._ports)}")
         return self._ports[port]
@@ -87,20 +76,14 @@ class OnDemandAO(Device, kind=DeviceType.DAQ_AO, controller=OnDemandAOController
 
     @abstractmethod
     def reset(self) -> None:
-        """Release all pins and hardware handles, returning outputs to a safe state."""
+        """Release the output task and its pins. The voltage after release depends on the hardware."""
 
     def dispose(self) -> None:
-        """Framework shutdown hook (``DeviceController.close`` → ``Device.close``).
-
-        Delegates to ``reset`` so an orderly rig shutdown releases the AO task and its
-        pins. Without this, ``Device.close`` is a no-op and the tasks/pins leak on
-        every shutdown (a hard crash is the OS/driver's problem, not ours)."""
         self.reset()
 
     # ---- composed ----
 
     def set_voltage(self, port: str, volts: float) -> None:
-        """Drive a single ``port`` to ``volts`` — a one-entry :meth:`set_voltages`."""
         self.set_voltages({port: volts})
 
     def pulse(self, port: str, volts: float, duration_s: float, rest_volts: float = 0.0) -> None:
@@ -185,11 +168,9 @@ class OnDemandDO(Device, kind=DeviceType.DAQ_DO, controller=OnDemandDOController
         """Release the output task and its physical lines."""
 
     def dispose(self) -> None:
-        """Framework shutdown hook."""
         self.reset()
 
     def set_state(self, line: str, state: bool) -> None:
-        """Set one declared line high or low."""
         self.set_states({line: state})
 
     def pulse(

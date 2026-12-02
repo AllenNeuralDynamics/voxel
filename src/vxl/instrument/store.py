@@ -1,4 +1,4 @@
-"""The saved state of 1 running instrument: ``state.json``, and its defaults in ``default.yaml``."""
+"""Persist instrument edits in ``state.json`` and reusable defaults in ``default.yaml``."""
 
 import asyncio
 import shutil
@@ -21,7 +21,7 @@ from vxl.station.errors import RejectedError
 
 
 class Absent(Enum):
-    """No value at a key path: the key is not there. Setting it removes the key."""
+    """A missing mapping key. Passing :data:`ABSENT` to :meth:`InstrumentStore.update` removes the key."""
 
     ABSENT = "absent"
 
@@ -31,24 +31,27 @@ ABSENT = Absent.ABSENT
 
 @dataclass(frozen=True)
 class Merge:
-    """Keys to add to the dict at a key path, or to replace there; its other keys stay. The dict is made when the key
-    is not there, but the rest of the path must be there."""
+    """Add or replace the named keys in a single mapping. Nested values are replaced whole.
+
+    The parent path must exist. A missing final key is created with these values.
+    """
 
     values: Mapping[str, Any]
 
 
 type StateValues = Mapping[KeyPath, Any]
-"""A value for each key path of the state."""
 
 type StateChange = Change[dict[KeyPath, Any]]
-"""The values at each key path of the state, before and after an update."""
 
 
 class InstrumentStore[S: InstrumentState](Subscribable[S]):
-    """The saved state of 1 running instrument. Each change is checked against ``rig.yaml``, saved in
-    ``state.json``, and sent to the subscribers. Only the instrument holds it. Before ``default.yaml`` changes, the
-    file is copied into ``backups``, with the date and time in its name; the folder keeps the newest
-    ``DEFAULT_BACKUPS`` copies."""
+    """Write each accepted state change to ``state.json`` before notifying subscribers.
+
+    Both :meth:`set` and :meth:`update` validate the whole state. A schema violation or a new
+    rig error raises :class:`RejectedError`. An existing rig error at the same location with
+    the same code allows unrelated edits, so a stale plan can be repaired incrementally.
+    If the validated state equals the current state, the store skips the write and notification.
+    """
 
     DEFAULT_BACKUPS = 5
 
@@ -68,7 +71,6 @@ class InstrumentStore[S: InstrumentState](Subscribable[S]):
 
     @property
     def config(self) -> InstrumentConfig:
-        """The ``rig.yaml`` of the instrument."""
         return self._config
 
     @property
@@ -77,24 +79,27 @@ class InstrumentStore[S: InstrumentState](Subscribable[S]):
 
     @property
     def value(self) -> S:
-        """The saved state. It is frozen, so it is safe to hand out."""
+        """The current state, which can come from defaults before the first save."""
         return self._value
 
     @property
     def last_modified(self) -> datetime | None:
-        """When the state was last saved, or ``None`` when it never was."""
+        """UTC time of the last ``state.json`` save, or ``None`` before the first save."""
         return self._last_modified
 
     async def set(self, candidate: S) -> None:
-        """Check, save and adopt ``candidate``. An unchanged state is dropped: no save, no notification. Raise
-        :class:`RejectedError` when it has a problem."""
+        """Replace the entire current state with ``candidate``."""
         async with self._lock:
             await self._commit(candidate.model_dump())
 
     async def update(self, values: StateValues) -> StateChange:
-        """Set the value at each key path of the state, as :meth:`set` does, and give the values before and after.
-        :data:`ABSENT` removes a key, and is the value of a key that is not there. :class:`Merge` adds keys to a dict.
-        Raise :class:`RejectedError` when a path leads to nothing, or a merge meets something that is not a dict."""
+        """Apply the paths in mapping order and validate the resulting state once.
+
+        All parent paths must exist. At a mapping key, :data:`ABSENT` requests deletion
+        and :class:`Merge` updates individual entries. Each path records its value just
+        before its edit and its value in the final validated state. A missing key is
+        recorded as :data:`ABSENT`.
+        """
         async with self._lock:
             data = self._value.model_dump()
             before: dict[KeyPath, Any] = {}
@@ -119,9 +124,14 @@ class InstrumentStore[S: InstrumentState](Subscribable[S]):
             return Change(before=before, after={path: self._find(saved, path)[2] for path in values})
 
     async def save_as_default_state(self, paths: Collection[KeyPath] | None = None) -> None:
-        """Save the value of the state at each key path as the instrument's default there, in ``default.yaml``. With
-        no paths given, save each field that can be a default. A key that the state does not have leaves the
-        defaults. Raise :class:`RejectedError` when the defaults would have a problem; then nothing is saved."""
+        """Copy the selected values from the current state into ``default.yaml``.
+
+        Omitting ``paths`` selects every field eligible for defaults. Selecting an ineligible
+        field such as ``plan`` raises :class:`RejectedError`. A selected mapping key missing
+        from the current state is removed from the defaults. Changed defaults must pass all
+        rig error checks. Before replacing an existing file, the store backs it up in
+        ``backups/``, keeping up to ``DEFAULT_BACKUPS`` copies.
+        """
         paths = self._default_paths(paths, "save as default")
         async with self._lock:
             data, state = self._default.value.model_dump(), self._value.model_dump()
@@ -146,14 +156,15 @@ class InstrumentStore[S: InstrumentState](Subscribable[S]):
             await self._default.set(default)
 
     def default_values(self, paths: Collection[KeyPath] | None = None) -> dict[KeyPath, Any]:
-        """The value of the default state at each key path, or of each field that can be a default, as
-        :meth:`update` takes them: :data:`ABSENT` for a key that the defaults do not have."""
+        """Read values for restoring selected paths with :meth:`update`.
+
+        Omit ``paths`` to restore all eligible fields. A missing final mapping key yields
+        :data:`ABSENT`, so restoring it removes that key from the current state.
+        """
         default = self._default.value.model_dump()
         return {path: self._find(default, path)[2] for path in self._default_paths(paths, "restore")}
 
     def _default_paths(self, paths: Collection[KeyPath] | None, action: str) -> list[KeyPath]:
-        """``paths``, or 1 path for each field that can be a default. Raise :class:`RejectedError` for a path that
-        starts at no such field."""
         allowed = self._value.default_fields()
         if paths is None:
             return [(field,) for field in sorted(allowed)]
@@ -163,8 +174,6 @@ class InstrumentStore[S: InstrumentState](Subscribable[S]):
         return found
 
     def _write_default(self, data: Mapping[str, Any]) -> None:
-        """Copy ``default.yaml`` into ``backups``, drop the oldest copies past ``DEFAULT_BACKUPS``, then write
-        ``data`` into the file."""
         current = self._home / "default.yaml"
         if current.is_file():
             backups = self._home / "backups"
@@ -175,13 +184,11 @@ class InstrumentStore[S: InstrumentState](Subscribable[S]):
         update_yaml(current, data)
 
     def _backup_name(self) -> str:
-        """The name of a copy of ``default.yaml`` made now: the local date and time, with no character that a file
-        name cannot have."""
         return f"default-{datetime.now().astimezone():%Y-%m-%dT%H-%M-%S}.yaml"
 
     @staticmethod
     def _find(data: Any, path: KeyPath) -> tuple[Any, str | int, Any]:
-        """In plain ``data``: the container that holds the last key of ``path``, that key, and its value."""
+        """Return the parent, final key and current value. Only a missing final mapping key yields :data:`ABSENT`."""
         *parents, last = path
         try:
             for key in parents:

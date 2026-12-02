@@ -52,7 +52,6 @@ class TopicDispatcher:
     def subscribe[T: BaseModel](self, cb: Callable[[T], Awaitable[None]], *, schema: type[T]) -> Teardown: ...
 
     def subscribe(self, cb: Any, *, schema: type[BaseModel] | None = None) -> Teardown:
-        """Subscribe to typed events when ``schema`` is given, else to raw bytes."""
         if schema is not None:
             sig = self._schemas.setdefault(schema, Emitter())
             return sig.subscribe(cb)

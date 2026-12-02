@@ -1,8 +1,7 @@
-"""Where each camera's pixels land in the specimen: 1 frame, and 1 capture of frames as the stage runs. The
-:class:`~vxlib.vector.Transform` of each holds the answer.
+"""Map array indices (frame, row, column) to pixel centers in specimen µm.
 
-Every position is in specimen µm. A stage position is where the center of each camera's sensor is. Array axes are
-in z, y, x order, slowest first, as OME-Zarr stores them.
+The stage position locates the center of the full sensor. Detector orientation
+sets the directions of rows and columns, and the scan supplies the frame axis.
 """
 
 from dataclasses import dataclass
@@ -16,8 +15,12 @@ _ZERO = Vec3D(z=0.0, y=0.0, x=0.0)
 
 
 def camera_frame(axes: tuple[Vec3D, Vec3D], sensor: CameraSensor, roi: AreaROI, *, binning: int = 1) -> Transform:
-    """The transform of 1 frame of a camera at stage position 0: an array of shape (1, y, x). ``axes`` gives where
-    1 µm along the sensor's width and height lands in the specimen."""
+    """Locate a single frame with the stage at the origin.
+
+    ``axes`` gives the specimen displacement per sensor µm along width, then height.
+    The ROI is in unbinned sensor pixels. Binning scales the pixel steps and keeps
+    the ROI centered at its original offset from the sensor center.
+    """
     along_x, along_y = axes
     pixel, size = sensor.pixel_um, sensor.size_px
     x_step, y_step = along_x * (pixel.x * binning), along_y * (pixel.y * binning)
@@ -32,8 +35,10 @@ def camera_frame(axes: tuple[Vec3D, Vec3D], sensor: CameraSensor, roi: AreaROI, 
 
 @dataclass(frozen=True)
 class AxisRun:
-    """How the scan axis runs during a scan: ``count`` frames, ``spacing`` µm apart, from ``first`` µm. A sweep
-    runs at ``speed`` µm/s; a step has none."""
+    """Frame positions along one specimen axis. ``first`` is the stage coordinate in µm
+    for frame zero. Signed ``spacing`` gives the displacement per frame. A sweep also
+    carries its speed in µm/s.
+    """
 
     axis: SpecimenAxis
     first: float
@@ -42,9 +47,10 @@ class AxisRun:
     speed: float | None = None
 
     def transform(self, frame: "Transform", at: Vec3D) -> "Transform":
-        """The transform of 1 capture of ``frame`` as the stage runs: from ``at`` on the other axes, and from
-        ``first`` along ``axis``, ``count`` frames ``spacing`` µm apart. Array axis 0 is the run, so the frame must
-        have 1 element there."""
+        """Stack frames along array axis 0, starting at ``first`` on the scan axis
+        and at ``at`` on the other two. The input frame must have length one and
+        zero displacement along array axis 0.
+        """
         if frame.shape[0] != 1 or frame.steps[0] != _ZERO:
             raise ValueError(f"the frame has no free axis 0 for the scan along '{self.axis}'")
         start = Vec3D(**{axis: self.first if axis == self.axis else getattr(at, axis) for axis in ("z", "y", "x")})

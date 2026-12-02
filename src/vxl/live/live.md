@@ -7,29 +7,21 @@ processing and composition.
 
 "Live" names the frames; "preview" names the instrument's mode of exploring by hand. Frames also flow during a run.
 
-The core (`vxl.station`) implements the path from the camera to the feed's frame topics, the planes, and the
-viewport.
-
 ## Ownership and routing
-
-Live metadata is split at the boundary where it becomes known:
 
 - The camera owns `camera_id`, source-stream identity, capture sequence, pixel geometry, valid bit depth, and
   encoding details.
-- The instrument's `LiveRelay` (`vxl.instrument.live`) reads only each frame's header. It drops frames of an
-  old stream and sends the packed frame on with the stage position from when that frame number was first seen,
-  without decoding it. `Instrument.live` gives these frames out, keyed by camera; `Station.live` passes on those of
-  the open instrument.
-- `StationTopics` (`vxl.web.station.topics`) gives each frame of the active session to the `FeedPublisher`
-  (`vxl.web.feed`)
-  under the feed topic `instrument.frames.<camera>.<layer>`. The publisher links the frame to its current state
-  cursor and sends the packed source frame on without decoding it.
+- The instrument's `LiveRelay` reads the source header, checks the camera and stream ID, and attaches the
+  stage position. `Station.live` forwards these frames from the open instrument.
+- `StationTopics` publishes each frame under `instrument.frames.<camera>.<layer>`. The feed publisher
+  attaches the current state cursor and forwards the camera's compressed packet.
 - The client owns levels, color mapping, interpolation, layer composition, grouping pictures into panels, and other
   display state.
 
 No histogram is carried on the source frame. A client that needs one can calculate it from the decoded pixels.
 
-Each camera capture can produce two independently replaceable layers:
+Each camera capture can produce two independently replaceable layers. Pixel coordinates below refer to the
+captured array after the camera ROI and binning have been applied.
 
 | Layer | Camera topic | Instrument output | Station | Feed topic | Source region |
 | --- | --- | --- | --- | --- | --- |
@@ -69,7 +61,7 @@ region and binning. The 2 can differ when a device was moved by hand.
 width and height in µm in their shared plane, from the stage position; `None` shows each whole picture. The call is
 refused when the cameras do not lie in 1 plane. For each camera, `Picture.viewport(box)` turns the box into fractions
 of that camera's read-out frame, which go to the camera's `live_viewport`. The handle coalesces updates, so the
-latest zoom wins with 1 call in flight. The instrument keeps each camera's box and sends it again after new streams
+latest zoom wins with 1 call in flight. A camera outside the box keeps its previous viewport. The instrument keeps each camera's box and sends it again after new streams
 or new planes, since the same box can then cover another part of the sensor. The call changes only what the live
 image shows, so it waits for no command and restarts no activity.
 
@@ -119,29 +111,26 @@ A `FrameMessage` (`vxl.web.feed`) carries complete source packets to the readers
 modifying them, as a `VXFP` packet (Voxel frame packet):
 
 ```text
-9-byte prefix | MessagePack header | 1 complete VXSF source packet for each topic
+9-byte prefix | MessagePack header | concatenated VXSF packets for topics with frames
 ```
 
-The prefix contains the `VXFP` magic, the framing version, and the MessagePack header length. The header contains the
-message's `cursor` (`stream_id` and `seq`), `sent_at_unix_us`, and `topics`: for each frame topic, its `state`
-cursor, its `position_um`, and its `frame_byte_length`. The source packets follow the header in the order of its
-topics. A message usually holds 1 topic, and more only when frames waited for a slow reader. `state` is the
-publisher's state cursor when it took the frame. The message `seq` increases across messages; gaps are expected,
-since only the newest frame of each topic waits for a reader. Camera-owned fields such as `layer` are not duplicated
-in the header; the topic name ends with the layer. VXFP carries camera frames only.
+The header carries a frame-feed cursor (`stream_id`, `seq`), `sent_at_unix_us`, a `full` flag, and a topic map.
+Each populated topic carries its state-feed cursor, stage position, and source packet length. Its compressed
+source packet follows the header in topic order. A null topic removes a layer and consumes no payload bytes.
+A full message replaces the reader's entire set of frames, including when that set is empty. Each connection
+starts with a full snapshot. Subsequent messages can combine updates when a reader falls behind.
 
-Each topic's nullable `position_um: {x, y, z}` is the stage position that the stage last reported when the
-relay first saw that frame number. This is not synchronized exposure-time positioning. The relay keeps the latest
-16 frame positions per camera and reuses them for overview and regenerated viewport packets, also after the preview
-stops, so a zoom of a stopped image keeps its place. A position is unknown until every stage axis has reported.
-Stream resets and instrument close clear these associations. The camera-owned VXSF packet is unchanged.
+The relay samples the last reported stage position when it sees a frame index higher than any retained index
+for that camera. It keeps up to 16 such positions so both layers, including a later zoom of a stopped image,
+use the same coordinates. An older index missing from the cache has unknown position. This is a relay-time
+sample. Only the camera can supply an exposure timestamp.
 
 A screen places each picture from its plane's `Picture` and the frame's `position_um`, so a stopped image keeps its
-true place when the stage moves. A new `stream_revision` clears the old images.
+true place when the stage moves. A new `stream_revision` marks earlier images as stale. The station worker clears layers on frame-topic removals
+and full snapshots.
 
-`FeedPublisher.connect_frames()` gives the frame messages. Consumers correlate each frame's `state` cursor with the
-state messages, use the session identity and `stream_revision` to invalidate old display generations, and reject
-stale or out-of-order frames.
+State and frame cursors advance independently. Each frame carries the publisher's state cursor at publication.
+A gap in frame-feed sequence numbers can result from updates merging while the reader is busy.
 
 Every layer, including `overview`, is positioned from `source_rect_px`. The `layer` field selects replacement
 and composition behavior; it never implies that the represented rectangle covers the full sensor.
@@ -162,46 +151,36 @@ layer is still in flight, that layer's new result is dropped without affecting t
 best achievable preview rate without allowing generation or transport queues to grow unbounded.
 
 `set_viewport()` normally affects subsequent frames. While the camera is idle, it can instead regenerate a
-viewport layer from the cached raw frame. The controller admits that requested result while rejecting unrelated
-late preview work after streaming has stopped.
+viewport layer from the cached raw frame.
 
 `LiveHealth` owns generation and publication counters and timing. `snapshot()` returns the current values and
 resets them for the next reporting interval.
 
 ## Stream lifecycle
 
-`source_stream_id` identifies pixels that belong to one camera preview stream. Overview and viewport frames from
+`source_stream_id` identifies a camera source stream used for preview or acquisition. Overview and viewport frames from
 the same stream share it; `frame_idx` identifies the source capture within that stream.
 
 `LiveGenerator.reset_stream()` cancels pending work, clears the cached raw frame, and creates a new
-`source_stream_id`. The camera controller resets the stream when previewing starts and when an acquisition stack
+`source_stream_id`. The camera controller resets the stream when previewing starts and when an acquisition image
 opens.
 
-The instrument starts new streams, through `LiveRelay.reset`, and raises `stream_revision`:
+A relay reset ends the previous camera streams, clears their position caches, and accepts frames only from
+the replacement stream IDs. The instrument increments `stream_revision` and reapplies the saved viewport
+boxes. Applying a profile ends the current streams. A plane change resets the cameras currently streaming.
+SPIM also resets the participating cameras when preview starts and during acquisition setup.
 
-- when a preview starts, right after its cameras start and before the light, since a camera starts a new stream
-  when it starts;
-- when a profile is applied;
-- when the planes change.
+Stopping preview cancels pending generation. The generator retains the latest source for idle zoom until
+it is cleared or the stream is reset. A retained acquisition frame holds a writer lease until the cache
+and its rendering workers have released their references.
 
-1 reset runs at a time, so the streams the relay keeps are always those of the last reset to run.
+## Station client
 
-Stopping a stream cancels pending work. `close()` additionally shuts down both generation executors.
+The station page opens `/api/stations/<id>/feed/frames` in a worker. For each camera and layer the worker
+keeps the newest pending packet. A full snapshot clears previous images. A newer sequence for the same
+layer, including a removal, supersedes an in-progress decode. The worker decompresses the pixels and
+occasionally computes a histogram from an overview. The renderer uses the two byte planes and the source
+rectangle to place the image.
 
-The generator's operational API is deliberately small:
-
-- `submit_frame()` accepts a captured sensor frame without awaiting generation.
-- `set_viewport()` updates the requested viewport and optionally returns a cached-regeneration task.
-- `reset_stream()` establishes a new source-stream identity and discards old cached state.
-- `cancel_pending()` invalidates scheduled work without changing stream identity or cache.
-- `close()` releases generator resources.
-
-## Consumers
-
-Today both consumers take frames from the old instrument. Qt subscribes to its station feed, decodes each
-`VoxelLivePacket` (`VXLP`) away from the UI thread, and composites the overview and viewport layers as
-grayscale intensity images. The web client receives the same delivery packets over the dedicated live WebSocket,
-decodes Zstandard in a worker, and uploads the shuffled byte planes to shared WebGPU textures. Both place every layer
-from `source_rect_px`, correlate frames with station state, invalidate old generations, and treat sequence gaps as
-expected frame drops. Moving them to the new core means reading `view.live` and zooming through
-`update_viewport`.
+The page closes its frame socket while hidden and reconnects when visible. The Frames tab measures arrivals
+on the client clock. A gap can therefore reflect page visibility or frame delivery as well as camera timing.

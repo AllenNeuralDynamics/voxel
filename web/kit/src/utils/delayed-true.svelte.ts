@@ -1,6 +1,6 @@
 /**
- * A flag that turns on once `condition` has stayed true for `ms`, and turns off as soon as it is false.
- * Call it while a component initializes; the timer stops with the component.
+ * Delay the rising edge of a reactive flag. A false condition cancels the timer and clears the flag.
+ * Call during component initialization so effect cleanup cancels the timer on teardown.
  */
 export function delayedTrue(condition: () => boolean, ms: number): { readonly current: boolean } {
   // Track only the boolean, so unrelated changes inside `condition` do not restart the timer.

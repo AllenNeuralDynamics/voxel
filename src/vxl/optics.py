@@ -36,7 +36,9 @@ _NodeList = Annotated[UniqueList[OpticalNodeName], Field(min_length=2)]
 
 
 class Detector(FrozenModel):
-    """A node where light ends: a camera. ``width`` and ``height`` are the frame's side directions, at 90°."""
+    """Orient the camera's width and height in specimen coordinates. The two directions
+    must be perpendicular. Their lengths are ignored, and omitted components are zero.
+    """
 
     width: _SpecimenDirection
     height: _SpecimenDirection
@@ -73,8 +75,9 @@ class Detector(FrozenModel):
 
 
 class OpticalElement(FrozenModel):
-    """A node that passes light on. ``to`` is the next node, several at once, or a node per position; light stops at a
-    position left out."""
+    """Route light to the destinations in ``to``. A list illuminates all listed destinations
+    at once. A mapping selects destinations by device position. An unlisted position blocks the path.
+    """
 
     to: OpticalNodeName | _NodeList | Annotated[dict[str, OpticalNodeName | _NodeList], Field(min_length=1)]
 
@@ -105,22 +108,23 @@ class LightPath:
     positions: Mapping[OpticalNodeName, str]
 
     def fits(self, positions: Mapping[str, AxisPosition | None]) -> bool:
-        """Whether light takes this way at ``positions``. A device left out may be anywhere; one at ``None`` fits no
-        way that needs it."""
+        """Test the router positions required by this path. Omit a router to allow any
+        position. An explicit ``None`` rules out paths that require a position for it.
+        """
         return all(positions.get(device, label) == label for device, label in self.positions.items())
 
 
 class OpticalGraph(RootModel[dict[OpticalNodeName, OpticalNode]]):
-    """``optics``: each node by name."""
+    """Light paths meet at ``specimen``. Trace illumination from a source to the specimen
+    and detection from the specimen to a camera. An empty position mapping explores every route.
+    """
 
     model_config = ConfigDict(frozen=True)
 
     def elements(self) -> dict[OpticalNodeName, OpticalElement]:
-        """The nodes that pass light on."""
         return {name: node for name, node in self.root.items() if isinstance(node, OpticalElement)}
 
     def detectors(self) -> dict[OpticalNodeName, Detector]:
-        """The nodes where light ends."""
         return {name: node for name, node in self.root.items() if isinstance(node, Detector)}
 
     def sources(self) -> dict[OpticalNodeName, OpticalElement]:
@@ -151,7 +155,9 @@ class OpticalGraph(RootModel[dict[OpticalNodeName, OpticalNode]]):
     def band(
         self, path: LightPath, positions: Mapping[str, AxisPosition | None], parts: Mapping[str, Part]
     ) -> tuple[float | None, float | None] | None:
-        """The wavelengths in nm that the filters on ``path`` let through; ``None`` without a filter."""
+        """Combine the filters on a path using the highest lower bound and lowest upper
+        bound, in nm. A missing endpoint is open. The whole result is ``None`` for an unfiltered path.
+        """
         low: float | None = None
         high: float | None = None
         banded = False
@@ -165,8 +171,10 @@ class OpticalGraph(RootModel[dict[OpticalNodeName, OpticalNode]]):
     def camera_axes(
         self, camera: str, positions: Mapping[str, AxisPosition | None], parts: Mapping[str, Part]
     ) -> tuple[Vec3D, Vec3D]:
-        """Where 1 µm along ``camera``'s width and height lands in the specimen. Raise ``ValueError`` when no path
-        reaches it or its paths disagree on magnification."""
+        """Return the specimen displacement for 1 µm along sensor width, then height.
+        At least one detection path must reach the camera, and every such path must
+        yield the same known magnification. Otherwise raise ``ValueError``.
+        """
         paths = self.paths_to(camera, positions)
         if not paths:
             given = ", ".join(f"{node} at {value}" for node, value in positions.items() if value is not None)

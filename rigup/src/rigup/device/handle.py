@@ -81,7 +81,10 @@ class NotObservedError(LookupError):
 
 
 class PropView[T](Subscribable[T]):
-    """A typed live view over one entry of a ``DeviceProps`` cache."""
+    """Observe one device property. Reading ``value`` or ``model`` uses the shared cache
+    and raises ``NotObservedError`` until a value arrives. Call :meth:`get` to request a read.
+    Subscribers receive the first observation and subsequent changes to the parsed value.
+    """
 
     def __init__(self, owner: "DeviceProps", name: str, parser: PropParser[T]) -> None:
         super().__init__()
@@ -95,12 +98,11 @@ class PropView[T](Subscribable[T]):
 
     @property
     def value(self) -> T:
-        """The latest parsed value. Raises ``NotObservedError`` if no value has been observed."""
         return self._parser(self.model.value)
 
     @property
     def model(self) -> PropModel:
-        """The latest value with its constraints. Raises ``NotObservedError`` if no value has been observed."""
+        """The cached property value together with its reported constraints."""
         if (model := self._owner.cache.get(self._name)) is None:
             raise NotObservedError(f"Property '{self._name}' has not been observed yet")
         return model
@@ -111,21 +113,23 @@ class PropView[T](Subscribable[T]):
         return self._parser(model.value)
 
     async def set(self, value: T) -> T:
-        """Set the property and update the cache from the value the device accepted."""
+        """Return the parsed value accepted by the device. A failed property result raises ``RuntimeError``."""
         results = await self._owner.set(**{self._name: value})
         return self._parser(results[self._name].unwrap().value)
 
     async def notify_change(self, previous: PropModel | None, current: PropModel) -> None:
-        """Notify subscribers when the parsed value changed."""
         value = self._parser(current.value)
         if previous is None or self._parser(previous.value) != value:
             await self._notify(value)
 
 
 class DeviceProps(Subscribable[PropModels]):
-    """The latest successful property values of one device, kept from a single ``props.update`` subscription.
+    """Property observations shared by handles using the same adapter. Reads, writes and
+    streamed updates populate the cache. A failed property result leaves its previous observation in place.
 
-    Operations return their full ``PropResults``, errors included; only successful values enter ``cache``."""
+    Subscribers receive a snapshot of the whole cache when a property model changes,
+    including changes to its constraints. Subscribe to a typed view for value changes alone.
+    """
 
     def __init__(self, adapter: Adapter[Any]) -> None:
         super().__init__()
@@ -142,6 +146,7 @@ class DeviceProps(Subscribable[PropModels]):
 
     @property
     def cache(self) -> PropModels:
+        """Read a snapshot of observed properties without issuing a device request."""
         return self._cache_snapshot()
 
     def close(self) -> None:
@@ -161,7 +166,9 @@ class DeviceProps(Subscribable[PropModels]):
         return prop
 
     async def get(self, *props: str) -> PropResults:
-        """Read properties now and cache every successful value."""
+        """Request the named properties from the adapter, or all properties if none are named.
+        The results include individual failures. The controller can serve previously read device facts.
+        """
         async with self._lock:
             results = await self._adapter.get_props(*props)
             await self._adopt(results)
@@ -176,7 +183,9 @@ class DeviceProps(Subscribable[PropModels]):
         return await self.get(*names)
 
     async def set(self, **props: Any) -> PropResults:
-        """Set properties and cache every value the device accepted."""
+        """Return a result for each requested write. Successful writes update the cache
+        with the accepted values even when another property in the request fails.
+        """
         async with self._lock:
             results = await self._adapter.set_props(**props)
             await self._adopt(results)
@@ -191,7 +200,7 @@ class DeviceProps(Subscribable[PropModels]):
         return results[name].unwrap().value
 
     async def get_values(self, access: PropAccess = "all") -> dict[str, Any]:
-        """Read the values of every property with the given access, leaving out failures."""
+        """Return successful values from this refresh. Use :meth:`refresh` to inspect individual failures."""
         results = await self.refresh(access)
         return {name: result.unwrap().value for name, result in results.results.items() if result.is_ok}
 

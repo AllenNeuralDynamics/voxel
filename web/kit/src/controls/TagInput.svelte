@@ -64,10 +64,7 @@
   /** A list of short texts, each in its own box. `aria-invalid` marks the list as wrong. */
   interface Props extends TagInputVariants, Attributes {
     value: string[];
-    /**
-     * Gets the list when you press Enter, leave a tag or remove one. Empty tags are left out. A failed save shows a
-     * toast and puts back `value`.
-     */
+    /** Receives the changed list on commit or removal. Empty strings are dropped and whitespace is preserved. */
     onChange: (value: string[]) => unknown;
     /** Holds the edit queue from the first key press. The returned function ends the hold. */
     onEditStart?: () => () => void;

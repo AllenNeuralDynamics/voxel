@@ -69,7 +69,7 @@ def sweep(grid: dict, *, batches: int, samples: int, keep: bool) -> None:
     console.rule(f"[bold]write sweep[/]  run_id={run_id}  {len(points)} points  batches={batches} samples={samples}")
 
     writers: dict[tuple, OMEZarrWriter] = {}
-    prev: tuple | None = None  # (mode, bn, tag) of the last point; safe to purge once the next begin_stack runs
+    prev: tuple | None = None  # Previous point's (mode, backend name, tag) for cleanup.
     n = 0
     try:
         for i, p in enumerate(points):
@@ -127,6 +127,10 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(description="sweep the write bench over the SWEEP grid")
     ap.add_argument("--batches", type=int, default=20, help="batches per point (default 20; want rotation)")
     ap.add_argument("--samples", type=int, default=1, help="real-data samples loaded once (default 1)")
-    ap.add_argument("--keep", action="store_true", help="keep artifacts after the sweep (default: clear)")
+    ap.add_argument(
+        "--keep",
+        action="store_true",
+        help="skip final directory and S3 cleanup; individual point targets are still purged",
+    )
     args = ap.parse_args()
     sweep(SWEEP, batches=args.batches, samples=args.samples, keep=args.keep)

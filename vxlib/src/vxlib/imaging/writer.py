@@ -1,9 +1,5 @@
-"""What a camera needs from the code that writes its images: the :class:`ImageWriter` contract, the progress it
-reports, and the read-only frame it lends to a live view.
-
-An image is a stack of 2D frames. Array axis 0 counts the frames; where each pixel sits in space is the image's
-:class:`~vxlib.vector.Transform`. A writer holds 1 image open at a time and keeps its buffers from image to image.
-"""
+"""A camera writes a sequence of 2D frames. Axis 0 indexes frames and the image transform locates each
+pixel in space."""
 
 import threading
 from abc import ABC, abstractmethod
@@ -40,8 +36,8 @@ class FrameRange(FrozenModel):
 
 
 class WriterProgress(FrozenModel):
-    """How far the open image is: frames ``collected`` into memory and ``flushed`` to storage, and frames
-    ``dropped``, of ``total``."""
+    """Frame counts for the open image. Dropped frames are excluded from collected, and flushed frames
+    are a subset of collected. All counts are zero between images."""
 
     collected: int = Field(default=0, ge=0)
     flushed: int = Field(default=0, ge=0)
@@ -75,8 +71,10 @@ class WriterSizing(FrozenModel):
 
 
 class FrameLease:
-    """Read-only access to 1 written frame. While it is held, the writer does not reuse the frame's memory; ``close``
-    gives it back. Safe to close from any thread, and more than once."""
+    """Borrow a collected frame for reading. Use its array only while the lease is open.
+    Copy it before closing if the pixels must outlive the lease. Closing lets the writer
+    reuse the buffer and is safe from any thread, including repeated calls.
+    """
 
     def __init__(self, array: np.ndarray, release: Callable[[], None]) -> None:
         self._array = array.view()
@@ -93,7 +91,6 @@ class FrameLease:
             return self._array
 
     def close(self) -> None:
-        """Give the frame's memory back to the writer."""
         with self._lock:
             release, self._release = self._release, None
         if release is not None:
@@ -107,9 +104,8 @@ class FrameLease:
 
 
 class ImageWriter[S: BaseModel, T](ABC):
-    """Writes images, 1 open at a time, into storage. ``S`` is the writer's own settings and ``T`` where it writes:
-    both are the writer's types, which the camera only carries. A writer keeps its buffers from image to image, so
-    the next image opens fast; :meth:`release` frees them."""
+    """A camera opens one image at a time. Close the image to finish its writes while keeping reusable
+    buffers. Release the writer when the camera no longer needs those buffers."""
 
     @abstractmethod
     def open_image(
@@ -123,10 +119,9 @@ class ImageWriter[S: BaseModel, T](ABC):
         when_full: WhenFull = "wait",
         attributes: Mapping[str, Any] | None = None,
     ) -> T:
-        """Open 1 image at ``target``, of ``transform.shape[0]`` frames of ``size`` pixels, and give back where the
-        image itself is written. Use at most ``ram_bytes`` of memory for buffers. ``when_full`` says what a batch
-        that finds every buffer busy does: wait, or drop all its frames. ``attributes`` go into the image's own
-        metadata, each under its key. Raise ``ValueError`` when ``size`` does not match ``transform.shape[1:]``."""
+        """Return the resolved image location. Frame count comes from the transform. Raise ValueError when
+        the frame size differs from its rows and columns. The writer uses ram_bytes for automatic buffer
+        sizing. Additional attributes belong to this image's metadata."""
 
     @abstractmethod
     def sizing_for(
@@ -149,8 +144,10 @@ class ImageWriter[S: BaseModel, T](ABC):
 
     @abstractmethod
     def new_frame(self) -> AbstractContextManager[np.ndarray]:
-        """The memory for the next frame: fill it inside the block, and the frame counts once the block ends. A frame
-        of a dropped batch gets scratch memory, and is thrown away."""
+        """Fill the destination inside the block. A clean exit advances to the next frame.
+        If the caller raises inside the block, the frame index stays put. Under the drop
+        policy the destination can be scratch space for an entire discarded batch.
+        """
 
     @abstractmethod
     def latest_frame(self) -> FrameLease | None:

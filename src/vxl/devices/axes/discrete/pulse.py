@@ -10,27 +10,14 @@ _PULSE_DURATION_S = 0.05
 
 
 class PulseDiscreteAxis(DiscreteAxis):
-    """Discrete axis that selects a slot by pulsing one output line per slot.
+    """Select a slot with a software-timed pulse and command slot zero during construction.
 
-    The generator declares one output per slot, keyed by slot index
-    (``{"0": ao6, "1": ao7}``). Moving to a slot drives that slot's line to the pulse
-    active level for ``_PULSE_DURATION_S`` while forcing every other line to the
-    inactive level, then returns all lines to inactive — one batch write per phase,
-    so exactly one line is ever asserted. The wheel controller reads the pulse as a
-    position select. Feedback is unavailable: ``state.slot`` remains ``None``;
-    ``state.target`` records the last issued selection. Movement status covers pulse
-    execution, with physical settling unobserved.
+    The generator needs an output named for each zero-based slot index, such as ``"0"`` and ``"1"``.
+    Supply both pulse levels together to override the defaults (5 V and 0 V for analog, high and low for digital).
 
-    The generator may be an ``OnDemandAO`` or ``OnDemandDO``. The pulse is
-    software-timed and claims no clock or trigger. Analog levels default to 5 V
-    active and 0 V inactive; digital levels default to ``True`` and ``False``.
-    Vendor resource rules determine whether the on-demand task can coexist with
-    clocked acquisition tasks on the same hardware.
-
-    The axis owns its generator for its lifetime. ``halt`` returns every line to the
-    rest level without releasing the generator; ``close`` resets it and releases its
-    resources. Commands slot 0 at construction.
-    """
+    Only the selected output is asserted during the pulse. Feedback covers the command only:
+    ``state.target`` records the selection, ``state.slot`` stays unknown, and physical settling is unobserved.
+    ``halt`` drives every slot output inactive. Disposing the axis resets its generator."""
 
     def __init__(
         self,
@@ -42,19 +29,6 @@ class PulseDiscreteAxis(DiscreteAxis):
         active: bool | float | None = None,
         inactive: bool | float | None = None,
     ) -> None:
-        """Initialize a pulse-driven discrete axis.
-
-        Args:
-            device_id: Unique identifier for this device.
-            generator: On-demand output with one channel per slot, keyed by slot index.
-            slots: Slot index to label, e.g. ``{0: "GFP", 1: "RFP"}``.
-            slot_count: Total slots; inferred from ``slots`` when None.
-            active: Asserted output level. Defaults to 5 V for AO and ``True`` for DO.
-            inactive: Resting output level. Defaults to 0 V for AO and ``False`` for DO.
-
-        Raises:
-            ValueError: If ``generator`` lacks a port for any slot index.
-        """
         super().__init__(device_id=device_id, slots=slots, slot_count=slot_count)
         self._generator = generator
         if (active is None) != (inactive is None):
@@ -112,8 +86,6 @@ class PulseDiscreteAxis(DiscreteAxis):
 
         self._is_moving = True
         try:
-            # One batch write drives the selected line active and every other line
-            # inactive. A second write returns all lines to inactive.
             self._set_levels(slot)
             self._target = slot
             time.sleep(_PULSE_DURATION_S)

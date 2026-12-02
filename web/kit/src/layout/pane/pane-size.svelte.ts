@@ -52,14 +52,11 @@ interface SavedPane {
 }
 
 /**
- * Bounds track the root font size, so panes scale with the density setting. Spread the whole result onto the pane:
- * `<Pane {...createPaneSize(() => el, { default: 21.5, min: 19, max: 24.5 })} />`.
+ * Convert rem bounds to paneforge percentages as the container or root font size changes. Spread the result onto
+ * the pane. A defaultSize is supplied only for bounds with a default.
  *
- * `defaultSize` is present only when `default` is set, so the spread never clobbers a literal default.
- *
- * With `persist`, leave `autoSaveId` off the group: paneforge names its saved layouts after these bounds, which
- * change with the container size. paneforge lays the group out again from each `defaultSize` whenever bounds or panes
- * change, so `defaultSize` gives the saved extent.
+ * With persist, omit the group’s autoSaveId. The kit saves user resizes in rem and restores the open extent
+ * after expansion. Automatic layout changes leave the saved extent intact.
  */
 export function createPaneSize(containerEl: () => HTMLElement | null, bounds: PaneSizeBounds): PaneSize {
   const size = new ElementSize(containerEl);

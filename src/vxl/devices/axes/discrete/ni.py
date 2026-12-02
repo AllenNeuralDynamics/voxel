@@ -18,18 +18,11 @@ class SlotSpec(BaseModel):
 
 
 class NiDiscreteAxis(PulseDiscreteAxis):
-    """Discrete axis driven directly by an NI-DAQmx card, one output per slot.
+    """Select slots using a dedicated NI output task. Each slot pairs its pin with an optional label,
+    for example ``{0: {pin: ao6, label: GFP}}``.
 
-    Builds a dedicated ``NiOnDemandAO`` or ``NiOnDemandDO`` on ``hub`` from the
-    per-slot pins, then pulses it like any other on-demand generator. The initial
-    home acquires the required lease, which remains held for the device lifetime so
-    every move has deterministic access to its outputs. ``halt`` restores the
-    inactive level without releasing the lease; ``close`` releases the task and
-    lease.
-
-    Each slot's pin and label are declared together via ``slots``. Homes to slot 0 at
-    construction.
-    """
+    Construction pulses slot zero and reserves all slot outputs on the card. The axis holds that reservation
+    across moves and halts. Disposal resets the dedicated generator."""
 
     def __init__(
         self,
@@ -42,17 +35,6 @@ class NiDiscreteAxis(PulseDiscreteAxis):
         active: bool | float | None = None,
         inactive: bool | float | None = None,
     ) -> None:
-        """Initialize an NI-DAQmx-driven discrete axis.
-
-        Args:
-            device_id: Unique identifier for this device.
-            hub: NI-DAQmx hub owning the card the slot pins live on.
-            slots: Slot index to ``{pin, label}``, e.g. ``{0: {pin: ao6, label: GFP}}``.
-            slot_count: Total slots; inferred from ``slots`` when None.
-            output: Output family to use. ``"ao"`` is analog; ``"do"`` is digital.
-            active: Asserted output level. Defaults to 5 V for AO and ``True`` for DO.
-            inactive: Resting output level. Defaults to 0 V for AO and ``False`` for DO.
-        """
         specs = {int(k): SlotSpec.model_validate(v) for k, v in slots.items()}
         terminals = {str(i): spec.pin for i, spec in specs.items()}
         if output == "ao":

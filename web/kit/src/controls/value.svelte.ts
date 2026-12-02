@@ -21,9 +21,9 @@ interface Source<T, Shown> {
 }
 
 /**
- * `Shown` is wider than `T` when a control can show no value, such as a choice that the device does not know yet.
- * After a change, the control keeps the new value until the value it gets changes, or for `SETTLE_MS`, so it does not
- * flip back while a device reports the change. Create it while the component starts.
+ * Show the requested value while its save is pending and ignore further edits during that save. After success,
+ * keep showing it for up to one second while the source still supplies the replaced value. Create during component
+ * initialization so its timer is released on destroy.
  */
 export function useValue<T, Shown = T>(
   props: () => Source<T, Shown>,

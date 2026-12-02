@@ -34,8 +34,7 @@
   const ROW = 'grid min-h-ui-lg grid-cols-[7rem_minmax(0,1fr)] items-center gap-3 py-1.5 pr-[calc(1rem+--spacing(3))]';
   const WIDE = 'w-full max-w-[52rem]';
 
-  /** Picks the theme of `variant`. When the other one is on show, the mode goes to `variant`, so the pick shows at
-   * once. */
+  /** Selecting a theme for the inactive mode also switches to that mode so the choice is immediately visible. */
   function pick(variant: 'light' | 'dark', id: ThemeId): void {
     if (variant === 'light') themes.setLight(id);
     else themes.setDark(id);
@@ -62,9 +61,6 @@
   </Select>
 {/snippet}
 
-<!-- Every theme of `variant` as a card in a grid: a small picture of the app in the theme's colors, then the theme's
-name on the theme's bar color. The dot before the name is filled on the theme in use. The light and the dark row have
-the same columns. -->
 {#snippet themeTiles(variant: 'light' | 'dark')}
   {@const picked = variant === 'light' ? themes.prefs.get().light : themes.prefs.get().dark}
   {@const ink = variant === 'light' ? '#26241f' : '#f2f2f2'}

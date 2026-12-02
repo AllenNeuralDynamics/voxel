@@ -1,5 +1,6 @@
 import { themes } from './theme.svelte';
 
+/** Accept CSS hex colors with three or six RGB digits and a leading #. */
 export function isValidHex(color: string): boolean {
   return /^#([0-9A-Fa-f]{3}){1,2}$/.test(color);
 }
@@ -11,7 +12,7 @@ export function hexWithAlpha(color: string, alpha: number): string {
   return `rgba(${parseInt(match[1], 16)}, ${parseInt(match[2], 16)}, ${parseInt(match[3], 16)}, ${alpha})`;
 }
 
-/** Theme tokens can be any CSS color, so a canvas pixel converts them to six-digit hex. */
+/** Resolve a canvas fill color to six-digit RGB in the browser. Alpha is discarded. */
 export function toHex(color: string): string {
   const context = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
   if (!context) return '#000000';
@@ -64,6 +65,7 @@ function clampLightness(hex: string, min: number, max: number): string {
   return oklabToHex(Math.max(min, Math.min(max, L)), a, b);
 }
 
+/** Adjust a six-digit RGB color for text and marks on surfaces in the given mode. */
 export function legibleFor(hex: string, mode: 'light' | 'dark'): string {
   // Light: cap lightness so bright hues (yellow/cyan) darken enough to read on light surfaces.
   // Dark: lift only the darkest hues (violet/deep red); the bright ones already read well.
@@ -109,7 +111,7 @@ function spectralHex(wavelength: number): string {
   return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
 }
 
-/** For image rendering; unlike UI colors, it is independent of the active theme. */
+/** Image color for a wavelength in nanometers, independent of theme. Missing or non-finite wavelengths return null. */
 export function emissionToPreviewColor(wavelength: number | null | undefined): string | null {
   return typeof wavelength === 'number' && Number.isFinite(wavelength) ? spectralHex(wavelength) : null;
 }
@@ -120,8 +122,8 @@ export function wavelengthToColor(wavelength: number | undefined): string {
 }
 
 /**
- * Blends toward the mode's background pole, to tell camera traces from laser traces sharing an emission.
- * `amount` is 0 (no change) to 1. Reactive on the theme mode.
+ * Blend a six-digit RGB color toward gray in light mode or white in dark mode. An amount of 0 keeps the input
+ * color and 1 gives the target gray or white.
  */
 export function desaturateColor(hex: string, amount = 0.7): string {
   const pole = themes.resolvedMode === 'light' ? 100 : 255;

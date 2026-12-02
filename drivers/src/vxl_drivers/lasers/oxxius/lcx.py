@@ -74,7 +74,7 @@ class OxxiusLCXLaser(Laser):
 
     @property
     def is_on(self) -> bool:
-        """Whether the laser is permitted to run: its temperature regulation, not the light at this instant."""
+        """Whether temperature regulation is enabled. Use ``measured_power_mw`` for an optical reading."""
         return not self._closed and self._hub.is_enabled(self._prefix)
 
     @property
@@ -155,12 +155,12 @@ class OxxiusLCXLaser(Laser):
 
 
 class OxxiusLCXModulator(Modulator):
-    """The combiner's modulator that is linked to 1 LCX slot: the part of the laser's light that leaves the slot.
+    """Control the linked modulator of one LCX slot. Its software setpoint is a percentage of
+    ``max_output_power_mw``. The driver retains that setpoint when off or under analog control.
 
-    100 % is ``max_output_power_mw``, which must not be more than the laser gives. The combiner takes the level as a
-    power in mW and has no switch for the modulator, so this keeps whether it is on, and its control mode. While it
-    is off, its power is 0 and no wire can open it. In analog control a wire sets the level, and a power that is set
-    is kept for the other modes. It does not do mixed control."""
+    Turning the modulator off disables its two inputs and writes zero to the combiner. Analog control
+    writes full scale and lets the input set the level. The driver tracks the on/off state and supports
+    software, digital, or analog control."""
 
     def __init__(self, device_id: str, hub: OxxiusHub, prefix: str, *, max_output_power_mw: float) -> None:
         super().__init__(device_id=device_id)

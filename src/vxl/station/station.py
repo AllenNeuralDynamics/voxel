@@ -239,7 +239,8 @@ class Station:
 
     @asynccontextmanager
     async def instrument(self, session_id: UUID) -> AsyncGenerator[AnyInstrument]:
-        """Lease the active instrument for the duration of one scoped operation."""
+        """Lease the instrument for a task in the named active session. Closing the session waits for leases
+        to drain. A task must release its own lease before requesting closure."""
         task = asyncio.current_task()
         if task is None:
             raise RuntimeError("instrument access requires an asyncio task")

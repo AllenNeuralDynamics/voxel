@@ -89,7 +89,9 @@ def collect(
     output: TextIO,
     progress: Callable[[str, int, int], None],
 ) -> SweepResult:
-    """Collect both sweeps; inhibit RF and source even on failure or interruption."""
+    """Search the frequency and RF power grid, then measure the power response at the frequency of the
+    strongest reading. Flush each raw sample to CSV. During sweep cleanup, attempt both RF inhibition
+    and source shutdown."""
     frequencies = grid(config.min_frequency_mhz, config.max_frequency_mhz, config.frequency_step_mhz, 3)
     powers = grid(config.min_rf_power_dbm, config.max_rf_power_dbm, config.rf_power_step_dbm, 1)
     for frequency in frequencies:
@@ -175,7 +177,8 @@ def fit_settings(
     kind: Literal["piecewise_linear", "polynomial"] = "piecewise_linear",
     degree: int = 3,
 ) -> MPDSSettings:
-    """Select a measured monotonic branch and fit optical percent versus RF dBm."""
+    """Use the measured peak as 100% optical output. Of the monotonic branches that reach the peak,
+    fit the one extending to the lowest measured optical power. The branch endpoints bound the RF domain."""
     response = result.response
     peak = max(range(len(response)), key=lambda index: response[index].power_mw)
     full_scale = response[peak].power_mw

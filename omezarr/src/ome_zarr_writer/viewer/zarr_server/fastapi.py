@@ -1,9 +1,4 @@
-"""
-FastAPI server implementation for serving Zarr datasets to Neuroglancer.
-
-This implementation wraps FastAPI to conform to the ZarrServer interface,
-allowing it to work with the common ng_quick_view function.
-"""
+"""Serve local Zarr datasets to Neuroglancer through FastAPI."""
 
 import logging
 import threading
@@ -20,12 +15,7 @@ log = logging.getLogger(__name__)
 
 
 class FastAPIZarrServer(ZarrServer):
-    """
-    FastAPI-based implementation of ZarrServer.
-
-    This class wraps FastAPI to provide the ZarrServer interface,
-    allowing it to be used with the common ng_quick_view function.
-    """
+    """Mount dataset parent directories on the supplied application, or create an application for the viewer."""
 
     def __init__(
         self,
@@ -42,11 +32,9 @@ class FastAPIZarrServer(ZarrServer):
 
     @property
     def port(self) -> int:
-        """Server port number."""
         return self._port
 
     def _ensure_cors(self):
-        """Add CORS middleware if not already added."""
         if not self._cors_added:
             self.app.add_middleware(
                 CORSMiddleware,
@@ -58,12 +46,10 @@ class FastAPIZarrServer(ZarrServer):
             self._cors_added = True
 
     def get_url_for_zarr(self, zarr_path: Path, use_localhost: bool = True) -> str:
-        """Get HTTP URL for a Zarr directory."""
         zarr_path = zarr_path.expanduser().resolve()
         parent_dir = zarr_path.parent
         mount_name = parent_dir.name
 
-        # Add mount if not already present
         if mount_name not in self._mounted_paths:
             self.app.mount(
                 f"/{mount_name}", StaticFiles(directory=str(parent_dir), html=False), name=f"zarr_{mount_name}"
@@ -82,10 +68,8 @@ class FastAPIZarrServer(ZarrServer):
             log.warning("server already running")
             return
 
-        # Ensure CORS is configured
         self._ensure_cors()
 
-        # Run uvicorn in a separate thread
         def run_server():
             uvicorn.run(self.app, host=self.host, port=self._port, log_level="info")
 
@@ -94,9 +78,7 @@ class FastAPIZarrServer(ZarrServer):
         log.info("FastAPI server started on %s:%d", self.host, self._port)
 
     def stop(self) -> None:
-        """Stop the FastAPI server."""
-        # Note: uvicorn doesn't provide a clean shutdown mechanism when run in a thread
-        # For production use, consider running uvicorn in a subprocess instead
+        """Drop the thread handle. The server started by this wrapper continues to run in its daemon thread."""
         if self.server_thread:
             log.info("server running in background thread, will stop when main program exits")
             self.server_thread = None
