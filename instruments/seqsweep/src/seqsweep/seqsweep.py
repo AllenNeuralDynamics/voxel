@@ -68,7 +68,7 @@ class SeqSweep:
 
     def _check_stage_free(self) -> None:
         if self._scan_task is not None and not self._scan_task.done():
-            raise RuntimeError("a scan is running; the stage cannot be moved by hand")
+            raise RuntimeError("the stage cannot be moved during the acquisition")
 
     async def stage_move_abs(self, x_mm: float, y_mm: float) -> None:
         """Move the stage to an absolute (X, Y) position in mm; returns once the move has started."""
