@@ -1,0 +1,6 @@
+! seqsweep lci off: put the LCI outputs in a safe state, then stop.
+! The host runs this after it stops the scan buffer (cancel, fault or close), because a stopped scan never reaches
+! its own cleanup lines. lc is declared in the D-buffer.
+lc.Stop()                    ! stop and clear the line-pulse train
+lc.LaserDisable()            ! laser output off
+STOP
