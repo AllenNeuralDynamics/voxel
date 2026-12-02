@@ -9,6 +9,7 @@ Positions and speeds are in the controller's user units, which are assumed to be
 
 import re
 import threading
+import time
 from functools import partial
 from pathlib import Path
 from typing import Literal
@@ -131,21 +132,39 @@ class AcsController(ScanController):
                     sp.SetVelocity(self._hc, axis, self._move_velocity_mm_s, sp.SYNCHRONOUS, True)
 
     def close(self) -> None:
-        """Stop everything, switch the axes off and close the connection."""
+        """Shut down in order: laser off, XY home, axes off, close the connection.
+
+        If the home move fails or times out, fall back to the hard stop (``_stop``).
+        """
         if self._hc == -1:
             return
-        sp, hc = self._sp, self._hc
+        sp, hc, config = self._sp, self._hc, self._config
         with self._lock:
             try:
                 try:
+                    sp.StopBuffer(hc, config.scan_buffer, sp.SYNCHRONOUS, True)  # a pass still running
+                    sp.RunBuffer(hc, config.lci_off_buffer, None, sp.SYNCHRONOUS, True)  # laser and pulses off
+                    sp.RunBuffer(hc, config.home_buffer, None, sp.SYNCHRONOUS, True)
+                    self._wait_idle()
+                except Exception:
                     self._stop()
-                finally:  # the axes are switched off even if the stop failed
+                    raise
+            finally:  # the axes are switched off even if the shutdown failed
+                try:
                     for axis in self._axes:
                         sp.Disable(hc, axis, sp.SYNCHRONOUS, True)
-            finally:
-                sp.CloseComm(hc, True)
-                self._hc = -1
+                finally:
+                    sp.CloseComm(hc, True)
+                    self._hc = -1
         self.log.info("Closed connection to ACS controller")
+
+    def _wait_idle(self) -> None:
+        """Wait until every buffer has ended and both axes have stopped. The caller holds the lock."""
+        deadline = time.monotonic() + self._motion_timeout_s
+        while self.is_running:  # RLock: safe to read while close() holds the lock
+            if time.monotonic() > deadline:
+                raise TimeoutError(f"the stage did not reach home within {self._motion_timeout_s} s")
+            time.sleep(0.05)
 
     def _enable_axes(self) -> None:
         with self._lock:
