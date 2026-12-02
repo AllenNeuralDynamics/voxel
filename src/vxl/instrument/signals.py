@@ -11,6 +11,7 @@ from vxlib.schema import FrozenModel
 from vxlib.units import Angle, Frequency, Percent, Quantity, Time, Voltage
 from vxlib.vector import Span
 
+from vxl.instrument.codes import TimelineIssueCode
 from vxl.wiring import AnalogWire, DigitalWire, WireConfig, WireName
 
 type EdgeName = Literal["start", "end"]
@@ -287,7 +288,7 @@ class Timeline(FrozenModel):
             wire = wires.get(name)
             if wire is None:
                 msg = f"'{name}' is not a wire that this generator sends."
-                problems.add("timeline.signal.unexpected", msg, "signals", name)
+                problems.add(TimelineIssueCode.TIMELINE_SIGNAL_UNEXPECTED, msg, "signals", name)
                 continue
             known[name] = signal
             if isinstance(wire, DigitalWire) != isinstance(signal, _DIGITAL_KINDS):
@@ -295,29 +296,30 @@ class Timeline(FrozenModel):
                     "on, off" if isinstance(wire, DigitalWire) else "constant, pulse, staircase, points, wave, follow"
                 )
                 msg = f"A {wire.kind} wire takes {takes}, not '{signal.kind}'."
-                problems.add("timeline.signal.kind_mismatch", msg, "signals", name, "kind")
+                problems.add(TimelineIssueCode.TIMELINE_SIGNAL_KIND_MISMATCH, msg, "signals", name, "kind")
             else:
                 problems += _unit_problems(signal, wire).under("signals", name)
 
         windows, edge_problems = _place_edges(known, self.duration)
         for problem in edge_problems:
             if problem.reason == "loop":
-                msg = f"The edges form a loop: {problem.detail}."
+                code, msg = TimelineIssueCode.TIMELINE_SIGNAL_EDGE_LOOP, f"The edges form a loop: {problem.detail}."
             else:
+                code = TimelineIssueCode.TIMELINE_SIGNAL_EDGE_UNKNOWN_SIGNAL
                 msg = (
                     f"'{problem.detail}' is not a signal in this timeline; an edge names a wire of the same generator."
                 )
-            problems.add(f"timeline.signal.edge_{problem.reason}", msg, "signals", problem.signal)
+            problems.add(code, msg, "signals", problem.signal)
         for name, (start, end) in windows.items():
             if start < -_EDGE_TOLERANCE or end > self.duration + _EDGE_TOLERANCE:
                 msg = (
                     f"The window {start * 1e3:g} to {end * 1e3:g} ms is outside the "
                     f"timeline of {self.duration * 1e3:g} ms."
                 )
-                problems.add("timeline.signal.window_outside_timeline", msg, "signals", name)
+                problems.add(TimelineIssueCode.TIMELINE_SIGNAL_WINDOW_OUTSIDE_TIMELINE, msg, "signals", name)
             elif end < start - _EDGE_TOLERANCE:
                 msg = f"'end' ({end * 1e3:g} ms) is before 'start' ({start * 1e3:g} ms)."
-                problems.add("timeline.signal.window_reversed", msg, "signals", name)
+                problems.add(TimelineIssueCode.TIMELINE_SIGNAL_WINDOW_REVERSED, msg, "signals", name)
         return problems
 
 
@@ -327,7 +329,7 @@ def _unit_problems(signal: object, wire: WireConfig) -> Problems:
         for path, value in _values(signal):
             if value.unit != wire.unit:
                 msg = f"{value} is not in this wire's unit, {wire.unit}."
-                problems.add("timeline.signal.unit_mismatch", msg, *path)
+                problems.add(TimelineIssueCode.TIMELINE_SIGNAL_UNIT_MISMATCH, msg, *path)
     return problems
 
 

@@ -12,6 +12,7 @@ from vxlib.units import Quantity, Time, Voltage
 from vxlib.vector import Span
 
 from vxl.devices.base import DeviceId, Pin, PinName
+from vxl.instrument.codes import DeviceIssueCode, FileIssueCode
 
 WireName = Annotated[str, identifier("Wire name")]
 
@@ -188,19 +189,23 @@ class Wire:
                 continue
             written = f"{device}/{name}"
             if (pin := pins[device].get(name)) is None:
-                problems.add("rig.wiring.unknown_pin", f"'{device}' has no pin '{name}'.", *loc)
+                problems.add(DeviceIssueCode.RIG_WIRING_UNKNOWN_PIN, f"'{device}' has no pin '{name}'.", *loc)
                 continue
             sending = loc == ("pin",)
             if not (pin.sends if sending else pin.receives):
                 problems.add(
-                    "rig.wiring.pin_direction", f"Pin '{written}' cannot {'send' if sending else 'receive'}.", *loc
+                    DeviceIssueCode.RIG_WIRING_PIN_DIRECTION,
+                    f"Pin '{written}' cannot {'send' if sending else 'receive'}.",
+                    *loc,
                 )
             if isinstance(wire, AnalogWire) and pin.kind != "analog":
-                problems.add("rig.wiring.pin_kind", f"An analog wire cannot join {pin.kind} pin '{written}'.", *loc)
+                problems.add(
+                    DeviceIssueCode.RIG_WIRING_PIN_KIND, f"An analog wire cannot join {pin.kind} pin '{written}'.", *loc
+                )
             if isinstance(wire, DigitalWire) and sending and (pin.kind == "analog") != (wire.off is not None):
                 need = "needs" if pin.kind == "analog" else "cannot have"
                 msg = f"A digital wire from {pin.kind} pin '{written}' {need} 'off' and 'on'."
-                problems.add("rig.wiring.pin_kind", msg, *loc)
+                problems.add(DeviceIssueCode.RIG_WIRING_PIN_KIND, msg, *loc)
         return problems
 
 
@@ -236,14 +241,16 @@ class Wiring(RootModel[dict[DeviceId, dict[WireName, WireConfig]]]):
             if pin in owner:
                 first_sender, first_name = owner[pin]
                 msg = f"Pin '{pin}' is already in wire '{first_sender}.{first_name}'."
-                problems.add("rig.wiring.pin_shared", msg, *pin_loc)
+                problems.add(FileIssueCode.RIG_WIRING_PIN_SHARED, msg, *pin_loc)
             else:
                 owner[pin] = (sender, name)
 
         for sender, group in self.root.items():
             if sender not in devices:
                 problems.append(
-                    Problem.not_configured("Device", sender, code="rig.wiring.device_missing", loc=(sender,))
+                    Problem.not_configured(
+                        "Device", sender, code=FileIssueCode.RIG_WIRING_DEVICE_MISSING, loc=(sender,)
+                    )
                 )
                 continue
             for name, wire in group.items():
@@ -252,7 +259,7 @@ class Wiring(RootModel[dict[DeviceId, dict[WireName, WireConfig]]]):
                 for index, pin in enumerate(wire.to):
                     if pin.device not in devices and pin.device not in parts:
                         msg = f"'{pin.device}' is not a device or a part; declare a part in 'parts'."
-                        problems.add("rig.wiring.receiver_missing", msg, *wire_loc, "to", index)
+                        problems.add(FileIssueCode.RIG_WIRING_RECEIVER_MISSING, msg, *wire_loc, "to", index)
                     else:
                         claim(str(pin), sender, name, (*wire_loc, "to", index))
         return problems

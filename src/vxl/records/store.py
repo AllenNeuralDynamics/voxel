@@ -17,6 +17,7 @@ from vxlib.issues import Failure
 from vxlib.lifecycle import Teardown
 from vxlib.reactivity import Emitter, Listener
 
+from vxl.records.codes import AcquisitionIssueCode
 from vxl.storage import StorageSpec
 
 from ._database import Database
@@ -114,7 +115,9 @@ class AcquisitionStore:
     async def interrupt_open(self) -> list[UUID]:
         """End each acquisition that never ended as interrupted: the station stopped during it. Give back their
         ids."""
-        failure = Failure(code="acquisition.interrupted", msg="The station stopped while the acquisition ran.")
+        failure = Failure(
+            code=AcquisitionIssueCode.ACQUISITION_INTERRUPTED, msg="The station stopped while the acquisition ran."
+        )
         now = datetime.datetime.now(tz=datetime.UTC)
         ended: list[UUID] = []
         for acquisition in await self.list_all():

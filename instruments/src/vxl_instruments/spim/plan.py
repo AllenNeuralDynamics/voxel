@@ -19,6 +19,7 @@ from vxl.devices.camera.base import ImageSpec
 from vxl.instrument.geometry import AxisRun, camera_frame
 from vxl.instrument.state import ProfileId, StageFollowRule, TaskId
 from vxl.optics import AxisPosition, SpecimenAxis
+from vxl_instruments.spim.codes import SPIMIssueCode
 
 from .config import SPIMConfig, SPIMProfile
 from .state import SPIMState
@@ -115,7 +116,11 @@ class Unplanned(FrozenModel):
     sensor, ``task.plan.resolution_missing`` while a stage axis has not reported its resolution, and
     ``task.plan.failed`` for any other reason."""
 
-    code: Literal["task.plan.sensor_missing", "task.plan.resolution_missing", "task.plan.failed"]
+    code: Literal[
+        SPIMIssueCode.TASK_PLAN_SENSOR_MISSING,
+        SPIMIssueCode.TASK_PLAN_RESOLUTION_MISSING,
+        SPIMIssueCode.TASK_PLAN_FAILED,
+    ]
     msg: str
 
 
@@ -179,19 +184,19 @@ class Planner:
         for task in self._state.plan:
             if unreported:
                 msg = f"{', '.join(unreported)} {'has' if len(unreported) == 1 else 'have'} not reported a resolution."
-                tasks[task.id] = Unplanned(code="task.plan.resolution_missing", msg=msg)
+                tasks[task.id] = Unplanned(code=SPIMIssueCode.TASK_PLAN_RESOLUTION_MISSING, msg=msg)
                 continue
             cameras = {c for p in task.profiles for c in self._state.profiles[p].lights()}
             if missing := sorted(cameras - self._sensors.keys()):
                 msg = f"{', '.join(missing)} {'has' if len(missing) == 1 else 'have'} not reported a sensor."
-                tasks[task.id] = Unplanned(code="task.plan.sensor_missing", msg=msg)
+                tasks[task.id] = Unplanned(code=SPIMIssueCode.TASK_PLAN_SENSOR_MISSING, msg=msg)
                 continue
             found: dict[FootprintId, Footprint] = {}
             try:
                 planned = self._plan_task(task, found)
                 task_volumes = self._volumes(task, planned, found)
             except Exception as error:
-                tasks[task.id] = Unplanned(code="task.plan.failed", msg=str(error) or type(error).__name__)
+                tasks[task.id] = Unplanned(code=SPIMIssueCode.TASK_PLAN_FAILED, msg=str(error) or type(error).__name__)
                 continue
             footprints.update(found)
             tasks[task.id] = planned

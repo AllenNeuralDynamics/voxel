@@ -31,10 +31,10 @@ const ADDRESSES = fileURLToPath(new URL('../src/lib/addresses.d.ts', import.meta
 
 const DRAFT_MARK = '---\nstate: draft\n---\n';
 
-function generate(target: 'cli' | 'config' | 'api', packages: Iterable<string> = []) {
-  // The CLI and configuration references import the installed app. Griffe reads package source.
+function generate(target: 'cli' | 'config' | 'codes' | 'api', packages: Iterable<string> = []) {
+  // The CLI, configuration and problem code references import the installed app. Griffe reads package source.
   const env = target === 'api' ? ['--isolated', '--only-group', 'docs'] : ['--quiet'];
-  if (target === 'config') env.push('--package', 'vxl-instruments');
+  if (target === 'config' || target === 'codes') env.push('--package', 'vxl-instruments');
   return spawnSync('uv', ['run', '--frozen', ...env, 'scripts/generate_docs.py', target, ...packages], {
     cwd: REPOSITORY,
     encoding: 'utf8'
@@ -154,6 +154,8 @@ export function docsPages(): Plugin {
       if (cli.status !== 0) this.warn(`docs: CLI reference: ${cli.error?.message ?? cli.stderr.trim()}`);
       const config = generate('config');
       if (config.status !== 0) this.error(`docs: config files: ${config.error?.message ?? config.stderr.trim()}`);
+      const codes = generate('codes');
+      if (codes.status !== 0) this.error(`docs: problem codes: ${codes.error?.message ?? codes.stderr.trim()}`);
       const api = generate('api');
       if (api.status !== 0) this.error(`docs: package APIs: ${api.error?.message ?? api.stderr.trim()}`);
       writeAddresses();
@@ -203,8 +205,10 @@ export function docsPages(): Plugin {
           clearTimeout(regenerate);
           regenerate = setTimeout(() => {
             if (['vxl', 'vxlib', 'rigup', 'vxl-instruments'].some((pkg) => pending.has(pkg))) {
-              const config = generate('config');
-              if (config.status !== 0) server.config.logger.error(config.error?.message ?? config.stderr);
+              for (const target of ['config', 'codes'] as const) {
+                const run = generate(target);
+                if (run.status !== 0) server.config.logger.error(run.error?.message ?? run.stderr);
+              }
             }
             const run = generate('api', pending);
             pending.clear();

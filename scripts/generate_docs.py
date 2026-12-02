@@ -1,4 +1,4 @@
-"""Generate the CLI, configuration, and package API references for the docs site."""
+"""Generate the CLI, configuration, problem code, and package API references for the docs site."""
 
 from __future__ import annotations
 
@@ -8,13 +8,14 @@ import os
 import re
 import subprocess
 import sys
-from ast import literal_eval
 from contextlib import suppress
+from importlib import import_module
+from inspect import cleandoc
 from io import StringIO
 from pathlib import Path
 from shutil import which
 from tempfile import NamedTemporaryFile
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar, get_args
 
 # CLI-only generation runs in the app environment, where Griffe is optional.
 if TYPE_CHECKING:
@@ -309,6 +310,39 @@ def write_config() -> None:
             path.write_text(text, encoding="utf-8")
 
 
+def write_codes() -> None:
+    """The problem codes page: one section per enum of codes, found in the modules named ``codes`` of each package, in
+    package order. Pydantic's error types follow."""
+    from pydantic_core.core_schema import ErrorType  # noqa: PLC0415
+    from vxlib.issues import Issue, IssueCode  # noqa: PLC0415
+
+    lines = ["---\nstate: draft\n---", "# Problem codes", markdown(Issue.__doc__ or "")]
+    for config in PACKAGES.values():
+        source = ROOT / config["source"]
+        for path in sorted(source.rglob("codes.py")):
+            module = import_module(".".join(path.relative_to(source.parent).with_suffix("").parts))
+            for enum in vars(module).values():
+                if not (isinstance(enum, type) and issubclass(enum, IssueCode) and enum.__module__ == module.__name__):
+                    continue
+                rows = ["| Code | Meaning |", "| --- | --- |"]
+                for member in enum:
+                    retired = "**Retired.** " if member.retired else ""
+                    rows.append(f"| `{member.value}` | {retired}{member.explanation.replace('|', r'\|')} |")
+                heading = f"## {enum.__name__.removesuffix('IssueCode')} codes"
+                lines += [heading, markdown(enum.__doc__ or ""), "\n".join(rows)]
+    lines += [
+        "## Validation codes",
+        markdown(IssueCode.__doc__ or "").split("\n\n")[-1],
+        "[Pydantic's validation errors](https://docs.pydantic.dev/latest/errors/validation_errors/) explain each.",
+        "\n".join(f"- `validation.{kind}`" for kind in get_args(ErrorType)),
+    ]
+    text = "\n\n".join(lines) + "\n"
+    path = DOCS / ".generated/reference/problem-codes.md"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if not path.exists() or path.read_text(encoding="utf-8") != text:
+        path.write_text(text, encoding="utf-8")
+
+
 def collect() -> dict[str, griffe.Module]:
     """Visit namespace packages too, including the drivers' cameras and axes folders."""
     import griffe  # noqa: PLC0415
@@ -420,8 +454,12 @@ def prose(obj: griffe.Object | griffe.Alias) -> str:
 
     if isinstance(obj, griffe.Alias) or obj.docstring is None:
         return ""
+    return markdown(obj.docstring.value)
+
+
+def markdown(docstring: str) -> str:
     # Existing Python docstrings use both Markdown and reStructuredText inline code.
-    text = re.sub(r"(?<!`)``([^`\n]+)``(?!`)", r"`\1`", obj.docstring.value)
+    text = re.sub(r"(?<!`)``([^`\n]+)``(?!`)", r"`\1`", cleandoc(docstring))
     return re.sub(r":(?:class|meth|func|attr|mod|data):`~?([^`]+)`", r"`\1`", text)
 
 
@@ -502,25 +540,6 @@ def publish(slug: str, pages: dict[str, str]) -> None:
     print(f"{slug}: {len(pages)} pages")
 
 
-def write_problem_table(name: str, definitions: list[griffe.Object | griffe.Alias], *, prefix: str = "") -> None:
-    import griffe  # noqa: PLC0415
-
-    lines = ["| Code | Meaning |", "| --- | --- |"]
-    for definition in definitions:
-        if not isinstance(definition, griffe.Attribute):
-            raise TypeError(f"{definition.path} must be an attribute")
-        code = literal_eval(str(definition.value))
-        explanation = " ".join(prose(definition).splitlines()).replace("|", r"\|")
-        if not isinstance(code, str) or not explanation:
-            raise ValueError(f"{definition.path} needs a string code and a description")
-        lines.append(f"| `{prefix}{code}` | {explanation} |")
-    path = DOCS / ".generated/reference" / f"{name}.inc"
-    text = "\n".join(lines) + "\n"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    if not path.exists() or path.read_text(encoding="utf-8") != text:
-        path.write_text(text, encoding="utf-8")
-
-
 def write_api(wanted: list[str]) -> None:
     packages = collect() if any(slug != KIT for slug in wanted) else {}
     for slug in wanted:
@@ -536,17 +555,6 @@ def write_api(wanted: list[str]) -> None:
             pages = json.loads(result.stdout)
         else:
             pages = python_pages(packages[slug], slug)
-            if slug == "rigup":
-                members = packages[slug]["build.BuildErrorCode"].attributes.values()
-                write_problem_table(
-                    "build-codes", [member for member in members if not member.name.startswith("_")], prefix="build."
-                )
-            elif slug == "vxl-instruments":
-                spim = packages[slug]["spim.instrument"]
-                start_codes = [
-                    spim[name] for name in ("_ACQUISITION_FOLDER_EXISTS", "_WRITER_MEMORY", "_STORAGE_SPACE")
-                ]
-                write_problem_table("acquisition-start-codes", start_codes)
         publish(slug, pages)
 
 
@@ -556,6 +564,7 @@ def main() -> None:
     targets = parser.add_subparsers(dest="target")
     targets.add_parser("cli", help="generate the Voxel CLI reference")
     targets.add_parser("config", help="generate the configuration field references")
+    targets.add_parser("codes", help="generate the problem code reference")
     api = targets.add_parser("api", help="generate package API references")
     api.add_argument("packages", nargs="*", metavar="PACKAGE", help="packages to regenerate (default: all)")
     args = parser.parse_args()
@@ -564,6 +573,8 @@ def main() -> None:
         write_cli()
     if args.target in (None, "config"):
         write_config()
+    if args.target in (None, "codes"):
+        write_codes()
     if args.target in (None, "api"):
         wanted = args.packages or list(PACKAGES)
         if unknown := set(wanted) - set(PACKAGES):

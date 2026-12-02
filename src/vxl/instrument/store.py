@@ -15,6 +15,7 @@ from vxlib.issues import KeyPath, Problems
 from vxlib.reactivity import Cell, Readable, Subscribable
 
 from vxl._utils.files import atomic_write, update_yaml
+from vxl.instrument.codes import ProfileIssueCode
 from vxl.instrument.config import InstrumentConfig
 from vxl.instrument.state import InstrumentState
 from vxl.station.errors import RejectedError
@@ -115,7 +116,7 @@ class InstrumentStore[S: InstrumentState](Subscribable[S]):
                     case Merge(), _:
                         problems = Problems()
                         msg = f"'{'.'.join(map(str, path))}' holds no keys to merge into."
-                        problems.add("state.not_a_dict", msg, *path)
+                        problems.add(ProfileIssueCode.STATE_NOT_A_DICT, msg, *path)
                         raise RejectedError(str(problems), problems)
                     case _:
                         parent[key] = value
@@ -196,7 +197,7 @@ class InstrumentStore[S: InstrumentState](Subscribable[S]):
             value = data.get(last, ABSENT) if isinstance(data, dict) else data[last]
         except (KeyError, IndexError, TypeError) as error:
             problems = Problems()
-            problems.add("state.missing", f"Nothing at '{'.'.join(map(str, path))}'.", *path)
+            problems.add(ProfileIssueCode.STATE_MISSING, f"Nothing at '{'.'.join(map(str, path))}'.", *path)
             raise RejectedError(str(problems), problems) from error
         return data, last, value
 

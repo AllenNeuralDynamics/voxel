@@ -132,8 +132,8 @@ def test_each_rig_problem_has_its_code_and_its_place() -> None:
         RigConfig.model_validate(raw)
 
     assert [(error["type"], error["loc"]) for error in caught.value.errors()] == [
-        ("duplicate_id", ("devices", "camera")),
-        ("cross_node_reference", ("nodes", "detection", "devices", "wheel")),
+        ("rig.duplicate_id", ("devices", "camera")),
+        ("rig.cross_node_reference", ("nodes", "detection", "devices", "wheel")),
     ]
 
 
@@ -144,8 +144,8 @@ def test_a_remote_node_without_an_address_is_a_problem_at_its_address() -> None:
         RigConfig.model_validate(raw)
 
     assert [(error["type"], error["loc"]) for error in caught.value.errors()] == [
-        ("remote_node_address", ("nodes", "near", "address")),
-        ("remote_node_address", ("nodes", "far", "address")),
+        ("rig.remote_node_address", ("nodes", "near", "address")),
+        ("rig.remote_node_address", ("nodes", "far", "address")),
     ]
 
 

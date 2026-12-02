@@ -26,6 +26,7 @@ from vxl.devices.camera.line import LineCameraHandle
 from vxl.devices.light import ControlMode, DimmableHandle, LaserHandle, ModulatorHandle, ShutterHandle
 from vxl.devices.node import NodeMonitorHandle
 from vxl.devices.signals.generator.handle import GeneratorHandle
+from vxl.instrument.codes import DeviceIssueCode
 from vxl.instrument.config import InstrumentConfig
 from vxl.optics import LightPath, SpecimenAxis
 from vxl.station.errors import NotFoundError, RejectedError, StartupError
@@ -323,7 +324,7 @@ class HAL:
             if isinstance(answer, BaseException):
                 error = self._error(answer)
                 problems.add(
-                    "rig.device.interface",
+                    DeviceIssueCode.RIG_DEVICE_INTERFACE,
                     f"Unable to inspect device '{device_id}': {error}",
                     *self._config.component_location(device_id),
                 )
@@ -370,24 +371,31 @@ class HAL:
         config = self._config
         cameras = ("area_camera", "line_camera")
         needs = [
-            *((dev_id, "linear_axis", ("linear_axis",)) for dev_id in config.stage.devices().values()),
-            *((dev_id, "camera", cameras) for dev_id in config.optics.detectors()),
-            *((dev_id, "laser", ("laser",)) for dev_id in config.optics.sources() if dev_id in config.all_devices),
             *(
-                (device_id, "discrete_axis", ("discrete_axis",))
+                (dev_id, DeviceIssueCode.RIG_DEVICE_NOT_LINEAR_AXIS, ("linear_axis",))
+                for dev_id in config.stage.devices().values()
+            ),
+            *((dev_id, DeviceIssueCode.RIG_DEVICE_NOT_CAMERA, cameras) for dev_id in config.optics.detectors()),
+            *(
+                (dev_id, DeviceIssueCode.RIG_DEVICE_NOT_LASER, ("laser",))
+                for dev_id in config.optics.sources()
+                if dev_id in config.all_devices
+            ),
+            *(
+                (device_id, DeviceIssueCode.RIG_DEVICE_NOT_DISCRETE_AXIS, ("discrete_axis",))
                 for device_id in config.optics.routers()
                 if device_id in config.all_devices
             ),
         ]
         problems = Problems()
-        for device_id, role, kinds in dict.fromkeys(needs):
+        for device_id, code, kinds in dict.fromkeys(needs):
             if (interface := interfaces.get(device_id)) is not None and interface.kind not in kinds:
                 found, wanted = (
                     " or ".join(f"{'an' if kind[0] in 'aeiou' else 'a'} {kind.replace('_', ' ')}" for kind in group)
                     for group in ((interface.kind,), kinds)
                 )
                 msg = f"'{device_id}' is {found}, not {wanted}."
-                problems.add(f"rig.device.not_{role}", msg, *config.component_location(device_id))
+                problems.add(code, msg, *config.component_location(device_id))
         return problems
 
     def _autosave_problems(self, interfaces: Mapping[DeviceId, DeviceInterface]) -> Problems:
@@ -404,7 +412,7 @@ class HAL:
                     msg = f"'{device_id}' cannot set '{name}', so it cannot be autosaved."
                 else:
                     continue
-                problems.add("device.autosave.not_writable", msg, "autosave", device_id, index)
+                problems.add(DeviceIssueCode.DEVICE_AUTOSAVE_NOT_WRITABLE, msg, "autosave", device_id, index)
         return problems
 
     async def _camera_geometry_problems(self) -> Problems:
@@ -416,7 +424,7 @@ class HAL:
             if isinstance(result, BaseException):
                 error = self._error(result)
                 msg = f"Unable to read camera geometry for '{device_id}': {error}"
-                problems.add("rig.camera.geometry", msg, *self._config.component_location(device_id))
+                problems.add(DeviceIssueCode.RIG_CAMERA_GEOMETRY, msg, *self._config.component_location(device_id))
         return problems
 
     async def _stage_limit_problems(self) -> Problems:
@@ -429,7 +437,10 @@ class HAL:
             if isinstance(result, BaseException):
                 error = self._error(result)
                 problems.add(
-                    "rig.stage.limit_unavailable", f"Unable to read the {axis}-axis limits: {error}", "stage", axis
+                    DeviceIssueCode.RIG_STAGE_LIMIT_UNAVAILABLE,
+                    f"Unable to read the {axis}-axis limits: {error}",
+                    "stage",
+                    axis,
                 )
             elif (specimen := self._config.stage.axis(axis).specimen) is not None and (
                 specimen.low < result.low or specimen.high > result.high
@@ -438,7 +449,7 @@ class HAL:
                     f"Specimen range {axis} {specimen.low:g} to {specimen.high:g} µm reaches past the stage limits "
                     f"{result.low:g} to {result.high:g} µm."
                 )
-                problems.add("rig.stage.specimen_outside_limits", msg, "stage", axis, "specimen")
+                problems.add(DeviceIssueCode.RIG_STAGE_SPECIMEN_OUTSIDE_LIMITS, msg, "stage", axis, "specimen")
         return problems
 
     async def _pin_problems(self, interfaces: Mapping[DeviceId, DeviceInterface]) -> Problems:
@@ -456,7 +467,7 @@ class HAL:
         for device_id, result in zip(device_ids, results, strict=True):
             if isinstance(result, BaseException):
                 msg = f"Unable to read the pins of '{device_id}': {self._error(result)}"
-                problems.add("rig.device.pins", msg, *self._config.component_location(device_id))
+                problems.add(DeviceIssueCode.RIG_DEVICE_PINS, msg, *self._config.component_location(device_id))
             else:
                 pins[device_id] = result
         problems += self._config.wiring.pin_problems(pins).under("wiring")

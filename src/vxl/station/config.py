@@ -11,6 +11,7 @@ from vxlib.issues import Level, Problems
 from vxl import system
 from vxl._utils.files import save_yaml
 from vxl.metadata import BASE_METADATA_SCHEMA, resolve_metadata_class
+from vxl.station.codes import StationIssueCode
 from vxl.station.errors import StationNotConfiguredError
 from vxl.storage import PathTemplate
 from vxl.system import System
@@ -91,7 +92,9 @@ class StationConfig(System):
         for name, target in self.metadata_schemas.items():
             if (error := self._metadata_error(target)) is not None:
                 message = f"The metadata form '{name}' is left out: {error}"
-                problems.add("station.metadata_schema", message, "metadata_schemas", name, level=Level.WARNING)
+                problems.add(
+                    StationIssueCode.STATION_METADATA_SCHEMA, message, "metadata_schemas", name, level=Level.WARNING
+                )
         return problems
 
     @staticmethod

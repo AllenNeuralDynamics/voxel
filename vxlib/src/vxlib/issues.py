@@ -6,6 +6,9 @@ reported and refuses nothing. An :class:`Alert` is wrong in a running instrument
 by itself when the state changes back. A :class:`Failure` is what stopped a piece of work, such as an acquisition,
 and stays in its record.
 
+Each code is a member of an :class:`IssueCode` enum, declared once with its explanation. The only codes made
+elsewhere are those of pydantic's own error types, which :meth:`Problems.from_validation` names ``validation.<type>``.
+
 A check collects problems and returns them, or raises its errors as 1 pydantic ``ValidationError`` from a validator.
 The 2 forms convert into each other: :meth:`Problems.raise_if_any` and :meth:`Problems.from_validation`.
 """
@@ -13,7 +16,7 @@ The 2 forms convert into each other: :meth:`Problems.raise_if_any` and :meth:`Pr
 import traceback
 from collections.abc import Collection
 from datetime import datetime
-from enum import IntEnum
+from enum import IntEnum, StrEnum, unique
 from typing import Any, LiteralString, Self, cast
 
 from pydantic import BaseModel, GetCoreSchemaHandler, GetJsonSchemaHandler, ValidationError
@@ -53,6 +56,31 @@ class Level(IntEnum):
         raise ValueError(f"a level is one of {', '.join(level.name.lower() for level in cls)}, not {value!r}")
 
 
+class IssueCode(StrEnum):
+    """The code of an issue, with what it means. A member's value is the code that issues carry, such as
+    ``rig.optics.node_unknown``; ``explanation`` says what the issue means and, where it helps, what to do. A
+    ``retired`` code is no longer issued, but saved records may still hold it. Each enum of codes covers 1 area, which
+    its docstring describes. A code that repeats within an enum raises ``ValueError`` when the enum is defined.
+
+    Pydantic's own error types are not declared in an enum. :meth:`Problems.from_validation` gives each the code
+    ``validation.<type>``, such as ``validation.extra_forbidden``, and the place of the issue says which file or edit
+    did not validate."""
+
+    explanation: str
+    retired: bool
+
+    def __new__(cls, code: str, explanation: str, retired: bool = False) -> Self:
+        member = str.__new__(cls, code)
+        member._value_ = code
+        member.explanation = explanation
+        member.retired = retired
+        return member
+
+    def __init_subclass__(cls, **kwargs: Any) -> None:
+        super().__init_subclass__(**kwargs)
+        unique(cls)
+
+
 class Issue(BaseModel, frozen=True):
     """Something that is wrong. ``code`` names its kind, ``level`` says how bad it is, and ``loc`` is where it
     belongs: the value at fault in a file, the entry of the thing involved, such as a device that does not answer, or
@@ -73,7 +101,7 @@ class Problem(Issue, frozen=True):
     level: Level = Level.ERROR
 
     @classmethod
-    def not_configured(cls, label: str, name: str, *, code: str, loc: KeyPath) -> Self:
+    def not_configured(cls, label: str, name: str, *, code: IssueCode, loc: KeyPath) -> Self:
         """The problem of a name that the setup does not define."""
         return cls(code=code, msg=f"{label} '{name}' is not configured.", loc=loc)
 
@@ -92,7 +120,7 @@ class Failure(Issue, frozen=True):
     level: Level = Level.ERROR
 
     @classmethod
-    def of(cls, error: BaseException, *, code: str, loc: KeyPath = ()) -> Self:
+    def of(cls, error: BaseException, *, code: IssueCode, loc: KeyPath = ()) -> Self:
         """The failure that ``error`` describes: its kind and message as ``msg``, its traceback as ``detail``."""
         text = str(error)
         msg = f"{type(error).__name__}: {text}" if text else type(error).__name__
@@ -104,11 +132,11 @@ class Problems(list[Problem]):
 
     @classmethod
     def from_validation(cls, error: ValidationError, *loc: str | int) -> Self:
-        """The problems of data that did not validate, under ``loc``. The first key of ``loc`` starts each code."""
-        prefix = f"{loc[0]}." if loc else ""
+        """The problems of data that did not validate, under ``loc``. An error raised with an issue code keeps it; one
+        of pydantic's own types, which has no dot, is named ``validation.<type>``."""
         return cls(
             Problem(
-                code=f"{prefix}{found['type']}",
+                code=found["type"] if "." in found["type"] else f"validation.{found['type']}",
                 msg=error_message(found),
                 loc=(*loc, *found["loc"]),
                 detail=found.get("ctx", {}).get("detail"),
@@ -117,17 +145,27 @@ class Problems(list[Problem]):
         )
 
     @classmethod
-    def assignments(cls, *, expected: Collection[str], assigned: Collection[str], code: str, label: str) -> Self:
-        """1 problem for each key that is missing from ``assigned``, and 1 for each that is not in ``expected``.
-        The place of each is its key."""
+    def assignments(
+        cls,
+        *,
+        expected: Collection[str],
+        assigned: Collection[str],
+        missing: IssueCode,
+        unexpected: IssueCode,
+        label: str,
+    ) -> Self:
+        """1 ``missing`` problem for each key that is missing from ``assigned``, and 1 ``unexpected`` problem for each
+        that is not in ``expected``. The place of each is its key."""
         found = cls()
         for key in sorted(set(expected) - set(assigned)):
-            found.add(f"{code}.missing", f"No {label} for '{key}'.", key)
+            found.add(missing, f"No {label} for '{key}'.", key)
         for key in sorted(set(assigned) - set(expected)):
-            found.add(f"{code}.unexpected", f"'{key}' takes no {label}.", key)
+            found.add(unexpected, f"'{key}' takes no {label}.", key)
         return found
 
-    def add(self, code: str, msg: str, *loc: str | int, detail: str | None = None, level: Level = Level.ERROR) -> None:
+    def add(
+        self, code: IssueCode, msg: str, *loc: str | int, detail: str | None = None, level: Level = Level.ERROR
+    ) -> None:
         """Add 1 problem at ``loc``."""
         self.append(Problem(code=code, msg=msg, loc=loc, detail=detail, level=level))
 
@@ -176,4 +214,4 @@ class Problems(list[Problem]):
         return "; ".join(found.msg for found in self)
 
 
-__all__ = ["Alert", "Failure", "Issue", "KeyPath", "Level", "Problem", "Problems"]
+__all__ = ["Alert", "Failure", "Issue", "IssueCode", "KeyPath", "Level", "Problem", "Problems"]

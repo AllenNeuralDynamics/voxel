@@ -8,13 +8,13 @@ import traceback
 from collections import defaultdict
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import suppress
-from enum import StrEnum
 from types import UnionType
 from typing import Any, Literal, Union, cast, get_args, get_origin, get_type_hints, is_protocol
 
 from pydantic import BaseModel, ConfigDict, Field
 from vxlib.issues import Problem
 
+from rigup.codes import BuildIssueCode
 from rigup.component import Part
 
 logger = logging.getLogger(__name__)
@@ -65,28 +65,8 @@ class BuildConfig(BaseModel):
         return import_class(self.target, object)
 
 
-class BuildErrorCode(StrEnum):
-    IMPORT = "import"
-    """The configured `target` could not be imported or did not resolve to a concrete class of the expected type."""
-
-    INSTANTIATION = "instantiation"
-    """The constructor raised an exception with the configured `init` arguments. `detail` contains the traceback."""
-
-    DEFAULTS = "defaults"
-    """A property in `defaults` could not be set after construction. The message identifies the property and value."""
-
-    DEPENDENCY = "dependency"
-    """A device referenced in `init` failed to build or has a type incompatible with the constructor argument."""
-
-    CIRCULAR = "circular"
-    """The device belongs to a cycle of references between devices' `init` arguments."""
-
-    INTERNAL = "internal"
-    """An unexpected exception interrupted a build worker. Devices in that group share the traceback in `detail`."""
-
-
-def _problem(device_id: str, kind: BuildErrorCode, msg: str, detail: str | None = None) -> Problem:
-    return Problem(code=f"build.{kind}", msg=msg, loc=(device_id,), detail=detail)
+def _problem(device_id: str, code: BuildIssueCode, msg: str, detail: str | None = None) -> Problem:
+    return Problem(code=code, msg=msg, loc=(device_id,), detail=detail)
 
 
 type BuildGroupSpec = Mapping[str, BuildConfig]
@@ -156,13 +136,13 @@ def _make[T](component_id: str, cfg: BuildConfig, built: Mapping[str, object], b
     except Exception as e:
         return _problem(
             component_id,
-            BuildErrorCode.IMPORT,
+            BuildIssueCode.BUILD_IMPORT,
             f"Failed to import '{cfg.target}': {e}",
             traceback.format_exc(),
         )
 
     if misfit := _misfit(component_id, cls, cfg.init, built):
-        return _problem(component_id, BuildErrorCode.DEPENDENCY, misfit)
+        return _problem(component_id, BuildIssueCode.BUILD_DEPENDENCY, misfit)
 
     make = cast("Callable[..., T]", cls)
     try:
@@ -171,7 +151,7 @@ def _make[T](component_id: str, cfg: BuildConfig, built: Mapping[str, object], b
     except Exception as e:
         return _problem(
             component_id,
-            BuildErrorCode.INSTANTIATION,
+            BuildIssueCode.BUILD_INSTANTIATION,
             f"Failed to instantiate {cfg.target.rsplit('.', 1)[-1]}: {e}",
             detail=traceback.format_exc(),
         )
@@ -186,7 +166,7 @@ def _make[T](component_id: str, cfg: BuildConfig, built: Mapping[str, object], b
         except Exception as e:
             return _problem(
                 component_id,
-                BuildErrorCode.DEFAULTS,
+                BuildIssueCode.BUILD_DEFAULTS,
                 f"Failed to set default {name}={value!r} on {component_id}: {e}",
                 traceback.format_exc(),
             )
@@ -203,7 +183,9 @@ def build_objects[T](
     """
     built: dict[str, Any] = dict(ready or {})
     errors = {
-        device_id: _problem(device_id, BuildErrorCode.CIRCULAR, f"Circular dependency detected for obj '{device_id}'")
+        device_id: _problem(
+            device_id, BuildIssueCode.BUILD_CIRCULAR, f"Circular dependency detected for obj '{device_id}'"
+        )
         for device_id in _find_cyclic_ids(cfgs)
     }
     building: set[str] = set()
@@ -216,7 +198,9 @@ def build_objects[T](
             return errors[device_id]
 
         if device_id in building:
-            error = _problem(device_id, BuildErrorCode.CIRCULAR, f"Circular dependency detected for obj '{device_id}'")
+            error = _problem(
+                device_id, BuildIssueCode.BUILD_CIRCULAR, f"Circular dependency detected for obj '{device_id}'"
+            )
             errors[device_id] = error
             return error
 
@@ -224,14 +208,16 @@ def build_objects[T](
         try:
             for dep_id in dependencies(cfgs, device_id):
                 if dep_id in errors:
-                    error = _problem(device_id, BuildErrorCode.DEPENDENCY, f"Dependency '{dep_id}' failed to build")
+                    error = _problem(
+                        device_id, BuildIssueCode.BUILD_DEPENDENCY, f"Dependency '{dep_id}' failed to build"
+                    )
                     errors[device_id] = error
                     return error
 
                 dep_result = _build_one(dep_id)
                 if isinstance(dep_result, Problem):
                     error = _problem(
-                        device_id, BuildErrorCode.DEPENDENCY, f"Dependency '{dep_id}' failed: {dep_result.msg}"
+                        device_id, BuildIssueCode.BUILD_DEPENDENCY, f"Dependency '{dep_id}' failed: {dep_result.msg}"
                     )
                     errors[device_id] = error
                     return error
@@ -365,7 +351,7 @@ async def build_objects_async[T](
 
     cyclic = _find_cyclic_ids(cfgs)
     errors = {
-        dev_id: _problem(dev_id, BuildErrorCode.CIRCULAR, f"Circular dependency detected for obj '{dev_id}'")
+        dev_id: _problem(dev_id, BuildIssueCode.BUILD_CIRCULAR, f"Circular dependency detected for obj '{dev_id}'")
         for dev_id in cyclic
     }
     buildable = {device_id: cfg for device_id, cfg in cfgs.items() if device_id not in cyclic}
@@ -382,7 +368,7 @@ async def build_objects_async[T](
                 if failed_deps:
                     errors[device_id] = _problem(
                         device_id,
-                        BuildErrorCode.DEPENDENCY,
+                        BuildIssueCode.BUILD_DEPENDENCY,
                         f"Dependency failed: {', '.join(sorted(failed_deps))}",
                     )
                 else:
@@ -410,7 +396,7 @@ async def build_objects_async[T](
                 for device_id in group:
                     errors[device_id] = _problem(
                         device_id,
-                        BuildErrorCode.INTERNAL,
+                        BuildIssueCode.BUILD_INTERNAL,
                         f"Unexpected error during device build: {group_result}",
                         formatted_traceback,
                     )

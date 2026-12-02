@@ -111,7 +111,7 @@ export interface PlannedTask {
 
 /** Why a task has no plan. */
 export interface Unplanned {
-  code: 'task.plan.sensor_missing' | 'task.plan.failed';
+  code: 'task.plan.sensor_missing' | 'task.plan.resolution_missing' | 'task.plan.failed';
   msg: string;
 }
 

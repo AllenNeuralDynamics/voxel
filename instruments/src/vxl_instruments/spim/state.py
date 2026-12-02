@@ -12,6 +12,7 @@ from vxl.instrument.config import (
     NotDefault,
 )
 from vxl.instrument.state import InstrumentState, ProfileFields, ProfileId, StageFollowRule
+from vxl_instruments.spim.codes import SPIMIssueCode
 
 from .config import SPIMConfig, SPIMProfile
 from .task import SPIMTask, TaskDefaults
@@ -59,5 +60,5 @@ class SPIMState(InstrumentState, frozen=True):
         for device, position in self.positions.items():
             if isinstance(position, StageFollowRule) and position.axis == config.scan.axis:
                 msg = f"A capture moves '{position.axis}', so '{device}' cannot follow it; follow a tiled axis."
-                problems.add("positions.follows_scan_axis", msg, device, "axis")
+                problems.add(SPIMIssueCode.POSITIONS_FOLLOWS_SCAN_AXIS, msg, device, "axis")
         return problems

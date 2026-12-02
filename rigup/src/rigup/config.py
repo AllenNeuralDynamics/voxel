@@ -19,6 +19,8 @@ from pydantic_core import CoreSchema
 from vxlib.issues import KeyPath, Problems
 from vxlib.schema import identifier
 
+from rigup.codes import ConfigIssueCode
+
 from .build import BuildConfig, dependencies, import_class
 from .component import Part
 from .interface import StreamTier
@@ -139,7 +141,7 @@ class NodeConfig(BaseModel, frozen=True):
     def _check_address(self) -> Self:
         found = Problems()
         if self.kind == "remote" and self.address is None:
-            found.add("remote_node_address", "remote node requires an address", "address")
+            found.add(ConfigIssueCode.RIG_REMOTE_NODE_ADDRESS, "remote node requires an address", "address")
         found.raise_if_any(type(self).__name__)
         return self
 
@@ -197,7 +199,7 @@ class RigConfig(BaseModel, frozen=True):
         for device_id, (first, *others) in places.items():
             for place in others:
                 msg = f"Component UID '{device_id}' is duplicated: it is also written at {'.'.join(map(str, first))}"
-                found.add("duplicate_id", msg, *place)
+                found.add(ConfigIssueCode.RIG_DUPLICATE_ID, msg, *place)
 
         process = {dev_id: node_id for node_id, node in self.nodes.items() for dev_id in node.devices}
         unique = {device_id: config for device_id, config in self.all_devices.items() if len(places[device_id]) == 1}
@@ -208,7 +210,7 @@ class RigConfig(BaseModel, frozen=True):
                         f"Device '{device_id}' references device '{dependency}', which runs in another process; "
                         "constructor-injected dependencies must be in the same process"
                     )
-                    found.add("cross_node_reference", msg, *places[device_id][0])
+                    found.add(ConfigIssueCode.RIG_CROSS_NODE_REFERENCE, msg, *places[device_id][0])
 
         found.raise_if_any(type(self).__name__)
         return self

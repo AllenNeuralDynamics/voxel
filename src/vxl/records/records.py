@@ -18,6 +18,7 @@ from uuid import UUID
 from vxlib.imaging.writer import FrameRange
 from vxlib.issues import Failure
 
+from vxl.records.codes import AcquisitionIssueCode
 from vxl.storage import ImageLocation
 
 from ._database import Database
@@ -41,7 +42,7 @@ def _now() -> datetime.datetime:
     return datetime.datetime.now(tz=datetime.UTC)
 
 
-def _failures(error: BaseException, code: str) -> list[Failure]:
+def _failures(error: BaseException, code: AcquisitionIssueCode) -> list[Failure]:
     """1 failure for each error in ``error``: a group gives 1 for each error in it. A :class:`CaptureError` gives its
     own failure; any other error gets ``code``."""
     if isinstance(error, BaseExceptionGroup):
@@ -159,11 +160,17 @@ class Recording:
             await _save_end(self._end_visit(index, "cancelled"), what)
             raise
         except BaseException as error:
-            await _save_end(self._end_visit(index, "failed", _failures(error, "acquisition.visit_failed")), what)
+            await _save_end(
+                self._end_visit(index, "failed", _failures(error, AcquisitionIssueCode.ACQUISITION_VISIT_FAILED)), what
+            )
             raise
         else:
             if missing := self.value.visits[index].missing():
-                failure = Failure(code="acquisition.frames_missing", msg=f"Frames missing: {missing}.", loc=(*missing,))
+                failure = Failure(
+                    code=AcquisitionIssueCode.ACQUISITION_FRAMES_MISSING,
+                    msg=f"Frames missing: {missing}.",
+                    loc=(*missing,),
+                )
                 await _save_end(self._end_visit(index, "failed", [failure]), what)
                 raise CaptureError(failure)
             await self._end_visit(index, "completed")
@@ -224,7 +231,7 @@ class Records:
             await _save_end(end("cancelled"), what)
             raise
         except BaseException as error:
-            await _save_end(end("failed", _failures(error, "acquisition.failed")), what)
+            await _save_end(end("failed", _failures(error, AcquisitionIssueCode.ACQUISITION_FAILED)), what)
             raise
         else:
             await end("completed")

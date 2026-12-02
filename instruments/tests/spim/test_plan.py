@@ -3,6 +3,7 @@ from typing import Any
 
 import numpy as np
 import pytest
+from vxl_instruments.spim.codes import SPIMIssueCode
 from vxl_instruments.spim.plan import PlannedTask, Planner, Unplanned, Volume
 from vxl_instruments.spim.task import SPIMTask
 from vxlib.vector import IVec2D, Vec2D
@@ -252,7 +253,9 @@ def test_a_task_that_cannot_be_planned_holds_its_reason_and_the_others_are_plann
     ]
     state = example.default.model_copy(update={"plan": plan})
     plans = Planner(example.config, state, sensors, _stage(_ANY_DISTANCE)).plan()
-    assert plans.tasks["all"] == Unplanned(code="task.plan.sensor_missing", msg="cam_4 has not reported a sensor.")
+    assert plans.tasks["all"] == Unplanned(
+        code=SPIMIssueCode.TASK_PLAN_SENSOR_MISSING, msg="cam_4 has not reported a sensor."
+    )
     assert isinstance(plans.tasks["two"], PlannedTask)
     assert sorted(f.camera for f in plans.footprints.values()) == ["cam_1", "cam_2"]
     assert {v.task for v in plans.volumes} == {"two"}
@@ -265,7 +268,9 @@ def test_any_failure_while_planning_a_task_leaves_it_unplanned() -> None:
     profile = gfp.model_copy(update={"props": {**gfp.props, "camera": {**gfp.props.get("camera", {}), "binning": 2.0}}})
     example = Example(example.config, example.default.model_copy(update={"profiles": {"gfp": profile}}))
     plans = _planner(example, _EXA, {"t": (_box([0, 100], x=(0, 20000), y=(0, 15000)), ["gfp"])}).plan()
-    assert plans.tasks["t"] == Unplanned(code="task.plan.failed", msg="binning must be a whole number, got 2.0")
+    assert plans.tasks["t"] == Unplanned(
+        code=SPIMIssueCode.TASK_PLAN_FAILED, msg="binning must be a whole number, got 2.0"
+    )
     assert plans.fingerprint is None
 
 

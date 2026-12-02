@@ -2,7 +2,19 @@ from typing import Self
 
 import pytest
 from pydantic import BaseModel, ValidationError, model_validator
-from vxlib.issues import Issue, Level, Problem, Problems
+from vxlib.issues import Issue, IssueCode, Level, Problem, Problems
+
+
+class _Code(IssueCode):
+    """Codes for these tests."""
+
+    DUPLICATE_ID = "rig.duplicate_id", "Two devices share an ID."
+    AXIS_MISSING = "stage.missing", "An axis is missing."
+    AXIS_UNEXPECTED = "stage.unexpected", "An axis is not expected."
+    RIG_X = "rig.x", "Something is wrong in the rig."
+    PLAN_X = "plan.x", "Something is odd in the plan."
+    KNOB_X = "knob.x", "A knob is loose."
+    OLD = "old.thing", "A check that is no longer made.", True
 
 
 class _Rig(BaseModel, frozen=True):
@@ -16,7 +28,7 @@ class _Rig(BaseModel, frozen=True):
             for device_id in device_ids:
                 if device_id in seen:
                     msg = f"'{device_id}' is also on node '{seen[device_id]}'"
-                    found.add("duplicate_id", msg, "nodes", node, device_id, detail=f"first on {seen[device_id]}")
+                    found.add(_Code.DUPLICATE_ID, msg, "nodes", node, device_id, detail=f"first on {seen[device_id]}")
                 seen[device_id] = node
         found.raise_if_any(type(self).__name__)
         return self
@@ -26,7 +38,7 @@ class _Instrument(BaseModel, frozen=True):
     rig: _Rig
 
 
-def test_a_validator_raises_every_problem_at_once_and_each_comes_back_with_its_place_and_detail():
+def test_a_validator_raises_every_problem_at_once_and_each_comes_back_with_its_code_place_and_detail():
     with pytest.raises(ValidationError) as caught:
         _Instrument.model_validate({"rig": {"nodes": {"a": ["x", "y"], "b": ["x", "y"]}}})
 
@@ -34,13 +46,13 @@ def test_a_validator_raises_every_problem_at_once_and_each_comes_back_with_its_p
 
     assert found == [
         Problem(
-            code="file.duplicate_id",
+            code="rig.duplicate_id",
             msg="'x' is also on node 'a'",
             loc=("file", "rig", "nodes", "b", "x"),
             detail="first on a",
         ),
         Problem(
-            code="file.duplicate_id",
+            code="rig.duplicate_id",
             msg="'y' is also on node 'a'",
             loc=("file", "rig", "nodes", "b", "y"),
             detail="first on a",
@@ -48,13 +60,30 @@ def test_a_validator_raises_every_problem_at_once_and_each_comes_back_with_its_p
     ]
 
 
-def test_a_plain_pydantic_error_becomes_a_problem_with_no_detail():
+def test_a_plain_pydantic_error_is_named_validation_and_its_type():
     with pytest.raises(ValidationError) as caught:
         _Rig.model_validate({"nodes": 1})
 
     assert Problems.from_validation(caught.value, "rig") == [
-        Problem(code="rig.dict_type", msg="Input should be a valid dictionary", loc=("rig", "nodes"))
+        Problem(code="validation.dict_type", msg="Input should be a valid dictionary", loc=("rig", "nodes"))
     ]
+
+
+def test_a_code_repeated_in_1_enum_fails_when_the_enum_is_defined() -> None:
+    with pytest.raises(ValueError, match="duplicate values"):
+
+        class _Twice(IssueCode):
+            FIRST = "rig.x", "One."
+            SECOND = "rig.x", "Two."
+
+
+def test_an_issue_code_carries_its_code_and_explanation() -> None:
+    assert _Code.DUPLICATE_ID == "rig.duplicate_id"
+    assert f"{_Code.DUPLICATE_ID}" == "rig.duplicate_id"
+    assert _Code.DUPLICATE_ID.explanation == "Two devices share an ID."
+    assert not _Code.DUPLICATE_ID.retired
+    assert _Code.OLD.retired
+    assert Problem(code=_Code.RIG_X, msg="wrong").model_dump(mode="json")["code"] == "rig.x"
 
 
 def test_under_puts_keys_in_front_of_each_place():
@@ -66,7 +95,13 @@ def test_under_puts_keys_in_front_of_each_place():
 
 
 def test_assignments_names_each_missing_and_each_unexpected_key():
-    found = Problems.assignments(expected={"x", "y"}, assigned={"y", "z"}, code="stage", label="axis")
+    found = Problems.assignments(
+        expected={"x", "y"},
+        assigned={"y", "z"},
+        missing=_Code.AXIS_MISSING,
+        unexpected=_Code.AXIS_UNEXPECTED,
+        label="axis",
+    )
 
     assert [(problem.code, problem.loc) for problem in found] == [
         ("stage.missing", ("x",)),
@@ -85,9 +120,9 @@ def test_a_problem_is_an_issue_that_is_an_error_unless_it_says_warning() -> None
 def test_levels_are_ordered_by_what_they_refuse_and_errors_keeps_the_fatal_ones_too() -> None:
     assert Level.WARNING < Level.ERROR < Level.FATAL
     found = Problems()
-    found.add("rig.x", "Wrong.", level=Level.FATAL)
-    found.add("plan.x", "Odd.")
-    found.add("knob.x", "Loose.", level=Level.WARNING)
+    found.add(_Code.RIG_X, "Wrong.", level=Level.FATAL)
+    found.add(_Code.PLAN_X, "Odd.")
+    found.add(_Code.KNOB_X, "Loose.", level=Level.WARNING)
 
     assert found.errors().codes() == ["rig.x", "plan.x"]
     assert found.fatal().codes() == ["rig.x"]

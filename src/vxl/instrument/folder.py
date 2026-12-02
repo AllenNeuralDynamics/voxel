@@ -12,6 +12,7 @@ from vxlib.schema import FrozenModel
 
 from vxl._utils.files import load_yaml, update_yaml
 from vxl.instrument.base import Instrument
+from vxl.instrument.codes import FileIssueCode
 from vxl.instrument.config import InstrumentConfig, new_instrument_id
 from vxl.instrument.state import InstrumentState
 from vxl.records import Records
@@ -81,11 +82,11 @@ class InstrumentFolder[C: InstrumentConfig, S: InstrumentState]:
         against the rig keep their own severity.
         """
         home = Path(home)
-        rig, problems = _load(home / "rig.yaml", "rig")
+        rig, problems = _load(home / "rig.yaml", "rig", FileIssueCode.RIG_LOAD)
         if rig is None and not problems:
-            problems.add("rig.missing", f"No instrument file found at {home / 'rig.yaml'}", "rig")
-        default, default_problems = _load(home / "default.yaml", "default", missing={})
-        state, state_problems = _load(home / "state.json", "state")
+            problems.add(FileIssueCode.RIG_MISSING, f"No instrument file found at {home / 'rig.yaml'}", "rig")
+        default, default_problems = _load(home / "default.yaml", "default", FileIssueCode.DEFAULT_LOAD, missing={})
+        state, state_problems = _load(home / "state.json", "state", FileIssueCode.STATE_LOAD)
 
         kind: type[Instrument[Any, Any]] | None = None
         config: InstrumentConfig | None = None
@@ -95,7 +96,7 @@ class InstrumentFolder[C: InstrumentConfig, S: InstrumentState]:
             try:
                 kind = InstrumentFolder._kind(rig)
             except ValueError as error:
-                problems.add("rig.target", str(error), "rig", "target")
+                problems.add(FileIssueCode.RIG_TARGET, str(error), "rig", "target")
         if kind is not None:
             config, found = _validate(rig, kind.config_cls, "rig")
             problems += found
@@ -109,7 +110,7 @@ class InstrumentFolder[C: InstrumentConfig, S: InstrumentState]:
             if default_model is not None:
                 for name in sorted(default_model.model_fields_set - default_model.default_fields()):
                     msg = f"'{name}' is not saved as a default."
-                    problems.add("default.not_default", msg, "default", name, level=Level.FATAL)
+                    problems.add(FileIssueCode.DEFAULT_NOT_DEFAULT, msg, "default", name, level=Level.FATAL)
                 problems += default_model.problems(config).under("default").as_fatal()
         problems += state_problems.as_fatal()
         if kind is not None and config is not None and state is not None:
@@ -175,14 +176,16 @@ class InstrumentFolder[C: InstrumentConfig, S: InstrumentState]:
         return kind
 
 
-def _load(path: Path, source: str, *, missing: Mapping[str, Any] | None = None) -> tuple[Any, Problems]:
+def _load(
+    path: Path, source: str, code: FileIssueCode, *, missing: Mapping[str, Any] | None = None
+) -> tuple[Any, Problems]:
     try:
         return load_yaml(path), Problems()
     except FileNotFoundError:
         return missing, Problems()
     except Exception as error:
         found = Problems()
-        found.add(f"{source}.load", str(error), source)
+        found.add(code, str(error), source)
         return None, found
 
 

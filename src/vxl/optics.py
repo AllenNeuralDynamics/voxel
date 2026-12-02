@@ -13,6 +13,7 @@ from vxlib.schema import FrozenModel, UniqueList, identifier
 from vxlib.vector import Vec3D
 
 from rigup import Part
+from vxl.instrument.codes import FileIssueCode
 from vxl.parts import Filter, Objective
 
 type SpecimenAxis = Literal["x", "y", "z"]
@@ -223,21 +224,21 @@ class OpticalGraph(RootModel[dict[OpticalNodeName, OpticalNode]]):
         problems = Problems()
         if SPECIMEN not in self.elements():
             msg = "The optical graph needs a 'specimen' node with 'to': where the light goes on."
-            problems.add("rig.optics.specimen_missing", msg)
+            problems.add(FileIssueCode.RIG_OPTICS_SPECIMEN_MISSING, msg)
         for name, node in self.root.items():
             is_device = name in devices
             if name != SPECIMEN and not is_device and name not in parts:
                 msg = f"'{name}' is not a device or a part; declare it in 'parts'."
-                problems.add("rig.optics.node_unknown", msg, name)
+                problems.add(FileIssueCode.RIG_OPTICS_NODE_UNKNOWN, msg, name)
             if isinstance(node, Detector):
                 if not is_device:
                     msg = f"'{name}' is a detector, and a detector is a device."
-                    problems.add("rig.optics.detector_not_device", msg, name)
+                    problems.add(FileIssueCode.RIG_OPTICS_DETECTOR_NOT_DEVICE, msg, name)
                 continue
             for label, targets in node.ways().items():
                 for target in targets:
                     if target not in self.root:
                         place = ("to",) if label is None else ("to", label)
                         msg = f"'{target}' is not a node of 'optics'."
-                        problems.add("rig.optics.target_missing", msg, name, *place)
+                        problems.add(FileIssueCode.RIG_OPTICS_TARGET_MISSING, msg, name, *place)
         return problems

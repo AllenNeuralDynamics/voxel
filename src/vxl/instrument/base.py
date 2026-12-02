@@ -32,6 +32,7 @@ from vxl.devices.axes.discrete.base import DiscreteAxisState
 from vxl.devices.axes.discrete.handle import DiscreteAxisHandle
 from vxl.devices.base import DeviceId, DeviceType
 from vxl.devices.signals.generator.base import Cycle, InputEdges, OwnClock, SampleEnvelope
+from vxl.instrument.codes import FileIssueCode, ProfileIssueCode, TaskIssueCode
 from vxl.instrument.config import InstrumentConfig, InstrumentId
 from vxl.instrument.geometry import camera_frame
 from vxl.instrument.hal import HAL, DeviceView
@@ -201,7 +202,7 @@ class Instrument[C: InstrumentConfig, S: InstrumentState, V: InstrumentView = In
             raise StartupError(blocking)
         if config.id is None:
             msg = f"{folder.home / 'rig.yaml'} has no id"
-            raise StartupError([Problem(code="rig.no_id", msg=msg, loc=("rig", "id"), level=Level.FATAL)])
+            raise StartupError([Problem(code=FileIssueCode.RIG_NO_ID, msg=msg, loc=("rig", "id"), level=Level.FATAL)])
         if folder.kind is not None and not isinstance(self, folder.kind):
             raise TypeError(f"{folder.home} is run by {folder.kind.__name__}, not by {type(self).__name__}")
         self._config = config
@@ -424,11 +425,13 @@ class Instrument[C: InstrumentConfig, S: InstrumentState, V: InstrumentView = In
             folder = inside_template.fill({**task.metadata, **run_values, PathTemplate.TASK: task.id}, placeholders)
             inside[task.id] = folder
             if len(folder.parts) < inside_template.depth:
-                problems.add("task.folder.empty", f"{task.id}: a level of its folder is left empty.", "plan", index)
+                problems.add(
+                    TaskIssueCode.TASK_FOLDER_EMPTY, f"{task.id}: a level of its folder is left empty.", "plan", index
+                )
             limit = PathTemplate.MAX_LEVEL_BYTES
             if long := next((level for level in (*run.parts, *folder.parts) if len(level.encode()) > limit), None):
                 msg = f"{task.id}: folder name '{long[:40]}…' is over {limit} bytes."
-                problems.add("task.folder.long", msg, "plan", index)
+                problems.add(TaskIssueCode.TASK_FOLDER_LONG, msg, "plan", index)
         return run, inside, problems
 
     # === Profiles ===
@@ -595,7 +598,7 @@ class Instrument[C: InstrumentConfig, S: InstrumentState, V: InstrumentView = In
                 raise RejectedError(f"An update cannot change {unknown} of a profile")
             if profile_id not in self._store.value.profiles:
                 problems = Problems()
-                problems.add("profile.not_found", f"No profile '{profile_id}'.", "profiles", profile_id)
+                problems.add(ProfileIssueCode.PROFILE_NOT_FOUND, f"No profile '{profile_id}'.", "profiles", profile_id)
                 raise NotFoundError(str(problems), problems)
             await edit.record({("profiles", profile_id, name): value for name, value in fields.items()})
 
@@ -846,7 +849,9 @@ class Instrument[C: InstrumentConfig, S: InstrumentState, V: InstrumentView = In
                 now, saved = (f"{v:g}" if isinstance(v, float) else str(v) for v in (live, value))
                 msg = f"{device}: {name} is {now}, but the profile saves {saved}."
                 loc = ("devices", device, "props", name)
-                issues.append(Issue(code="device.inconsistent_with_profile", level=Level.WARNING, msg=msg, loc=loc))
+                issues.append(
+                    Issue(code=ProfileIssueCode.DEVICE_INCONSISTENT_WITH_PROFILE, level=Level.WARNING, msg=msg, loc=loc)
+                )
         return issues
 
     @staticmethod
@@ -888,7 +893,9 @@ class Instrument[C: InstrumentConfig, S: InstrumentState, V: InstrumentView = In
             if device in ranges:
                 problems += power.problems(*ranges[device]).under(device)
             else:
-                problems.add("profile.power.not_dimmable", f"'{device}' is not a laser or a modulator.", device)
+                problems.add(
+                    ProfileIssueCode.PROFILE_POWER_NOT_DIMMABLE, f"'{device}' is not a laser or a modulator.", device
+                )
         if errors := problems.errors().under("profiles", profile_id, "power"):
             raise RejectedError(str(errors), errors)
         skipped = {problem.loc for problem in self._settings_problems(state)}
@@ -1182,17 +1189,17 @@ class Instrument[C: InstrumentConfig, S: InstrumentState, V: InstrumentView = In
                 for name in props:
                     if (info := view.interface.props.get(name)) is None:
                         msg = f"'{device}' has no property '{name}'."
-                        problems.add("profile.props.no_such_property", msg, *at, "props", device, name)
+                        problems.add(ProfileIssueCode.PROFILE_PROPS_NO_SUCH_PROPERTY, msg, *at, "props", device, name)
                     elif info.access != "rw":
                         msg = f"'{device}' cannot set '{name}'."
-                        problems.add("profile.props.read_only", msg, *at, "props", device, name)
+                        problems.add(ProfileIssueCode.PROFILE_PROPS_READ_ONLY, msg, *at, "props", device, name)
             for device, commands in profile.setup.items():
                 if (view := views.get(device)) is None:
                     continue
                 for index, command in enumerate(commands):
                     if command.attr not in view.interface.operations:
                         msg = f"'{device}' has no command '{command.attr}'."
-                        problems.add("profile.setup.no_such_command", msg, *at, "setup", device, index)
+                        problems.add(ProfileIssueCode.PROFILE_SETUP_NO_SUCH_COMMAND, msg, *at, "setup", device, index)
         return problems
 
     def _saved_position_problems(self, state: InstrumentState) -> Problems:
@@ -1216,7 +1223,7 @@ class Instrument[C: InstrumentConfig, S: InstrumentState, V: InstrumentView = In
                 if position not in labels.values():
                     known = ", ".join(sorted(str(label) for label in labels.values() if label))
                     msg = f"'{device}' has no slot '{position}' (it has {known})."
-                    problems.add("position.no_such_slot", msg, *loc)
+                    problems.add(ProfileIssueCode.POSITION_NO_SUCH_SLOT, msg, *loc)
             elif not (isinstance(handle, ContinuousAxisHandle) and isinstance(position, float)):
                 if handle is None:
                     msg = f"'{device}' is not a device of this instrument."
@@ -1226,7 +1233,7 @@ class Instrument[C: InstrumentConfig, S: InstrumentState, V: InstrumentView = In
                     msg = f"'{device}' takes a slot name, not {position:g}."
                 else:
                     msg = f"'{device}' is not an axis, so it cannot go to {position:g}."
-                problems.add("position.wrong_kind", msg, *loc)
+                problems.add(ProfileIssueCode.POSITION_WRONG_KIND, msg, *loc)
         return problems
 
     def _metadata_problems(self) -> Problems:
@@ -1235,7 +1242,12 @@ class Instrument[C: InstrumentConfig, S: InstrumentState, V: InstrumentView = In
         for index, task in enumerate(state.plan):
             for path, title in state.metadata_cls.empty_required(task.metadata):
                 problems.add(
-                    "task.metadata.required", f"{task.id}: {title} is empty.", "plan", index, "metadata", *path
+                    TaskIssueCode.TASK_METADATA_REQUIRED,
+                    f"{task.id}: {title} is empty.",
+                    "plan",
+                    index,
+                    "metadata",
+                    *path,
                 )
         return problems
 

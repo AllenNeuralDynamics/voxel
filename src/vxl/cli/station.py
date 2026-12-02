@@ -27,6 +27,7 @@ from vxlib.issues import Problem
 
 from vxl._utils.logging import configure_logging
 from vxl.instrument.folder import InstrumentFolder
+from vxl.station.codes import StationIssueCode
 from vxl.station.config import StationConfig
 from vxl.station.errors import StationNotConfiguredError
 from vxl.system import load_voxel_env
@@ -140,7 +141,9 @@ class StationCommands:
         try:
             StationConfig.load()
         except (StationNotConfiguredError, ValidationError, ValueError) as error:
-            return CheckedTarget(path, ok=False, findings=(Problem(code="station.load", msg=str(error)),))
+            return CheckedTarget(
+                path, ok=False, findings=(Problem(code=StationIssueCode.STATION_LOAD, msg=str(error)),)
+            )
         return CheckedTarget(path, ok=True)
 
 

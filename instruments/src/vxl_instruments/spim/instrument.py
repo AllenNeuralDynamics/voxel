@@ -36,6 +36,7 @@ from vxl.records import Acquisition, Image, Records, Visit, VisitRecording
 from vxl.station.errors import RejectedError, StaleError
 from vxl.storage import PathTemplate, StorageSpace, StorageSpec
 from vxl.system import System
+from vxl_instruments.spim.codes import SPIMIssueCode
 
 from .config import SPIMConfig, SPIMProfile, TriggerChain
 from .plan import Footprint, FootprintId, PlannedTask, Planner, TaskPlans, Unplanned, Volume
@@ -48,15 +49,6 @@ if TYPE_CHECKING:
     from vxl.instrument.folder import InstrumentFolder
 
 logger = logging.getLogger(__name__)
-
-_ACQUISITION_FOLDER_EXISTS = "acquisition.folder.exists"
-"""The run folder already exists at the selected destination."""
-
-_WRITER_MEMORY = "writer.memory"
-"""A camera needs more write-buffer memory than its host allocates to it. Start is rejected before preview stops."""
-
-_STORAGE_SPACE = "storage.space"
-"""The estimated output for a disk exceeds its free space. Start is rejected."""
 
 type SPIMInstrumentFolder = "InstrumentFolder[SPIMConfig, SPIMState]"
 
@@ -215,7 +207,7 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
             problems = self._start_errors()
             problems += folder_problems
             if await asyncio.to_thread(self._system.resolve_storage(storage, run_folder).target.exists):
-                problems.add(_ACQUISITION_FOLDER_EXISTS, f"The run folder {run_folder} already exists.")
+                problems.add(SPIMIssueCode.ACQUISITION_FOLDER_EXISTS, f"The run folder {run_folder} already exists.")
             limits: dict[SpecimenAxis, Span] = {axis: await self._hal.stage[axis].get_limits() for axis in Stage.axes()}
             speeds = {volume.scan.speed for volume in plan.volumes if volume.scan.speed is not None}
             scan_axis = self._hal.stage[self._config.scan.axis]
@@ -378,7 +370,7 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
         for profile_id, profile in self._store.value.profiles.items():
             for camera in sorted(profile.lights().keys() & self._hal.line_cameras.keys()):
                 msg = f"'{camera}' is a line camera; SPIM needs area cameras."
-                problems.add("spim.camera.not_area", msg, "profiles", profile_id, "channels", camera)
+                problems.add(SPIMIssueCode.SPIM_CAMERA_NOT_AREA, msg, "profiles", profile_id, "channels", camera)
         return problems
 
     async def _apply_profile(self, profile_id: ProfileId) -> None:
@@ -515,7 +507,9 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
                 problems.add(planned.code, f"{task.id}: {planned.msg}", "plan", index)
                 continue
             if not planned.stops:
-                problems.add("task.plan.no_stops", f"{task.id}: no tile of it meets its region.", "plan", index)
+                problems.add(
+                    SPIMIssueCode.TASK_PLAN_NO_STOPS, f"{task.id}: no tile of it meets its region.", "plan", index
+                )
             spacings = planned.scan.spacing_um.items()
             rounded |= {p: spacing for p, spacing in spacings if spacing != state.profiles[p].spacing}
         scan = self._config.scan
@@ -525,7 +519,9 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
         for profile_id, spacing in sorted(rounded.items()):
             typed = state.profiles[profile_id].spacing
             msg = f"Spacing {typed:g} µm is rounded to {spacing:g} µm: {axis} {does} in steps of {unit:g} µm."
-            problems.add("profile.spacing.rounded", msg, "profiles", profile_id, "spacing", level=Level.WARNING)
+            problems.add(
+                SPIMIssueCode.PROFILE_SPACING_ROUNDED, msg, "profiles", profile_id, "spacing", level=Level.WARNING
+            )
         return problems
 
     @staticmethod
@@ -541,7 +537,7 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
                     f" ({sizing.min_buffers} batches of {sizing.buffer_bytes / 1e9:.1f} GB), but may use"
                     f" {sizing.ram_budget_bytes / 1e9:.1f} GB of RAM. Lower Batch frames or Pyramid level."
                 )
-                problems.add(_WRITER_MEMORY, msg, "writer")
+                problems.add(SPIMIssueCode.WRITER_MEMORY, msg, "writer")
         return problems
 
     @staticmethod
@@ -554,7 +550,7 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
                     f" ({', '.join(space.cameras)}), and it has {space.free_bytes / 1e9:.1f} GB free."
                     " Free some space or plan fewer tasks."
                 )
-                problems.add(_STORAGE_SPACE, msg, "storage")
+                problems.add(SPIMIssueCode.STORAGE_SPACE, msg, "storage")
         return problems
 
     def _travel_problems(
@@ -586,7 +582,7 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
                         f"{task.id}: the run goes to {axis} {low:g} to {high:g} µm, past the stage limits "
                         f"{span.low:g} to {span.high:g} µm."
                     )
-                    problems.add("task.plan.outside_limits", msg, "plan", index, "region")
+                    problems.add(SPIMIssueCode.TASK_PLAN_OUTSIDE_LIMITS, msg, "plan", index, "region")
         return problems
 
     async def _end_preview(self) -> None:

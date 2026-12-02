@@ -15,6 +15,7 @@ from vxlib.vector import Span
 from vxl.instrument.config import Stage
 from vxl.instrument.state import Task, TaskFields
 from vxl.optics import SpecimenAxis
+from vxl_instruments.spim.codes import SPIMIssueCode
 
 from .config import SPIMConfig
 
@@ -246,27 +247,29 @@ class TaskDefaults(FrozenModel):
         problems = Problems.assignments(
             expected=tiled,
             assigned=self.overlap,
-            code="task.overlap",
+            missing=SPIMIssueCode.TASK_OVERLAP_MISSING,
+            unexpected=SPIMIssueCode.TASK_OVERLAP_UNEXPECTED,
             label="tiled-axis overlap",
         ).under("overlap")
         problems += Problems.assignments(
             expected=[scan.axis],
             assigned=self.path.scan,
-            code="task.path.scan",
+            missing=SPIMIssueCode.TASK_PATH_SCAN_MISSING,
+            unexpected=SPIMIssueCode.TASK_PATH_SCAN_UNEXPECTED,
             label="scan-axis path",
         ).under("path", "scan")
         tiles = self.path.tiles
         if isinstance(tiles, Grid):
             if outside := sorted(set(tiles.start) - set(tiled)):
                 msg = f"Only a tiled axis has a start; {', '.join(outside)} is not tiled."
-                problems.add("task.path.grid_start", msg, "path", "tiles", "start")
+                problems.add(SPIMIssueCode.TASK_PATH_GRID_START, msg, "path", "tiles", "start")
             if sorted(tiles.axis_order) != sorted(tiled):
                 msg = f"The grid must list {' and '.join(tiled)} once each."
-                problems.add("task.path.grid_axes", msg, "path", "tiles", "axes")
+                problems.add(SPIMIssueCode.TASK_PATH_GRID_AXES, msg, "path", "tiles", "axes")
             elif tiles.axes[-1][tiles.axis_order[-1]] == "alternate":
                 msg = f"'{tiles.axis_order[-1]}' is the slowest tiled axis, so it never repeats and cannot alternate."
                 problems.add(
-                    "task.path.slowest_alternate",
+                    SPIMIssueCode.TASK_PATH_SLOWEST_ALTERNATE,
                     msg,
                     "path",
                     "tiles",
@@ -298,13 +301,13 @@ class SPIMTask(Task, TaskDefaults):
                     f"Region {axis} {extent.low:g} to {extent.high:g} µm reaches past the specimen range "
                     f"{specimen.low:g} to {specimen.high:g} µm."
                 )
-                problems.add("task.region.outside_specimen", msg, "region")
+                problems.add(SPIMIssueCode.TASK_REGION_OUTSIDE_SPECIMEN, msg, "region")
         if isinstance(self.region.outline, ExplicitPoints) and set(self.region.across) != set(scan.tiled()):
             msg = f"Explicit points place captures on the tiled axes, so they must name {' and '.join(scan.tiled())}."
-            problems.add("task.region.explicit_points_untiled", msg, "region", "outline")
+            problems.add(SPIMIssueCode.TASK_REGION_EXPLICIT_POINTS_UNTILED, msg, "region", "outline")
         if isinstance(self.path.tiles, AsGiven) and not isinstance(self.region.outline, ExplicitPoints):
             msg = "Tile order 'as given' needs a region of explicit points."
-            problems.add("task.path.as_given_needs_points", msg, "path", "tiles")
+            problems.add(SPIMIssueCode.TASK_PATH_AS_GIVEN_NEEDS_POINTS, msg, "path", "tiles")
         return problems
 
 

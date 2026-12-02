@@ -69,10 +69,12 @@ Run `uv run --package vxl-instruments scripts/generate_docs.py config` from the 
 
 ## Problem codes
 
-The [problem code reference](../reference/problem-codes.md) includes tables generated from the documented members of
-Rigup's `BuildErrorCode` and the documented acquisition start constants in `vxl_instruments.spim.instrument`.
-The check uses the same definition that supplies the reference code and meaning. Regenerating the relevant
-package API also rebuilds its problem code table.
+Each code is a member of an `IssueCode` enum in a module named `codes`, such as `vxl.instrument.codes`, declared
+once with its explanation. A check uses the member itself, never a string. The enum's docstring describes its area.
+The [problem code reference](../reference/problem-codes.md) is generated from these enums, one section per enum,
+followed by Pydantic's error types as `validation.<type>`.
+
+Run `uv run --package vxl-instruments scripts/generate_docs.py codes` from the repository root to regenerate it.
 
 ## Changelog entries
 

@@ -14,6 +14,7 @@ from vxlib.schema import check_identifier
 
 from vxl._utils.files import load_yaml
 from vxl.instrument.folder import InstrumentFolder
+from vxl.station.codes import StationIssueCode
 from vxl.station.config import StationConfig
 from vxl.station.errors import RejectedError
 from vxl.system import load_voxel_env
@@ -183,7 +184,7 @@ class InstrumentCommands:
             path = root / f"{name}.voxel"
             if not path.is_dir():
                 missing = True
-                problem = Problem(code="target.not_found", msg=f"No instrument '{name}' in {root}")
+                problem = Problem(code=StationIssueCode.TARGET_NOT_FOUND, msg=f"No instrument '{name}' in {root}")
                 targets.append(CheckedTarget(path, ok=False, findings=(problem,)))
                 continue
             folder = InstrumentFolder.read(path)

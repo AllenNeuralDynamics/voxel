@@ -15,6 +15,7 @@ from vxlib.schema import FrozenModel
 from vxlib.vector import Span, Vec3D
 
 from vxl.devices.base import DeviceId
+from vxl.instrument.codes import FileIssueCode
 from vxl.optics import SPECIMEN, AxisPosition, LightPath, OpticalGraph, SpecimenAxis
 from vxl.wiring import Wiring
 
@@ -140,20 +141,22 @@ class InstrumentConfig(RigConfig, frozen=True):
 
     def _name_problems(self) -> Problems:
         problems = Problems(
-            Problem.not_configured("Device", device, code="rig.stage.device_missing", loc=("stage", axis))
+            Problem.not_configured("Device", device, code=FileIssueCode.RIG_STAGE_DEVICE_MISSING, loc=("stage", axis))
             for axis, device in self.stage.devices().items()
             if device not in self.all_devices
         )
         problems += Problems(
-            Problem.not_configured("Device", device, code="rig.autosave.device_missing", loc=("autosave", device))
+            Problem.not_configured(
+                "Device", device, code=FileIssueCode.RIG_AUTOSAVE_DEVICE_MISSING, loc=("autosave", device)
+            )
             for device in self.autosave
             if device not in self.all_devices
         )
         if SPECIMEN in self.all_devices or SPECIMEN in self.parts:
             msg = "'specimen' names the node where the 2 sides of the optical graph meet, so no device or part has it."
-            problems.add("rig.reserved_name", msg, *self.component_location(SPECIMEN))
+            problems.add(FileIssueCode.RIG_RESERVED_NAME, msg, *self.component_location(SPECIMEN))
         for name in (*self.all_devices, *self.parts):
             if name.startswith(_RESERVED_PREFIX):
                 msg = f"'{name}' starts with '{_RESERVED_PREFIX}', which names the devices that Voxel adds to a rig."
-                problems.add("rig.reserved_name", msg, *self.component_location(name))
+                problems.add(FileIssueCode.RIG_RESERVED_NAME, msg, *self.component_location(name))
         return problems

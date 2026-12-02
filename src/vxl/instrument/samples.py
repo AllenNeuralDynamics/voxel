@@ -11,6 +11,7 @@ from vxlib.issues import Problems
 from vxlib.units import Quantity
 from vxlib.vector import Span
 
+from vxl.instrument.codes import TimelineIssueCode
 from vxl.instrument.signals import (
     AnalogConstant,
     AnalogFollow,
@@ -64,7 +65,7 @@ def render(timeline: Timeline, wires: Mapping[WireName, WireConfig]) -> Rendered
     found = Problems()
     if abs(timeline.duration * rate - n) > 1e-6:
         msg = f"{timeline.duration * 1e3:g} ms at {rate:g} Hz is not a whole number of samples."
-        found.add("timeline.samples_not_whole", msg, "duration")
+        found.add(TimelineIssueCode.TIMELINE_SAMPLES_NOT_WHOLE, msg, "duration")
     windows = timeline.windows()
     samples: dict[WireName, WireSamples] = {}
     for name, signal in timeline.signals.items():
@@ -184,7 +185,7 @@ def _smooth(ideal: np.ndarray, wire: WireConfig, rate: float) -> tuple[np.ndarra
     smooth, turn = attempt(best)[0], 2 * (best - 1) + max(jerk - 1, 0)
     if (reached := float(np.ptp(smooth))) < swing * (1 - 1e-6):
         msg = f"The device reaches only {reached:g} of the {swing:g} {wire.unit} swing: it cannot change that fast."
-        found.add("timeline.signal.swing_short", msg)
+        found.add(TimelineIssueCode.TIMELINE_SIGNAL_SWING_SHORT, msg)
     if turn > 0 and (closest := _closest_breaks(ideal, limit)) is not None:
         at, apart = closest
         if apart < turn:
@@ -192,7 +193,7 @@ def _smooth(ideal: np.ndarray, wire: WireConfig, rate: float) -> tuple[np.ndarra
                 f"At {at / rate * 1e3:g} ms, 2 turns are {apart / rate * 1e3:g} ms apart, but each turn takes "
                 f"{turn / rate * 1e3:g} ms."
             )
-            found.add("timeline.signal.turn_overlap", msg)
+            found.add(TimelineIssueCode.TIMELINE_SIGNAL_TURN_OVERLAP, msg)
     return smooth, found
 
 
@@ -215,7 +216,7 @@ def _output(smooth: np.ndarray, signal: Signal, wire: WireConfig) -> tuple[dict[
                 f"Values {values.min():g} to {values.max():g} {wire.unit} pass the correction table's "
                 f"{min(wanted):g} to {max(wanted):g} {wire.unit}; they are sent uncorrected."
             )
-            found.add("timeline.signal.outside_table", msg, "correction")
+            found.add(TimelineIssueCode.TIMELINE_SIGNAL_OUTSIDE_TABLE, msg, "correction")
         values = np.where(np.isnan(corrected), values, corrected)
     output = {wire.unit: values}
     for upper, lower in pairwise(wire.units):
@@ -226,7 +227,7 @@ def _output(smooth: np.ndarray, signal: Signal, wire: WireConfig) -> tuple[dict[
                 f"Values {values.min():g} to {values.max():g} {upper} pass the {upper}-to-{lower} scale's "
                 f"{min(table[upper]):g} to {max(table[upper]):g} {upper}; they are held at its ends."
             )
-            found.add("timeline.signal.outside_table", msg)
+            found.add(TimelineIssueCode.TIMELINE_SIGNAL_OUTSIDE_TABLE, msg)
             scaled = _table(table[upper], table[lower], values, clip=True)
         values = output[lower] = scaled
     # Limits in the wire's own unit check the values wanted; limits in the units below check the output.
@@ -243,10 +244,15 @@ def _timing_problems(wire: WireConfig, window: Span, timeline: Timeline) -> Prob
     on = round(window.b * rate) - round(window.a * rate)
     if not 0 < on < n:
         return found
-    for key, value in {"on_time": on / rate, "off_time": (n - on) / rate, "repeat_time": n / rate}.items():
+    timings = (
+        ("on_time", TimelineIssueCode.TIMELINE_SIGNAL_ON_TIME, on / rate),
+        ("off_time", TimelineIssueCode.TIMELINE_SIGNAL_OFF_TIME, (n - on) / rate),
+        ("repeat_time", TimelineIssueCode.TIMELINE_SIGNAL_REPEAT_TIME, n / rate),
+    )
+    for key, code, value in timings:
         if (least := getattr(wire, key)) is not None and value < least * (1 - _TOLERANCE):
             msg = f"The {key.replace('_', ' ')} is {value * 1e3:g} ms; the receiver needs {least * 1e3:g} ms."
-            found.add(f"timeline.signal.{key}", msg)
+            found.add(code, msg)
     return found
 
 
@@ -263,7 +269,7 @@ def _limit_problems(values: Mapping[str, np.ndarray], wire: AnalogWire) -> Probl
                 f"The values reach {low:g} to {high:g} {unit}, outside the limits {limits.low:g} to "
                 f"{limits.high:g} {unit}."
             )
-            found.add("timeline.signal.limit", msg)
+            found.add(TimelineIssueCode.TIMELINE_SIGNAL_LIMIT, msg)
     return found
 
 

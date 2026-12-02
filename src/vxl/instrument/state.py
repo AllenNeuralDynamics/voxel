@@ -15,6 +15,7 @@ from vxlib.units import Quantity
 
 from vxl.devices.base import DeviceId
 from vxl.devices.camera.base import PixelFormat
+from vxl.instrument.codes import ProfileIssueCode, TaskIssueCode, TimelineIssueCode
 from vxl.instrument.config import InstrumentConfig, NotDefault
 from vxl.instrument.samples import render
 from vxl.instrument.signals import Timeline, TuningField
@@ -90,11 +91,11 @@ class Power(FrozenModel):
             for power in level.values() if isinstance(level, dict) else [level]:
                 if power.unit != lowest.unit:
                     msg = f"{mode.capitalize()} power is in {power.unit}, but this device takes {lowest.unit}."
-                    problems.add("profile.power.unit", msg, mode)
+                    problems.add(ProfileIssueCode.PROFILE_POWER_UNIT, msg, mode)
                 elif not lowest.number <= power.number <= highest.number:
                     can = f"{lowest.number:g} to {highest.number:g} {lowest.unit}"
                     msg = f"{mode.capitalize()} power {power} is outside the range {can}."
-                    problems.add("profile.power.out_of_range", msg, mode)
+                    problems.add(ProfileIssueCode.PROFILE_POWER_OUT_OF_RANGE, msg, mode)
         return problems
 
 
@@ -181,11 +182,11 @@ class Profile(FrozenModel):
                 msg = f"'{device}' is not on the light paths of this profile's channels."
             else:
                 msg = f"'{device}' is a part, so it has no settings."
-            problems.add("profile.props_inactive", msg, "props", device)
+            problems.add(ProfileIssueCode.PROFILE_PROPS_INACTIVE, msg, "props", device)
         for device in self.setup:
             if device not in nodes or device not in config.all_devices:
                 msg = f"'{device}' is not a device on the light paths of this profile's channels."
-                problems.add("profile.setup_inactive", msg, "setup", device)
+                problems.add(ProfileIssueCode.PROFILE_SETUP_INACTIVE, msg, "setup", device)
         problems += self._power_problems(config, nodes)
         problems += self._timeline_problems(config)
         problems += self._tuning_knob_problems()
@@ -198,7 +199,7 @@ class Profile(FrozenModel):
         for device in self.positions:
             if device not in nodes or device not in elements or device not in config.all_devices:
                 msg = f"'{device}' is not a device on the light paths of this profile's channels."
-                problems.add("profile.position.unexpected", msg, "positions", device)
+                problems.add(ProfileIssueCode.PROFILE_POSITION_UNEXPECTED, msg, "positions", device)
         return problems
 
     def _power_problems(self, config: InstrumentConfig, nodes: set[str]) -> Problems:
@@ -211,20 +212,20 @@ class Profile(FrozenModel):
         for device, power in self.power.items():
             if device not in nodes or device not in config.all_devices:
                 msg = f"'{device}' is not a device on the light paths of this profile's channels."
-                problems.add("profile.power.unexpected", msg, "power", device)
+                problems.add(ProfileIssueCode.PROFILE_POWER_UNEXPECTED, msg, "power", device)
             elif device in wired:
                 msg = f"A wire sets the power of '{device}' in this profile. Change its signal in the timeline."
-                problems.add("profile.power.wired", msg, "power", device)
+                problems.add(ProfileIssueCode.PROFILE_POWER_WIRED, msg, "power", device)
             if (router := power.router) is None:
                 continue
             if router not in routers or router not in nodes:
                 msg = f"'{router}' does not send the light of this profile a different way at each position."
-                problems.add("profile.power.not_a_choice", msg, "power", device, "router")
+                problems.add(ProfileIssueCode.PROFILE_POWER_NOT_A_CHOICE, msg, "power", device, "router")
                 continue
             for mode, level in (("full", power.full), ("dim", power.dim)):
                 if isinstance(level, dict) and (unknown := sorted(set(level) - set(routers[router]))):
                     msg = f"'{router}' has no position {', '.join(unknown)} (it has {', '.join(routers[router])})."
-                    problems.add("profile.power.no_such_position", msg, "power", device, mode)
+                    problems.add(ProfileIssueCode.PROFILE_POWER_NO_SUCH_POSITION, msg, "power", device, mode)
         return problems
 
     def _channel_problems(self, config: InstrumentConfig) -> Problems:
@@ -239,19 +240,19 @@ class Profile(FrozenModel):
                 where = ("channels", name, camera)
                 if camera in seen:
                     msg = f"'{camera}' is in more than 1 channel: image another channel on it in another profile."
-                    problems.add("profile.channel.camera_repeated", msg, *where)
+                    problems.add(ProfileIssueCode.PROFILE_CHANNEL_CAMERA_REPEATED, msg, *where)
                 elif camera not in cameras:
                     msg = f"'{camera}' is not a camera in the optics."
-                    problems.add("profile.channel.not_detector", msg, *where)
+                    problems.add(ProfileIssueCode.PROFILE_CHANNEL_NOT_DETECTOR, msg, *where)
                 elif light not in sources:
                     msg = f"'{light}' is not a light source: another part sends light into it."
-                    problems.add("profile.channel.not_source", msg, *where)
+                    problems.add(ProfileIssueCode.PROFILE_CHANNEL_NOT_SOURCE, msg, *where)
                 elif not config.optics.paths_from(light, {}):
                     msg = f"No light path goes from '{light}' to the specimen."
-                    problems.add("profile.channel.no_path", msg, *where)
+                    problems.add(ProfileIssueCode.PROFILE_CHANNEL_NO_PATH, msg, *where)
                 elif not config.optics.paths_to(camera, {}):
                     msg = f"No light path goes from the specimen to '{camera}'."
-                    problems.add("profile.channel.no_path", msg, *where)
+                    problems.add(ProfileIssueCode.PROFILE_CHANNEL_NO_PATH, msg, *where)
                 seen.add(camera)
         return problems
 
@@ -267,7 +268,7 @@ class Profile(FrozenModel):
                     msg = f"No light goes from the specimen to '{camera}' with {self._given()}."
                 else:
                     continue
-                problems.add("profile.channel.dark", msg, "channels", name, camera)
+                problems.add(ProfileIssueCode.PROFILE_CHANNEL_DARK, msg, "channels", name, camera)
         return problems
 
     def _timeline_problems(self, config: InstrumentConfig) -> Problems:
@@ -275,7 +276,7 @@ class Profile(FrozenModel):
         for generator, timeline in self.timelines.items():
             if not (wires := config.wiring.outputs(generator)):
                 msg = f"'{generator}' sends no wires in 'wiring', so it has nothing to play."
-                problems.add("profile.timeline.no_wires", msg, "timelines", generator)
+                problems.add(TimelineIssueCode.PROFILE_TIMELINE_NO_WIRES, msg, "timelines", generator)
                 continue
             found = timeline.problems(wires)
             if not found.errors():  # the specimens of a wrong timeline would repeat its problems
@@ -292,17 +293,29 @@ class Profile(FrozenModel):
         for index, knob in enumerate(self.tuning_knobs):
             number = (knob.generator, knob.wire, knob.field)
             if (timeline := self.timelines.get(knob.generator)) is None:
-                code, msg = "no_timeline", f"'{knob.generator}' has no timeline in this profile."
+                code, msg = (
+                    ProfileIssueCode.PROFILE_TUNING_KNOB_NO_TIMELINE,
+                    f"'{knob.generator}' has no timeline in this profile.",
+                )
             elif (signal := timeline.signals.get(knob.wire)) is None:
-                code, msg = "no_signal", f"'{knob.wire}' has no signal in the timeline of '{knob.generator}'."
+                code, msg = (
+                    ProfileIssueCode.PROFILE_TUNING_KNOB_NO_SIGNAL,
+                    f"'{knob.wire}' has no signal in the timeline of '{knob.generator}'.",
+                )
             elif knob.field not in type(signal).model_fields:
-                code, msg = "no_field", f"A '{signal.kind}' signal has no '{knob.field}'."
+                code, msg = (
+                    ProfileIssueCode.PROFILE_TUNING_KNOB_NO_FIELD,
+                    f"A '{signal.kind}' signal has no '{knob.field}'.",
+                )
             elif number in seen:
-                code, msg = "duplicate", f"A knob before it turns '{knob.field}' of '{knob.wire}' already."
+                code, msg = (
+                    ProfileIssueCode.PROFILE_TUNING_KNOB_DUPLICATE,
+                    f"A knob before it turns '{knob.field}' of '{knob.wire}' already.",
+                )
             else:
                 seen.add(number)
                 continue
-            problems.add(f"profile.tuning_knob.{code}", msg, "tuning_knobs", index, level=Level.WARNING)
+            problems.add(code, msg, "tuning_knobs", index, level=Level.WARNING)
         return problems
 
     def _given(self) -> str:
@@ -459,7 +472,9 @@ class InstrumentState(BaseModel, frozen=True):
             for profile_index, profile_id in enumerate(task.profiles):
                 if profile_id not in self.profiles:
                     loc = ("plan", index, "profiles", profile_index)
-                    problems.append(Problem.not_configured("Profile", profile_id, code="task.profile_missing", loc=loc))
+                    problems.append(
+                        Problem.not_configured("Profile", profile_id, code=TaskIssueCode.TASK_PROFILE_MISSING, loc=loc)
+                    )
         return problems
 
     def _position_problems(self, config: InstrumentConfig) -> Problems:
@@ -468,7 +483,7 @@ class InstrumentState(BaseModel, frozen=True):
         problems = Problems()
         for device in self.positions:
             if device not in elements or device not in config.all_devices:
-                problems.add("positions.unexpected", f"'{device}' is not a device of 'optics'.", device)
+                problems.add(ProfileIssueCode.POSITIONS_UNEXPECTED, f"'{device}' is not a device of 'optics'.", device)
         return problems
 
     def _level_problems(self, config: InstrumentConfig) -> Problems:
@@ -484,7 +499,7 @@ class InstrumentState(BaseModel, frozen=True):
                 if device in self.positions:
                     msg = f"'{device}' is set in the instrument's positions and in this profile. Set it in 1 place."
                     problems.add(
-                        "profile.position.two_levels",
+                        ProfileIssueCode.PROFILE_POSITION_TWO_LEVELS,
                         msg,
                         profile_id,
                         "positions",
@@ -498,10 +513,10 @@ class InstrumentState(BaseModel, frozen=True):
                         f"'{device}' is on the light paths of this profile, and no position is given. Give it here, "
                         "or in the instrument's positions."
                     )
-                    code = "profile.position.missing"
+                    code = ProfileIssueCode.PROFILE_POSITION_MISSING
                 elif device in in_a_profile:
                     msg = f"A different profile sets '{device}', and it is on the light paths of this profile too."
-                    code = "profile.position.not_in_all_profiles"
+                    code = ProfileIssueCode.PROFILE_POSITION_NOT_IN_ALL_PROFILES
                 else:
                     continue
                 problems.add(code, msg, profile_id, "positions", device)
@@ -528,7 +543,9 @@ class InstrumentState(BaseModel, frozen=True):
                     messages.setdefault(camera, msg)
             names = {camera: name for name, channel in profile.channels.items() for camera in channel}
             for camera, msg in messages.items():
-                problems.add("profile.channel.magnification", msg, profile_id, "channels", names[camera], camera)
+                problems.add(
+                    ProfileIssueCode.PROFILE_CHANNEL_MAGNIFICATION, msg, profile_id, "channels", names[camera], camera
+                )
         return problems
 
     def _held_positions(self) -> list[dict[DeviceId, AxisPosition]]:

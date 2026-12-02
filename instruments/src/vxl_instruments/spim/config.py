@@ -11,10 +11,12 @@ from vxlib.units import Portion
 
 from vxl.devices.base import DeviceId
 from vxl.devices.camera import AreaROI
+from vxl.instrument.codes import FileIssueCode
 from vxl.instrument.config import InstrumentConfig, Stage
 from vxl.instrument.state import Profile
 from vxl.optics import SpecimenAxis
 from vxl.wiring import DigitalWire, Wire
+from vxl_instruments.spim.codes import SPIMIssueCode
 
 SOFTWARE = "software"
 """The pacer of a capture that the program runs frame by frame."""
@@ -103,14 +105,16 @@ class SPIMConfig(InstrumentConfig, frozen=True):
         problems = Problems()
         if SOFTWARE in self.all_devices or SOFTWARE in self.parts:
             msg = "'software' names the program as the pacer of a scan, so no device takes it."
-            problems.add("rig.reserved_name", msg, *self.component_location(SOFTWARE))
+            problems.add(FileIssueCode.RIG_RESERVED_NAME, msg, *self.component_location(SOFTWARE))
         return problems
 
     def _scan_problems(self) -> Problems:
         problems = Problems()
         pacer = self.scan.pacer
         if pacer != SOFTWARE and pacer not in self.all_devices:
-            problems.append(Problem.not_configured("Device", pacer, code="rig.scan.pacer_missing", loc=("pacer",)))
+            problems.append(
+                Problem.not_configured("Device", pacer, code=SPIMIssueCode.RIG_SCAN_PACER_MISSING, loc=("pacer",))
+            )
         return problems
 
 
@@ -129,7 +133,7 @@ class SPIMProfile(Profile):
         problems = super().problems(config)
         for camera in self.fov.keys() - self.lights().keys():
             msg = f"'{camera}' has a region in 'fov' but is not a channel of the profile."
-            problems.add("profile.fov.not_channel", msg, "fov", camera)
+            problems.add(SPIMIssueCode.PROFILE_FOV_NOT_CHANNEL, msg, "fov", camera)
         if not self._channel_problems(config):  # a wrong channel would repeat as the problems of the chain
             problems += self._chain_problems(config)
         return problems
@@ -178,8 +182,8 @@ class SPIMProfile(Profile):
                     f"'{device}' is triggered by wire '{name}' of '{sender}', but this profile's timeline sends no"
                     " signal on it."
                 )
-                problems.add("profile.trigger_not_played", msg, "timelines", sender)
+                problems.add(SPIMIssueCode.PROFILE_TRIGGER_NOT_PLAYED, msg, "timelines", sender)
             else:
                 msg = f"Nothing triggers '{device}': no wire from '{config.scan.pacer}' leads to it."
-                problems.add("profile.unstarted", msg)
+                problems.add(SPIMIssueCode.PROFILE_UNSTARTED, msg)
         return problems

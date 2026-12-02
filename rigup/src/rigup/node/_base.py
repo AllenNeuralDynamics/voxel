@@ -4,6 +4,7 @@ from collections.abc import Awaitable, Callable, Iterable, Mapping
 
 from vxlib.issues import Problem
 
+from rigup.codes import BuildIssueCode
 from rigup.component import Part
 from rigup.config import DeviceConfig
 from rigup.device.handle import DeviceHandle
@@ -59,7 +60,7 @@ async def first_read(handle: DeviceHandle) -> Problem | None:
     if not failed:
         return None
     msg = "Unable to read " + "; ".join(f"'{name}': {reason}" for name, reason in failed.items())
-    return Problem(code="build.properties", msg=msg, loc=(handle.id,))
+    return Problem(code=BuildIssueCode.BUILD_PROPERTIES, msg=msg, loc=(handle.id,))
 
 
 async def close_each(device_ids: Iterable[str], close: Callable[[str], Awaitable[None]], log: logging.Logger) -> None:
