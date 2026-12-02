@@ -45,6 +45,8 @@ class SeqSweep:
         """Close the rig."""
         if self._scan_task is not None:
             self._scan_task.cancel()
+        # TODO: switch the lasers off before closing (the ACS controller already disables the laser output)
+        # TODO: move the Z axis all the way up before closing, once the z_axis role exists
         await self._hal.close()
 
     # ==================== Job API ====================
@@ -218,6 +220,7 @@ class SeqSweep:
                         strip + 1,
                         job.num_strips,
                     )
+                    # TODO: set up the Z waveform for this strip before the scan starts
                     await scan_controller.run(direction)
                     await scan_controller.await_movement()
             self.log.info("Homing after the scan")
