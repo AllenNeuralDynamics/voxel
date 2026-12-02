@@ -1560,7 +1560,7 @@ wheels = [
 
 [[package]]
 name = "ome-zarr-writer"
-version = "0.1.0"
+version = "0.2.0.dev0"
 source = { editable = "omezarr" }
 dependencies = [
     { name = "cloudpathlib" },
@@ -2903,7 +2903,7 @@ wheels = [
 
 [[package]]
 name = "vxl"
-version = "0.1.0"
+version = "0.2.0.dev0"
 source = { editable = "." }
 dependencies = [
     { name = "cloudpathlib", extra = ["s3"] },
@@ -2993,7 +2993,7 @@ docs = [{ name = "griffelib", specifier = "==2.4.1" }]
 
 [[package]]
 name = "vxl-drivers"
-version = "0.1.0"
+version = "0.2.0.dev0"
 source = { editable = "drivers" }
 dependencies = [
     { name = "numpy" },
@@ -3053,7 +3053,7 @@ provides-extras = ["thorlabs", "opto-icc", "opto-kummenberg", "thorlabs-power-me
 
 [[package]]
 name = "vxl-instruments"
-version = "0.1.0"
+version = "0.2.0.dev0"
 source = { editable = "instruments" }
 dependencies = [
     { name = "ome-zarr-writer" },
@@ -3070,7 +3070,7 @@ requires-dist = [
 
 [[package]]
 name = "vxlib"
-version = "0.1.0"
+version = "0.2.0.dev0"
 source = { editable = "vxlib" }
 dependencies = [
     { name = "numpy" },

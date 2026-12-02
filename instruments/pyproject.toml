@@ -1,6 +1,6 @@
 [project]
 name = "vxl-instruments"
-version = "0.1.0"
+version = "0.2.0.dev0"
 description = "Instrument kinds for Voxel: the classes that run a kind of instrument, such as SPIM"
 authors = [
     { name = "Walter Mwaniki", email = "walter.g.mwaniki@gmail.com" }

@@ -1,6 +1,6 @@
 [project]
 name = "vxl-drivers"
-version = "0.1.0"
+version = "0.2.0.dev0"
 description = "Hardware drivers for Voxel microscopy: cameras, lasers, stages, DAQs"
 readme = "README.md"
 authors = [
