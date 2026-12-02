@@ -69,6 +69,8 @@ class SeqSweep:
     # ==================== Stage test API ====================
 
     def _check_stage_free(self) -> None:
+        # TODO: the RuntimeError currently propagates to the RPC client and breaks it.
+        # Return the error message in the RPC reply instead (or catch it client-side).
         if self._scan_task is not None and not self._scan_task.done():
             raise RuntimeError("the stage cannot be moved during the acquisition")
 
