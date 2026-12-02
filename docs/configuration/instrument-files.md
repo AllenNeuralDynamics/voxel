@@ -7,6 +7,8 @@ state: draft
 `rig.yaml` describes an installed microscope. A driver tells Voxel how to talk to a device. The rig explains how
 the devices work together, from the axes that move the specimen to the wires that start a camera.
 
+See the [`rig.yaml` field reference](../reference/config-files/rig.md) for accepted values and a complete example.
+
 ## Name and ID
 
 An instrument's name is the name of its folder: `demo.voxel` is the instrument `demo`. Its ID is the `id` line of

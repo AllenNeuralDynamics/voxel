@@ -54,9 +54,12 @@ class BuildConfig(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    target: str
-    init: dict[str, Any] = Field(default_factory=dict)
-    defaults: dict[str, Any] | None = None
+    target: str = Field(description="Dotted Python path to the class to construct.")
+    init: dict[str, Any] = Field(
+        default_factory=dict,
+        description="Constructor arguments for the target. A device name refers to that device in the same process.",
+    )
+    defaults: dict[str, Any] | None = Field(default=None, description="Attributes to set after construction.")
 
     def get_obj_class(self) -> type:
         return import_class(self.target, object)
@@ -64,11 +67,22 @@ class BuildConfig(BaseModel):
 
 class BuildErrorCode(StrEnum):
     IMPORT = "import"
+    """The configured `target` could not be imported or did not resolve to a concrete class of the expected type."""
+
     INSTANTIATION = "instantiation"
+    """The constructor raised an exception with the configured `init` arguments. `detail` contains the traceback."""
+
     DEFAULTS = "defaults"
+    """A property in `defaults` could not be set after construction. The message identifies the property and value."""
+
     DEPENDENCY = "dependency"
+    """A device referenced in `init` failed to build or has a type incompatible with the constructor argument."""
+
     CIRCULAR = "circular"
+    """The device belongs to a cycle of references between devices' `init` arguments."""
+
     INTERNAL = "internal"
+    """An unexpected exception interrupted a build worker. Devices in that group share the traceback in `detail`."""
 
 
 def _problem(device_id: str, kind: BuildErrorCode, msg: str, detail: str | None = None) -> Problem:

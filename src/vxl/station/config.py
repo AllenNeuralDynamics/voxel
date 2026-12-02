@@ -26,15 +26,15 @@ class StationInfo(BaseModel):
 
 
 class ServerSettings(BaseModel):
-    """How the station's server runs: the ``port`` that windows open, another server program to start in place of
-    ``vxl-server`` (``command``), and a folder of a built web app to serve in place of the one in the package
-    (``web``)."""
+    """The `server` section controls how `vxl station start` serves the station app."""
 
     model_config = ConfigDict(frozen=True)
 
-    port: int = Field(default=8000, ge=1, le=65535)
-    command: str | None = None
-    web: Path | None = None
+    port: int = Field(default=8000, ge=1, le=65535, description="Port to open in the browser.")
+    command: str | None = Field(default=None, description="Executable to launch in place of the built-in Voxel server.")
+    web: Path | None = Field(
+        default=None, description="Folder containing a built web app to serve in place of the bundled app."
+    )
 
 
 class _SystemFieldsEnvSource(EnvSettingsSource):
@@ -45,18 +45,24 @@ class _SystemFieldsEnvSource(EnvSettingsSource):
 
 
 class StationConfig(System):
-    """Control-station settings from ``station.yaml``. Machine settings can be overridden by the environment.
-    Station identity, server settings, and metadata forms remain file-backed when loaded through ``load()``."""
+    """The station's settings. Voxel reads `station.yaml` from the Voxel home folder (normally `~/.voxel`), and
+    `vxl station init` writes it. Environment variables can override machine storage and memory settings."""
 
     schema_version: Literal[1] = 1
-    id: UUID
-    name: str = Field(min_length=1)
+    id: UUID = Field(
+        description="Station identifier assigned by `vxl station init`. Keep it when renaming the station."
+    )
+    name: str = Field(min_length=1, description="Station name shown to operators.")
     metadata_schemas: dict[str, str] = Field(
-        default_factory=dict, description="menu name -> dotted path of an ExperimentMetadata subclass"
+        default_factory=dict,
+        description="Maps each task form label to the dotted Python path of an `ExperimentMetadata` subclass.",
     )
     run_folder: str = Field(
         default=PathTemplate.RUN_FOLDER,
-        description="the folder of each run under the storage root, from the run's values",
+        description=(
+            "Name of the run folder under the storage root. "
+            f"Use one path component and include `{{{PathTemplate.START_TIME}}}`."
+        ),
     )
     server: ServerSettings = Field(default_factory=ServerSettings)
 

@@ -1,3 +1,7 @@
+---
+state: draft
+---
+
 # rigup
 
 rigup gives an application one way to control Python hardware drivers, whether they run beside the application, in a managed subprocess, or on another computer. Voxel uses it below the hardware abstraction layer; rigup controls devices but does not decide what role they play in a microscope.

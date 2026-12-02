@@ -1,7 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
 
-  import { docs } from '$lib/docs';
   import DocsHeader from '$lib/DocsHeader.svelte';
   import NotUsed from '$lib/NotUsed.svelte';
   import {
@@ -21,6 +20,8 @@
   } from '@voxel/kit';
   import { displayName } from '@voxel/kit/format';
   import { Crosshair, RefreshCw } from '@voxel/kit/icons';
+
+  import { styles } from '../guide-styles';
 
   // Boxes come in 2 sizes, and choices in 4, so each set has its own table.
   const BOX_SIZES = ['sm', 'lg'] as const;
@@ -140,41 +141,41 @@
 
 <DocsHeader title="All controls" />
 
-<div class={docs.body}>
-  <section class={docs.section}>
-    <h2 class={docs.heading}>Sizes</h2>
+<div class={styles.body}>
+  <section class={styles.section}>
+    <h2 class={styles.heading}>Sizes</h2>
     <div class="frame-raised px-3 py-1">
-      <table class={docs.table}>
-        <thead class={docs.thead}>
+      <table class={styles.table}>
+        <thead class={styles.thead}>
           <tr>
-            <th class="{docs.th} w-32"></th>
-            {#each BOX_SIZES as size (size)}<th class="{docs.th} font-mono">{size}</th>{/each}
+            <th class="{styles.th} w-32"></th>
+            {#each BOX_SIZES as size (size)}<th class="{styles.th} font-mono">{size}</th>{/each}
           </tr>
         </thead>
-        <tbody class={docs.tbody}>
+        <tbody class={styles.tbody}>
           {#each BOXES as name (name)}
             <tr>
-              <th scope="row" class="{docs.td} font-normal"><code class={docs.code}>{name}</code></th>
-              {#each BOX_SIZES as size (size)}<td class={docs.td}>{@render control(name, size)}</td>{/each}
+              <th scope="row" class="{styles.td} font-normal"><code class={styles.code}>{name}</code></th>
+              {#each BOX_SIZES as size (size)}<td class={styles.td}>{@render control(name, size)}</td>{/each}
             </tr>
           {/each}
         </tbody>
       </table>
     </div>
     <div class="overflow-x-auto frame-raised px-3 py-1">
-      <table class={docs.table}>
-        <thead class={docs.thead}>
+      <table class={styles.table}>
+        <thead class={styles.thead}>
           <tr>
-            <th class="{docs.th} w-32"></th>
-            {#each CHOICE_SIZES as size (size)}<th class="{docs.th} font-mono">{size}</th>{/each}
+            <th class="{styles.th} w-32"></th>
+            {#each CHOICE_SIZES as size (size)}<th class="{styles.th} font-mono">{size}</th>{/each}
           </tr>
         </thead>
-        <tbody class={docs.tbody}>
+        <tbody class={styles.tbody}>
           {#each CHOICES as row (row.name)}
             <tr>
-              <th scope="row" class="{docs.td} font-normal"><code class={docs.code}>{row.name}</code></th>
+              <th scope="row" class="{styles.td} font-normal"><code class={styles.code}>{row.name}</code></th>
               {#each CHOICE_SIZES as size (size)}
-                <td class={docs.td}>
+                <td class={styles.td}>
                   {#if row.sizes.includes(size)}
                     {@render control(row.name, size)}
                   {:else}
@@ -189,14 +190,14 @@
     </div>
   </section>
 
-  <section class={docs.section}>
-    <h2 class={docs.heading}>States</h2>
+  <section class={styles.section}>
+    <h2 class={styles.heading}>States</h2>
     <div class="frame-raised px-3 py-1">
-      <table class={docs.table}>
-        <tbody class={docs.tbody}>
+      <table class={styles.table}>
+        <tbody class={styles.tbody}>
           <tr>
-            <th scope="row" class="{docs.td} w-32 font-normal"><code class={docs.code}>Checkbox</code></th>
-            <td class={docs.td}>
+            <th scope="row" class="{styles.td} w-32 font-normal"><code class={styles.code}>Checkbox</code></th>
+            <td class={styles.td}>
               <div class="flex flex-wrap gap-8">
                 {#snippet off()}<Checkbox size="lg" value={false} onChange={() => {}} aria-label="Off" />{/snippet}
                 {#snippet on()}<Checkbox size="lg" value={true} onChange={() => {}} aria-label="On" />{/snippet}
@@ -222,8 +223,8 @@
             </td>
           </tr>
           <tr>
-            <th scope="row" class="{docs.td} font-normal"><code class={docs.code}>Switch</code></th>
-            <td class={docs.td}>
+            <th scope="row" class="{styles.td} font-normal"><code class={styles.code}>Switch</code></th>
+            <td class={styles.td}>
               <div class="flex flex-wrap gap-8">
                 {#snippet off()}<Switch size="lg" value={false} onChange={() => {}} aria-label="Off" />{/snippet}
                 {#snippet on()}<Switch size="lg" value={true} onChange={() => {}} aria-label="On" />{/snippet}
@@ -249,8 +250,8 @@
             </td>
           </tr>
           <tr>
-            <th scope="row" class="{docs.td} font-normal"><code class={docs.code}>TextBox</code></th>
-            <td class={docs.td}>
+            <th scope="row" class="{styles.td} font-normal"><code class={styles.code}>TextBox</code></th>
+            <td class={styles.td}>
               <div class="flex flex-wrap gap-6">
                 {#snippet filled()}<TextBox
                     value="DAPI"
@@ -279,8 +280,8 @@
             </td>
           </tr>
           <tr>
-            <th scope="row" class="{docs.td} font-normal"><code class={docs.code}>NumberBox</code></th>
-            <td class={docs.td}>
+            <th scope="row" class="{styles.td} font-normal"><code class={styles.code}>NumberBox</code></th>
+            <td class={styles.td}>
               <div class="flex flex-wrap gap-6">
                 {#snippet filled()}
                   <NumberBox value={20} onChange={() => {}} suffix="ms" aria-label="Filled" class="w-40" />
@@ -305,8 +306,8 @@
             </td>
           </tr>
           <tr>
-            <th scope="row" class="{docs.td} font-normal"><code class={docs.code}>Select</code></th>
-            <td class={docs.td}>
+            <th scope="row" class="{styles.td} font-normal"><code class={styles.code}>Select</code></th>
+            <td class={styles.td}>
               <div class="flex flex-wrap gap-6">
                 {#snippet open()}
                   <Select
@@ -335,8 +336,8 @@
             </td>
           </tr>
           <tr>
-            <th scope="row" class="{docs.td} font-normal"><code class={docs.code}>RadioBar</code></th>
-            <td class={docs.td}>
+            <th scope="row" class="{styles.td} font-normal"><code class={styles.code}>RadioBar</code></th>
+            <td class={styles.td}>
               <div class="flex flex-wrap gap-6">
                 {#snippet open()}
                   <RadioBar
@@ -369,8 +370,8 @@
     </div>
   </section>
 
-  <section class={docs.section}>
-    <h2 class={docs.heading}>Shapes</h2>
+  <section class={styles.section}>
+    <h2 class={styles.heading}>Shapes</h2>
     <div class="grid grid-cols-3 gap-4">
       <figure class="flex flex-col justify-between gap-4 frame-raised p-4">
         <div class="flex flex-col gap-3">
@@ -404,14 +405,14 @@
             aria-label="Plain"
           />
         </div>
-        <figcaption class={docs.code}>prefix, suffix, parts, plain</figcaption>
+        <figcaption class={styles.code}>prefix, suffix, parts, plain</figcaption>
       </figure>
       <figure class="flex flex-col justify-between gap-4 frame-raised p-4">
         <div class="flex flex-col gap-3">
           <TextArea value={notes} onChange={(next) => (notes = next)} placeholder="Add notes" aria-label="Notes" />
           <TagInput size="lg" value={tags} onChange={(next) => (tags = next)} />
         </div>
-        <figcaption class={docs.code}>TextArea, TagInput</figcaption>
+        <figcaption class={styles.code}>TextArea, TagInput</figcaption>
       </figure>
       <figure class="flex flex-col justify-between gap-4 frame-raised p-4">
         <div class="flex items-start gap-6">
@@ -426,10 +427,10 @@
           />
           <div class="flex items-center gap-3">
             <ColorPicker value={color} presetColors={PRESETS} onChange={(next) => (color = next)} />
-            <code class={docs.code}>{color}</code>
+            <code class={styles.code}>{color}</code>
           </div>
         </div>
-        <figcaption class="flex flex-wrap items-center gap-2 {docs.code}">
+        <figcaption class="flex flex-wrap items-center gap-2 {styles.code}">
           RadioBar vertical, ColorPicker
           <NotUsed part="ColorPicker" />
         </figcaption>

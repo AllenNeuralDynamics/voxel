@@ -1,3 +1,7 @@
+---
+state: draft
+---
+
 # Voxel
 
 Voxel is a platform for configuring and operating light-sheet microscopes. It brings instrument control, specimen preview, acquisition planning, data collection, and acquisition history into a coherent workflow, while providing reusable components for laboratories that need to extend or integrate it.

@@ -1,7 +1,8 @@
 <script lang="ts">
-  import { docs } from '$lib/docs';
   import DocsHeader from '$lib/DocsHeader.svelte';
   import { themes } from '@voxel/kit/style';
+
+  import { styles } from '../guide-styles';
 
   const SCALE = [
     { name: 'text-xs', rem: 0.75, sample: '400  500  600  700 nm' },
@@ -30,19 +31,19 @@
 
 <DocsHeader title="Type" />
 
-<div class={docs.body}>
-  <section class={docs.section}>
-    <h2 class={docs.heading}>Scale at {root} px</h2>
+<div class={styles.body}>
+  <section class={styles.section}>
+    <h2 class={styles.heading}>Scale at {root} px</h2>
     <div class="frame-raised px-3 py-1">
-      <table class={docs.table}>
-        <tbody class={docs.tbody}>
+      <table class={styles.table}>
+        <tbody class={styles.tbody}>
           {#each SCALE as size (size.name)}
             <tr>
-              <td class="{docs.td} w-40"><code class={docs.code}>{size.name}</code></td>
-              <td class="{docs.td} w-24 text-right text-sm text-fg-muted tabular-nums">
+              <td class="{styles.td} w-40"><code class={styles.code}>{size.name}</code></td>
+              <td class="{styles.td} w-24 text-right text-sm text-fg-muted tabular-nums">
                 {+(size.rem * root).toFixed(2)} px
               </td>
-              <td class="{docs.td} {size.name} text-fg">{size.sample}</td>
+              <td class="{styles.td} {size.name} text-fg">{size.sample}</td>
             </tr>
           {/each}
         </tbody>
@@ -50,13 +51,13 @@
     </div>
   </section>
 
-  <section class={docs.section}>
-    <h2 class={docs.heading}>Faces</h2>
+  <section class={styles.section}>
+    <h2 class={styles.heading}>Faces</h2>
     <div class="grid grid-cols-2 gap-3">
       <figure class="flex flex-col gap-5 frame-raised p-5">
         <figcaption class="flex items-baseline justify-between">
           <span class="text-base text-fg">IBM Plex Sans</span>
-          <code class={docs.code}>font-sans</code>
+          <code class={styles.code}>font-sans</code>
         </figcaption>
         <span class="text-[4.5rem] leading-none text-fg">Aa</span>
         <span class="flex flex-col gap-1 text-lg text-fg-muted">
@@ -68,7 +69,7 @@
           {#each WEIGHTS as { name, weight } (name)}
             <span class="flex items-baseline justify-between py-2">
               <span class="text-xl text-fg {name}">Laser 561 nm</span>
-              <code class={docs.code}>{name}, {weight}</code>
+              <code class={styles.code}>{name}, {weight}</code>
             </span>
           {/each}
         </span>
@@ -76,7 +77,7 @@
       <figure class="flex flex-col gap-5 frame-raised p-5">
         <figcaption class="flex items-baseline justify-between">
           <span class="text-base text-fg">Lilex</span>
-          <code class={docs.code}>font-mono</code>
+          <code class={styles.code}>font-mono</code>
         </figcaption>
         <span class="font-mono text-[4.5rem] leading-none text-fg">0.25</span>
         <span class="flex flex-col gap-1 font-mono text-lg text-fg-muted">
@@ -88,7 +89,7 @@
           {#each ['12.500 ms', '1,250.50 µm', '69.67 %'] as reading (reading)}
             <span class="flex items-baseline justify-between py-2">
               <span class="font-mono text-xl text-fg tabular-nums">{reading}</span>
-              <code class={docs.code}>tabular-nums</code>
+              <code class={styles.code}>tabular-nums</code>
             </span>
           {/each}
         </span>
@@ -96,12 +97,12 @@
     </div>
   </section>
 
-  <section class={docs.section}>
-    <h2 class={docs.heading}>Figures</h2>
+  <section class={styles.section}>
+    <h2 class={styles.heading}>Figures</h2>
     <div class="grid grid-cols-3 gap-3">
       {#each [{ name: 'proportional-nums', face: '' }, { name: 'tabular-nums', face: 'tabular-nums' }, { name: 'font-mono', face: 'font-mono tabular-nums' }] as column (column.name)}
         <figure class="flex flex-col gap-2 frame-raised px-5 py-4">
-          <figcaption class={docs.code}>{column.name}</figcaption>
+          <figcaption class={styles.code}>{column.name}</figcaption>
           <span class="flex flex-col items-end text-xl text-fg {column.face}">
             {#each READINGS as value (value)}<span>{format.format(value)}</span>{/each}
           </span>

@@ -1,5 +1,4 @@
-/** Class names that the UI Lab pages share, so their sections, tables and keys match. */
-export const docs = {
+export const styles = {
   body: 'flex w-full max-w-[72rem] min-w-0 flex-col gap-12 pt-1 pb-20',
   section: 'flex min-w-0 flex-col gap-3',
   heading: 'px-1 text-sm text-fg-muted',

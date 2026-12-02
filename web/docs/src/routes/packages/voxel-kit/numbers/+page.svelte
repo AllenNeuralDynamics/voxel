@@ -1,11 +1,12 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
 
-  import { docs } from '$lib/docs';
   import DocsHeader from '$lib/DocsHeader.svelte';
   import NotUsed from '$lib/NotUsed.svelte';
   import { NumberBox, NumberInput, NumberSlider, Ruler, Slider, SpinBox } from '@voxel/kit';
   import { type EditContext, NumericModel } from '@voxel/kit/models';
+
+  import { styles } from '../guide-styles';
 
   const KEYS = [
     { keys: ['↑', '↓'], does: 'step' },
@@ -144,47 +145,48 @@
   {#snippet trailing()}
     {#each KEYS as { keys, does }, index (index)}
       <span class="flex items-center gap-1.5 text-sm text-fg-muted">
-        {#each keys as key (key)}<kbd class={docs.key}>{key}</kbd>{/each}
+        {#each keys as key (key)}<kbd class={styles.key}>{key}</kbd>{/each}
         {does}
       </span>
     {/each}
   {/snippet}
 </DocsHeader>
 
-<div class={docs.body}>
+<div class={styles.body}>
   <div class="grid grid-cols-2 gap-x-6 gap-y-12">
-    <section class={docs.section}>
-      <h2 class={docs.heading}>Digits and width</h2>
+    <section class={styles.section}>
+      <h2 class={styles.heading}>Digits and width</h2>
       <div class="frame-raised px-3 py-1">
-        <table class={docs.table}>
-          <tbody class={docs.tbody}>
+        <table class={styles.table}>
+          <tbody class={styles.tbody}>
             <tr>
-              <th scope="row" class="{docs.td} w-44 font-normal"><code class={docs.code}>step 0.05</code></th>
-              <td class={docs.td}>
+              <th scope="row" class="{styles.td} w-44 font-normal"><code class={styles.code}>step 0.05</code></th>
+              <td class={styles.td}>
                 <NumberBox value={fraction} onChange={(value) => (fraction = value)} min={0} max={1} step={0.05} />
               </td>
             </tr>
             <tr>
-              <th scope="row" class="{docs.td} font-normal"><code class={docs.code}>step 0.05, off a step</code></th>
-              <td class={docs.td}>
+              <th scope="row" class="{styles.td} font-normal"><code class={styles.code}>step 0.05, off a step</code></th
+              >
+              <td class={styles.td}>
                 <NumberBox value={offStep} onChange={(value) => (offStep = value)} min={0} max={1} step={0.05} />
               </td>
             </tr>
             <tr>
-              <th scope="row" class="{docs.td} font-normal"><code class={docs.code}>step 0.125</code></th>
-              <td class={docs.td}>
+              <th scope="row" class="{styles.td} font-normal"><code class={styles.code}>step 0.125</code></th>
+              <td class={styles.td}>
                 <NumberBox value={eighths} onChange={(value) => (eighths = value)} min={0} max={10} step={0.125} />
               </td>
             </tr>
             <tr>
-              <th scope="row" class="{docs.td} font-normal"><code class={docs.code}>no step</code></th>
-              <td class={docs.td}>
+              <th scope="row" class="{styles.td} font-normal"><code class={styles.code}>no step</code></th>
+              <td class={styles.td}>
                 <NumberBox value={reading} onChange={(value) => (reading = value)} min={0} max={100} suffix="%" />
               </td>
             </tr>
             <tr>
-              <th scope="row" class="{docs.td} font-normal"><code class={docs.code}>µm, shown in mm</code></th>
-              <td class={docs.td}>
+              <th scope="row" class="{styles.td} font-normal"><code class={styles.code}>µm, shown in mm</code></th>
+              <td class={styles.td}>
                 <NumberBox
                   value={stageUm}
                   onChange={(value) => (stageUm = value)}
@@ -197,8 +199,8 @@
               </td>
             </tr>
             <tr>
-              <th scope="row" class="{docs.td} font-normal"><code class={docs.code}>fraction, shown in %</code></th>
-              <td class={docs.td}>
+              <th scope="row" class="{styles.td} font-normal"><code class={styles.code}>fraction, shown in %</code></th>
+              <td class={styles.td}>
                 <NumberBox
                   value={overlap}
                   onChange={(value) => (overlap = value)}
@@ -216,14 +218,14 @@
     </section>
 
     <div class="flex flex-col gap-12">
-      <section class={docs.section}>
-        <h2 class={docs.heading}>Empty</h2>
+      <section class={styles.section}>
+        <h2 class={styles.heading}>Empty</h2>
         <div class="frame-raised px-3 py-1">
-          <table class={docs.table}>
-            <tbody class={docs.tbody}>
+          <table class={styles.table}>
+            <tbody class={styles.tbody}>
               <tr>
-                <th scope="row" class="{docs.td} w-44 font-normal"><code class={docs.code}>clearable</code></th>
-                <td class={docs.td}>
+                <th scope="row" class="{styles.td} w-44 font-normal"><code class={styles.code}>clearable</code></th>
+                <td class={styles.td}>
                   <NumberBox
                     clearable
                     value={offset}
@@ -237,8 +239,8 @@
                 </td>
               </tr>
               <tr>
-                <th scope="row" class="{docs.td} font-normal"><code class={docs.code}>required</code></th>
-                <td class={docs.td}>
+                <th scope="row" class="{styles.td} font-normal"><code class={styles.code}>required</code></th>
+                <td class={styles.td}>
                   <NumberBox
                     value={required}
                     onChange={(value) => (required = value)}
@@ -254,24 +256,25 @@
         </div>
       </section>
 
-      <section class={docs.section}>
-        <h2 class={docs.heading}>Saves that wait or fail</h2>
+      <section class={styles.section}>
+        <h2 class={styles.heading}>Saves that wait or fail</h2>
         <div class="frame-raised px-3 py-1">
-          <table class={docs.table}>
-            <tbody class={docs.tbody}>
+          <table class={styles.table}>
+            <tbody class={styles.tbody}>
               <tr>
-                <th scope="row" class="{docs.td} w-44 text-sm font-normal text-fg-muted">Slow</th>
-                <td class={docs.td}><SpinBox value={slow} onChange={saveLater} step={1} aria-label="Slow value" /></td>
+                <th scope="row" class="{styles.td} w-44 text-sm font-normal text-fg-muted">Slow</th>
+                <td class={styles.td}><SpinBox value={slow} onChange={saveLater} step={1} aria-label="Slow value" /></td
+                >
               </tr>
               <tr>
-                <th scope="row" class="{docs.td} text-sm font-normal text-fg-muted">Fails</th>
-                <td class={docs.td}>
+                <th scope="row" class="{styles.td} text-sm font-normal text-fg-muted">Fails</th>
+                <td class={styles.td}>
                   <SpinBox value={failing} onChange={failLater} step={1} aria-label="Failing value" />
                 </td>
               </tr>
               <tr>
-                <th scope="row" class="{docs.td} text-sm font-normal text-fg-muted">Ignored</th>
-                <td class={docs.td}
+                <th scope="row" class="{styles.td} text-sm font-normal text-fg-muted">Ignored</th>
+                <td class={styles.td}
                   ><SpinBox value={ignored} onChange={() => {}} step={1} aria-label="Ignored value" /></td
                 >
               </tr>
@@ -281,8 +284,8 @@
       </section>
     </div>
 
-    <section class={docs.section}>
-      <h2 class={docs.heading}>1 edit, 1 undo step</h2>
+    <section class={styles.section}>
+      <h2 class={styles.heading}>1 edit, 1 undo step</h2>
       <div class="flex flex-col gap-3 frame-raised p-4">
         <NumberBox value={grouped} onChange={record} step={1} prefix="Value" aria-label="Grouped value" />
         <ol class="flex min-h-28 flex-col gap-1 border-t border-line-faint pt-3 font-mono text-sm tabular-nums">
@@ -297,8 +300,8 @@
       </div>
     </section>
 
-    <section class={docs.section}>
-      <h2 class={docs.heading}>1 model, 4 controls</h2>
+    <section class={styles.section}>
+      <h2 class={styles.heading}>1 model, 4 controls</h2>
       <div class="flex flex-col gap-3 frame-raised p-4">
         <NumberBox model={shared} prefix="Level" suffix="%" />
         <SpinBox model={shared} prefix="Level" suffix="%" />
@@ -308,24 +311,24 @@
       </div>
     </section>
 
-    <section class="{docs.section} col-span-2">
+    <section class="{styles.section} col-span-2">
       <div class="flex items-baseline justify-between px-1">
         <h2 class="text-sm text-fg-muted">Ruler</h2>
         <span class="text-sm text-fg-muted tabular-nums">{focusSends} {focusSends === 1 ? 'send' : 'sends'}</span>
       </div>
       <div class="frame-raised px-3 py-1">
-        <table class={docs.table}>
-          <thead class={docs.thead}>
+        <table class={styles.table}>
+          <thead class={styles.thead}>
             <tr>
-              <th class="{docs.th} w-32">Ticks</th>
-              <th class={docs.th}>Ruler</th>
+              <th class="{styles.th} w-32">Ticks</th>
+              <th class={styles.th}>Ruler</th>
             </tr>
           </thead>
-          <tbody class={docs.tbody}>
+          <tbody class={styles.tbody}>
             {#each RULER_TICKS as ticks (ticks)}
               <tr>
-                <td class="{docs.td} text-fg-muted">{ticks}</td>
-                <td class={docs.td}>
+                <td class="{styles.td} text-fg-muted">{ticks}</td>
+                <td class={styles.td}>
                   <Ruler
                     aria-label="Focus, {ticks} ticks"
                     {ticks}
@@ -340,8 +343,8 @@
               </tr>
             {/each}
             <tr>
-              <td class="{docs.td} text-fg-muted">Slider</td>
-              <td class={docs.td}>
+              <td class="{styles.td} text-fg-muted">Slider</td>
+              <td class={styles.td}>
                 <NumberSlider
                   value={focus}
                   onChange={setFocus}
@@ -354,8 +357,8 @@
               </td>
             </tr>
             <tr>
-              <td class="{docs.td} text-fg-muted">Disabled</td>
-              <td class={docs.td}>
+              <td class="{styles.td} text-fg-muted">Disabled</td>
+              <td class={styles.td}>
                 <Ruler
                   aria-label="Focus, disabled"
                   value={focus}
@@ -372,7 +375,7 @@
       </div>
     </section>
 
-    <section class="{docs.section} col-span-2">
+    <section class="{styles.section} col-span-2">
       <div class="flex items-center gap-3 px-1">
         <h2 class="text-sm text-fg-muted">Stacked</h2>
         <NotUsed part="NumberSlider" />
@@ -380,27 +383,27 @@
       <div class="grid grid-cols-2 gap-6">
         <figure class="flex flex-col gap-3 frame-raised p-4">
           {@render stacked(false)}
-          <figcaption class="{docs.code} border-t border-line-faint pt-3">grid</figcaption>
+          <figcaption class="{styles.code} border-t border-line-faint pt-3">grid</figcaption>
         </figure>
         <figure class="flex flex-col gap-3 frame-raised p-4">
           {@render stacked(true)}
-          <figcaption class="{docs.code} border-t border-line-faint pt-3">subgrid</figcaption>
+          <figcaption class="{styles.code} border-t border-line-faint pt-3">subgrid</figcaption>
         </figure>
       </div>
     </section>
 
-    <section class={docs.section}>
-      <h2 class={docs.heading}>Drag the prefix</h2>
+    <section class={styles.section}>
+      <h2 class={styles.heading}>Drag the prefix</h2>
       <div class="flex items-center gap-4 frame-raised p-4">
         <SpinBox model={position} prefix="X" suffix="mm" />
         <span class="flex items-center gap-1.5 text-sm text-fg-muted">
-          <kbd class={docs.key}>double-click</kbd> home
+          <kbd class={styles.key}>double-click</kbd> home
         </span>
       </div>
     </section>
 
-    <section class={docs.section}>
-      <h2 class={docs.heading}>The bare number</h2>
+    <section class={styles.section}>
+      <h2 class={styles.heading}>The bare number</h2>
       <div class="frame-raised p-4">
         <div
           class="flex h-6 w-60 items-center gap-1 rounded-sm border border-control-line bg-element-bg px-1.5 font-mono text-sm focus-within:border-focus"
@@ -420,32 +423,32 @@
       </div>
     </section>
 
-    <section class={docs.section}>
+    <section class={styles.section}>
       <div class="flex items-baseline justify-between px-1">
         <h2 class="text-sm text-fg-muted">Precision</h2>
         {@render commitCount('precision')}
       </div>
       <div class="frame-raised px-3 py-1">
-        <table class={docs.table}>
-          <tbody class={docs.tbody}>
-            <tr class={docs.row}>
-              <th scope="row" class="{docs.td} w-32 font-normal"><code class={docs.code}>NumberInput</code></th>
-              <td class={docs.td}><NumberInput model={precise[0]} decimals={3} align="right" class="w-24" /></td>
+        <table class={styles.table}>
+          <tbody class={styles.tbody}>
+            <tr class={styles.row}>
+              <th scope="row" class="{styles.td} w-32 font-normal"><code class={styles.code}>NumberInput</code></th>
+              <td class={styles.td}><NumberInput model={precise[0]} decimals={3} align="right" class="w-24" /></td>
             </tr>
-            <tr class={docs.row}>
-              <th scope="row" class="{docs.td} font-normal"><code class={docs.code}>SpinBox</code></th>
-              <td class={docs.td}><SpinBox model={precise[1]} decimals={3} prefix="t" suffix="s" /></td>
+            <tr class={styles.row}>
+              <th scope="row" class="{styles.td} font-normal"><code class={styles.code}>SpinBox</code></th>
+              <td class={styles.td}><SpinBox model={precise[1]} decimals={3} prefix="t" suffix="s" /></td>
             </tr>
-            <tr class={docs.row}>
-              <th scope="row" class="{docs.td} font-normal"><code class={docs.code}>NumberSlider</code></th>
-              <td class={docs.td}><NumberSlider model={precise[2]} decimals={3} /></td>
+            <tr class={styles.row}>
+              <th scope="row" class="{styles.td} font-normal"><code class={styles.code}>NumberSlider</code></th>
+              <td class={styles.td}><NumberSlider model={precise[2]} decimals={3} /></td>
             </tr>
           </tbody>
         </table>
       </div>
     </section>
 
-    <section class={docs.section}>
+    <section class={styles.section}>
       <div class="flex items-baseline justify-between px-1">
         <h2 class="text-sm text-fg-muted">Scrub</h2>
         {@render commitCount('scrub')}
@@ -457,7 +460,7 @@
         >
         <NumberInput model={scrubbed} class="w-24" />
         <span class="ml-auto flex items-center gap-1.5 text-sm text-fg-muted">
-          <kbd class={docs.key}>double-click</kbd> home
+          <kbd class={styles.key}>double-click</kbd> home
         </span>
       </div>
     </section>

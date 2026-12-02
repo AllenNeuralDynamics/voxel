@@ -1,11 +1,12 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
-  import { docs } from '$lib/docs';
   import DocsHeader from '$lib/DocsHeader.svelte';
   import { Badge, Button, LinkChip, Spinner, toast } from '@voxel/kit';
   import { wavelengthToColor } from '@voxel/kit/colors';
   import { reportFailure } from '@voxel/kit/failures';
   import { Check, CircleAlert, DotsSpinner, Square, TriangleAlert } from '@voxel/kit/icons';
+
+  import { styles } from '../guide-styles';
 
   const RUNS = [
     { label: 'Running', icon: DotsSpinner, color: 'text-fg-muted' },
@@ -40,13 +41,13 @@
   </div>
 {/snippet}
 
-<div class={docs.body}>
+<div class={styles.body}>
   <div class="frame-raised px-3 py-1">
-    <table class={docs.table}>
-      <tbody class={docs.tbody}>
+    <table class={styles.table}>
+      <tbody class={styles.tbody}>
         <tr>
-          <th scope="row" class="{docs.td} w-32 text-sm font-normal text-fg-muted">Runs</th>
-          <td class={docs.td}>
+          <th scope="row" class="{styles.td} w-32 text-sm font-normal text-fg-muted">Runs</th>
+          <td class={styles.td}>
             <span class="flex flex-wrap items-center gap-x-6 gap-y-2">
               {#each RUNS as { label, icon: Icon, color } (label)}
                 <span class="inline-flex items-center gap-1.5 text-base {color}">
@@ -57,16 +58,16 @@
           </td>
         </tr>
         <tr>
-          <th scope="row" class="{docs.td} text-sm font-normal text-fg-muted">Badges</th>
-          <td class={docs.td}>
+          <th scope="row" class="{styles.td} text-sm font-normal text-fg-muted">Badges</th>
+          <td class={styles.td}>
             <span class="flex flex-wrap items-center gap-3">
               {#each BADGES as { tone, text } (tone)}<Badge {tone}>{text}</Badge>{/each}
             </span>
           </td>
         </tr>
         <tr>
-          <th scope="row" class="{docs.td} text-sm font-normal text-fg-muted">Dots</th>
-          <td class={docs.td}>
+          <th scope="row" class="{styles.td} text-sm font-normal text-fg-muted">Dots</th>
+          <td class={styles.td}>
             <span class="flex flex-wrap items-center gap-x-7 gap-y-2 text-base text-fg-muted">
               <span class="inline-flex items-center gap-2">
                 <span class="size-2 rounded-full {LEVEL_DOT.error}"></span>Error
@@ -87,8 +88,8 @@
           </td>
         </tr>
         <tr>
-          <th scope="row" class="{docs.td} text-sm font-normal text-fg-muted">Chips</th>
-          <td class={docs.td}>
+          <th scope="row" class="{styles.td} text-sm font-normal text-fg-muted">Chips</th>
+          <td class={styles.td}>
             <span class="flex flex-wrap items-center gap-2">
               {#each WAVELENGTHS as nm (nm)}<LinkChip href={here} color={wavelengthToColor(nm)}>{nm} nm</LinkChip
                 >{/each}
@@ -97,12 +98,12 @@
           </td>
         </tr>
         <tr>
-          <th scope="row" class="{docs.td} text-sm font-normal text-fg-muted">Waiting</th>
-          <td class={docs.td}>
+          <th scope="row" class="{styles.td} text-sm font-normal text-fg-muted">Waiting</th>
+          <td class={styles.td}>
             <span class="flex flex-wrap items-center gap-x-7 gap-y-2 text-base text-fg-muted">
               {#each ['size-3', 'size-3.5', 'size-4'] as size (size)}
                 <span class="inline-flex items-center gap-2"
-                  ><Spinner class={size} /><code class={docs.code}>{size}</code></span
+                  ><Spinner class={size} /><code class={styles.code}>{size}</code></span
                 >
               {/each}
               <span class="inline-flex items-center gap-2"
@@ -116,16 +117,16 @@
     </table>
   </div>
 
-  <section class={docs.section}>
-    <h2 class={docs.heading}>Progress</h2>
+  <section class={styles.section}>
+    <h2 class={styles.heading}>Progress</h2>
     <div class="grid grid-cols-2 gap-x-10 frame-raised p-4">
       {@render meter('18 of 42 volumes', 43, 'bg-success-muted')}
       {@render meter('Buffer', 71, 'bg-accent-muted')}
     </div>
   </section>
 
-  <section class={docs.section}>
-    <h2 class={docs.heading}>Toasts</h2>
+  <section class={styles.section}>
+    <h2 class={styles.heading}>Toasts</h2>
     <div class="flex flex-wrap items-center gap-2 frame-raised p-4">
       <Button variant="secondary" onclick={() => toast('Preset Tile scan applied')}>Message</Button>
       <Button variant="secondary" onclick={() => toast.success('Saved Profile 1')}>Success</Button>

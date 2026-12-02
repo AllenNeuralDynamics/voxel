@@ -3,6 +3,7 @@ export { default as Checkbox } from './controls/bool/Checkbox.svelte';
 export { default as Switch } from './controls/bool/Switch.svelte';
 export { default as Button, type ButtonVariants, buttonVariants } from './controls/Button.svelte';
 export { default as LinkChip } from './display/LinkChip.svelte';
+export { default as VoxelLogo } from './display/VoxelLogo.svelte';
 export * as Breadcrumb from './shadcn/breadcrumb';
 export * as Collapsible from './shadcn/collapsible';
 export * as ContextMenu from './shadcn/context-menu';

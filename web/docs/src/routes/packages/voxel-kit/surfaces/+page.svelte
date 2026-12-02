@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { docs } from '$lib/docs';
   import DocsHeader from '$lib/DocsHeader.svelte';
   import { Button, NumberBox, Select, Switch, TextBox } from '@voxel/kit';
   import { Check, ChevronDown, CircleAlert, CircleCheck, Info, TriangleAlert } from '@voxel/kit/icons';
+
+  import { styles } from '../guide-styles';
 
   let name = $state('Camera A');
   let exposure = $state(20);
@@ -68,9 +69,9 @@
 
 <DocsHeader title="Surfaces" />
 
-<div class={docs.body}>
-  <section class={docs.section}>
-    <h2 class={docs.heading}>Shell</h2>
+<div class={styles.body}>
+  <section class={styles.section}>
+    <h2 class={styles.heading}>Shell</h2>
     <div
       class="relative grid h-[34rem] grid-cols-[3.25rem_19rem_minmax(0,1fr)_15rem] grid-rows-[2.75rem_minmax(0,1fr)] overflow-hidden frame-bordered"
     >
@@ -150,8 +151,8 @@
     </div>
   </section>
 
-  <section class={docs.section}>
-    <h2 class={docs.heading}>Frames</h2>
+  <section class={styles.section}>
+    <h2 class={styles.heading}>Frames</h2>
     <div class="grid grid-cols-5 gap-4">
       {#each FRAMES as look (look)}
         <div class="flex h-32 items-end p-3 {look}">
@@ -171,8 +172,8 @@
     </div>
   </section>
 
-  <section class={docs.section}>
-    <h2 class={docs.heading}>Notes</h2>
+  <section class={styles.section}>
+    <h2 class={styles.heading}>Notes</h2>
     <div class="grid grid-cols-4 gap-4">
       {#each NOTES as note (note.name)}
         <div class="flex h-20 items-end p-3 {note.name}">
@@ -189,8 +190,8 @@
     </div>
   </section>
 
-  <section class={docs.section}>
-    <h2 class={docs.heading}>Tables</h2>
+  <section class={styles.section}>
+    <h2 class={styles.heading}>Tables</h2>
     <div class="grid grid-cols-2 gap-4">
       <div class="frame-tinted">
         <table class="table-lined">
@@ -214,8 +215,8 @@
     </div>
   </section>
 
-  <section class={docs.section}>
-    <h2 class={docs.heading}>Modals</h2>
+  <section class={styles.section}>
+    <h2 class={styles.heading}>Modals</h2>
     <div class="grid grid-cols-2 gap-4">
       {@render modal('Save preset', 'frame-dialog top-1/2 left-1/2 w-72 -translate-x-1/2 -translate-y-1/2')}
       {@render modal('Appearance', 'frame-dialog inset-y-0 right-0 w-72 rounded-none')}

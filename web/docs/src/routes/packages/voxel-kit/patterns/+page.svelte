@@ -1,10 +1,11 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
-  import { docs } from '$lib/docs';
   import DocsHeader from '$lib/DocsHeader.svelte';
   import { Button, NumberInput, RadioBar, Slider, TextBox } from '@voxel/kit';
   import { cn } from '@voxel/kit/cn';
   import { ArrowRight, Check, CircleAlert, DotsSpinner, Plus, Square, TriangleAlert } from '@voxel/kit/icons';
+
+  import { styles } from '../guide-styles';
 
   const here = resolve('/packages/voxel-kit/patterns');
 
@@ -61,9 +62,9 @@
 
 <DocsHeader title="Patterns" />
 
-<div class={docs.body}>
-  <section class={docs.section}>
-    <h2 class={docs.heading}>Table</h2>
+<div class={styles.body}>
+  <section class={styles.section}>
+    <h2 class={styles.heading}>Table</h2>
     <div class="frame-raised px-2 pt-1 pb-2">
       <table class="w-full border-separate border-spacing-0 text-left text-base">
         <thead>
@@ -128,8 +129,8 @@
   </section>
 
   <div class="grid grid-cols-2 gap-x-6 gap-y-12">
-    <section class={docs.section}>
-      <h2 class={docs.heading}>Facts</h2>
+    <section class={styles.section}>
+      <h2 class={styles.heading}>Facts</h2>
       <dl class="grid grid-cols-3 gap-x-4 gap-y-3 frame-raised px-4 py-3.5">
         {#each FACTS as [term, value] (term)}
           <div class="flex min-w-0 flex-col">
@@ -140,8 +141,8 @@
       </dl>
     </section>
 
-    <section class={docs.section}>
-      <h2 class={docs.heading}>Empty</h2>
+    <section class={styles.section}>
+      <h2 class={styles.heading}>Empty</h2>
       <div class="flex flex-col items-center gap-1 frame-raised px-4 py-7 text-center">
         <span class="text-base font-medium text-fg">No presets yet</span>
         <span class="text-base text-fg-muted">Save the settings of a run as a preset.</span>
@@ -149,8 +150,8 @@
       </div>
     </section>
 
-    <section class={docs.section}>
-      <h2 class={docs.heading}>Bar and framed list</h2>
+    <section class={styles.section}>
+      <h2 class={styles.heading}>Bar and framed list</h2>
       <div class="flex h-[15.5rem] flex-col overflow-hidden frame-bordered bg-pane">
         <div class="bottom-panel-bar">
           <TextBox

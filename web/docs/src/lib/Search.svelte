@@ -3,7 +3,6 @@
 
   import { goto } from '$app/navigation';
   import { DocsNav, DRAFTS } from '$lib/nav';
-  import { SIDEBAR } from '$lib/sidebar';
   import { Dialog } from '@voxel/kit';
   import { Search } from '@voxel/kit/icons';
 
@@ -43,7 +42,7 @@
         const named = words.every((word) => title.includes(word));
         const heading = named
           ? undefined
-          : entry.headings.find((item) => words.every((word) => item.text.toLowerCase().includes(word)));
+          : entry.headings.find((item) => words.every((word) => `${title}.${item.text.toLowerCase()}`.includes(word)));
         if (!words.every((word) => title.includes(word) || text.includes(word) || heading)) return [];
         const score = words.reduce(
           (sum, word) => sum + (title.includes(word) ? 10 : 0) + (heading ? 5 : 0) + (text.includes(word) ? 1 : 0),
@@ -52,7 +51,7 @@
         const at = text.indexOf(words[0] ?? '');
         const snippet = at < 0 ? '' : `${at > 40 ? '…' : ''}${entry.text.slice(Math.max(0, at - 40), at + 80)}…`;
         const place = DocsNav.ALL.places.get(entry.route);
-        const where = [place?.view === SIDEBAR ? undefined : place?.view.label, place?.section?.label];
+        const where = [place?.view === DocsNav.ALL.sidebar ? undefined : place?.view.label, place?.section?.label];
         return [
           {
             href: heading ? `${entry.route}#${heading.id}` : entry.route,

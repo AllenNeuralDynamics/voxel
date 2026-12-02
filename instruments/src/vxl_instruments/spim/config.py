@@ -38,8 +38,13 @@ class Scan(FrozenModel):
 
     axis: SpecimenAxis
     motion: Motion
-    pacer: DeviceId | Literal["software"]
-    margin: Portion | None = None
+    pacer: DeviceId | Literal["software"] = Field(
+        description="Timing device ID. Use `software` to pace a step scan one frame at a time."
+    )
+    margin: Portion | None = Field(
+        default=None,
+        description=f"Omit for a step scan. A sweep uses {SWEEP_MARGIN} when the margin is omitted or null.",
+    )
 
     @model_validator(mode="before")
     @classmethod
@@ -82,11 +87,11 @@ class TriggerChain:
 
 
 class SPIMConfig(InstrumentConfig, frozen=True):
-    """The SPIM rig declaration. Wiring records the available connections, and
-    ``scan`` selects the motion and pacer that use them during capture.
+    """The rig of a SPIM instrument: `rig.yaml` in the instrument's folder, written by hand or from a template.
+    `scan` selects the axis that a capture moves and the device that paces it.
     """
 
-    scan: Scan
+    scan: Scan = Field(description="SPIM only. Select the stage axis and how the capture is paced.")
 
     def problems(self) -> Problems:
         problems = super().problems()

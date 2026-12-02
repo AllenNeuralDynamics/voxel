@@ -1,10 +1,11 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
-  import { docs } from '$lib/docs';
   import DocsHeader from '$lib/DocsHeader.svelte';
   import { Badge, Button, CollapsibleSection, NumberBox, RadioBar, Section, Select, Switch, TextBox } from '@voxel/kit';
   import { cn } from '@voxel/kit/cn';
   import { ArrowRight, Plus, RefreshCw, Trash } from '@voxel/kit/icons';
+
+  import { styles } from '../guide-styles';
 
   type Look = 'plain' | 'raised' | 'bordered';
   type Content = 'settings' | 'controls' | 'devices' | 'prose' | 'empty';
@@ -252,15 +253,15 @@ illumination:
 {/snippet}
 
 {#snippet table()}
-  <table class={docs.table}>
-    <thead class={docs.thead}>
+  <table class={styles.table}>
+    <thead class={styles.thead}>
       <tr>
         <th class={TH}>Device</th>
         <th class={TH}>Setting</th>
         <th class="{TH} text-right">Value</th>
       </tr>
     </thead>
-    <tbody class={docs.tbody}>
+    <tbody class={styles.tbody}>
       {#each SAVED as row (row.device + row.setting)}
         <tr>
           <td class="px-2.5 py-2 text-fg">{row.device}</td>
@@ -278,7 +279,7 @@ illumination:
 
 {#snippet labeled(look: Look, body: import('svelte').Snippet)}
   <div class="flex {PANE} flex-col gap-1.5">
-    <code class={docs.code}>variant="{look}"</code>
+    <code class={styles.code}>variant="{look}"</code>
     {@render body()}
   </div>
 {/snippet}
@@ -424,9 +425,9 @@ illumination:
 
 <DocsHeader title="Sections" />
 
-<div class={cn(docs.body, 'max-w-none')}>
-  <section class={docs.section} aria-labelledby="list-heading">
-    <h2 id="list-heading" class={docs.heading}>Section and list</h2>
+<div class={cn(styles.body, 'max-w-none')}>
+  <section class={styles.section} aria-labelledby="list-heading">
+    <h2 id="list-heading" class={styles.heading}>Section and list</h2>
     <div class={PANE}>
       <Section heading="Lasers">
         {#snippet trailing()}
@@ -461,16 +462,16 @@ illumination:
     </div>
   </section>
 
-  <section class={docs.section} aria-labelledby="playground-heading">
-    <h2 id="playground-heading" class={docs.heading}>Section playground</h2>
+  <section class={styles.section} aria-labelledby="playground-heading">
+    <h2 id="playground-heading" class={styles.heading}>Section playground</h2>
     {@render playground('Section', sectionPlay)}
   </section>
 
-  <section class={docs.section} aria-labelledby="levels-heading">
-    <h2 id="levels-heading" class={docs.heading}>Each look on each background level</h2>
+  <section class={styles.section} aria-labelledby="levels-heading">
+    <h2 id="levels-heading" class={styles.heading}>Each look on each background level</h2>
     {#each LEVELS as level (level.name)}
       <div class="flex flex-col gap-1.5">
-        <code class="px-1 {docs.code}">{level.name}</code>
+        <code class="px-1 {styles.code}">{level.name}</code>
         <div class="flex flex-wrap items-start gap-6 p-4 {level.look}">
           {#each LOOKS as look (look)}
             {#snippet example()}
@@ -485,10 +486,10 @@ illumination:
     {/each}
   </section>
 
-  <section class={docs.section} aria-labelledby="cases-heading">
-    <h2 id="cases-heading" class={docs.heading}>Each option in each look, on the pane</h2>
+  <section class={styles.section} aria-labelledby="cases-heading">
+    <h2 id="cases-heading" class={styles.heading}>Each option in each look, on the pane</h2>
 
-    <code class="px-1 {docs.code}">heading="Camera"</code>
+    <code class="px-1 {styles.code}">heading="Camera"</code>
     <div class="flex flex-wrap items-start gap-6 px-4">
       {#each LOOKS as look (look)}
         {#snippet example()}
@@ -498,7 +499,7 @@ illumination:
       {/each}
     </div>
 
-    <code class="px-1 {docs.code}">trailing=&#123;…&#125;, with a long title</code>
+    <code class="px-1 {styles.code}">trailing=&#123;…&#125;, with a long title</code>
     <div class="flex flex-wrap items-start gap-6 px-4">
       {#each LOOKS as look (look)}
         {#snippet example()}
@@ -510,7 +511,7 @@ illumination:
       {/each}
     </div>
 
-    <code class="px-1 {docs.code}">heading=&#123;snippet&#125;</code>
+    <code class="px-1 {styles.code}">heading=&#123;snippet&#125;</code>
     <div class="flex flex-wrap items-start gap-6 px-4">
       {#each LOOKS as look (look)}
         {#snippet example()}
@@ -520,7 +521,7 @@ illumination:
       {/each}
     </div>
 
-    <code class="px-1 {docs.code}">flush, with a table</code>
+    <code class="px-1 {styles.code}">flush, with a table</code>
     <div class="flex flex-wrap items-start gap-6 px-4">
       {#each LOOKS as look (look)}
         {#snippet example()}
@@ -530,7 +531,7 @@ illumination:
       {/each}
     </div>
 
-    <code class="px-1 {docs.code}">flush, with code</code>
+    <code class="px-1 {styles.code}">flush, with code</code>
     <div class="flex flex-wrap items-start gap-6 px-4">
       {#each LOOKS as look (look)}
         {#snippet example()}
@@ -541,13 +542,13 @@ illumination:
     </div>
   </section>
 
-  <section class={docs.section} aria-labelledby="collapsible-heading">
-    <h2 id="collapsible-heading" class={docs.heading}>CollapsibleSection playground</h2>
+  <section class={styles.section} aria-labelledby="collapsible-heading">
+    <h2 id="collapsible-heading" class={styles.heading}>CollapsibleSection playground</h2>
     {@render playground('CollapsibleSection', collapsiblePlay)}
 
     <h3 class="px-1 text-sm text-fg-muted">CollapsibleSection, on the pane</h3>
 
-    <code class="px-1 {docs.code}">closed, with trailing text</code>
+    <code class="px-1 {styles.code}">closed, with trailing text</code>
     <div class="flex flex-wrap items-start gap-6 px-4">
       {#each ['raised', 'bordered'] as const as variant (variant)}
         {#snippet example()}
@@ -560,7 +561,7 @@ illumination:
       {/each}
     </div>
 
-    <code class="px-1 {docs.code}">open</code>
+    <code class="px-1 {styles.code}">open</code>
     <div class="flex flex-wrap items-start gap-6 px-4">
       {#each ['raised', 'bordered'] as const as variant (variant)}
         {#snippet example()}
@@ -573,7 +574,7 @@ illumination:
       {/each}
     </div>
 
-    <code class="px-1 {docs.code}">bind:open, opened from outside</code>
+    <code class="px-1 {styles.code}">bind:open, opened from outside</code>
     <div class="flex flex-wrap items-start gap-6 px-4">
       {#snippet example()}
         <CollapsibleSection heading="Destination" bind:open={destinationOpen}>

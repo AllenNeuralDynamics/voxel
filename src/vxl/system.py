@@ -54,13 +54,15 @@ def load_voxel_env() -> None:
 
 
 class Remote(BaseModel):
-    """An object-store connection and the roots offered to operators. Each display label maps to a bucket or
-    bucket/prefix. Writers use the connection with credentials from the AWS credential chain."""
+    """Each entry under `remotes` describes one S3-compatible store and the destinations operators can select there."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     connection: S3Store = S3Store()
-    roots: dict[str, str] = Field(default_factory=dict, description="display label -> bucket or bucket/prefix")
+    roots: dict[str, str] = Field(
+        default_factory=dict,
+        description="Each destination label maps to a bucket or a bucket and prefix, such as `imaging/scans`.",
+    )
 
 
 def remote_store_fingerprint(store: S3Store) -> str:
@@ -235,20 +237,29 @@ class System(BaseSettings):
 
     model_config = SettingsConfigDict(env_prefix="VOXEL_", extra="ignore")
 
-    store: Path = Field(default_factory=lambda: voxel_home() / "store", description="VOXEL_STORE")
-    scratch: Path = Field(default_factory=lambda: voxel_home() / "scratch", description="VOXEL_SCRATCH")
+    store: Path = Field(
+        default_factory=lambda: voxel_home() / "store",
+        description="Local image data folder. Defaults to `store/` under the Voxel home. Override with `VOXEL_STORE`.",
+    )
+    scratch: Path = Field(
+        default_factory=lambda: voxel_home() / "scratch",
+        description=(
+            "Local staging folder for uploads. Defaults to `scratch/` under the Voxel home. "
+            "Override with `VOXEL_SCRATCH`."
+        ),
+    )
     max_ram_fraction: float = Field(
         default=0.75,
         gt=0.0,
         le=1.0,
         description=(
-            "VOXEL_MAX_RAM_FRACTION — fraction of *available* (not total) RAM that registered consumers "
-            "divide between them by weight. Because the denominator excludes the OS and other processes, "
-            "this is a share of what is free at the moment it is read, not a fixed provision."
+            "Share of currently available RAM that Voxel divides among registered consumers by weight. "
+            "Override with `VOXEL_MAX_RAM_FRACTION`."
         ),
     )
     remotes: dict[str, Remote] = Field(
-        default_factory=dict, description="object-store name -> connection (from the selected machine config)"
+        default_factory=dict,
+        description="Remote stores available for image data, keyed by the name used in storage settings.",
     )
 
     @classmethod

@@ -1,9 +1,10 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
-  import { docs } from '$lib/docs';
   import DocsHeader from '$lib/DocsHeader.svelte';
   import { BoxSelect, ChartSpline, Layers, PanelLeft, TriangleAlert } from '@voxel/kit/icons';
   import { Pane, PaneDivider, PaneGroup } from '@voxel/kit/pane';
+
+  import { styles } from '../guide-styles';
 
   const STATES = [
     ['Current page', 'Rail'],
@@ -14,10 +15,10 @@
 
 <DocsHeader title="Panes" />
 
-<div class={docs.body}>
+<div class={styles.body}>
   <div class="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-10">
-    <section class={docs.section}>
-      <h2 class={docs.heading}>Panes</h2>
+    <section class={styles.section}>
+      <h2 class={styles.heading}>Panes</h2>
       <figure class="flex flex-col gap-1.5">
         <div class="isolate h-56 overflow-hidden frame-bordered">
           <PaneGroup direction="horizontal" class="h-full">
@@ -30,7 +31,7 @@
             </Pane>
           </PaneGroup>
         </div>
-        <figcaption class="px-1 {docs.code}">PaneGroup direction="horizontal"</figcaption>
+        <figcaption class="px-1 {styles.code}">PaneGroup direction="horizontal"</figcaption>
       </figure>
       <figure class="flex flex-col gap-1.5">
         <div class="isolate h-56 overflow-hidden frame-bordered">
@@ -44,7 +45,7 @@
             </Pane>
           </PaneGroup>
         </div>
-        <figcaption class="px-1 {docs.code}">PaneGroup direction="vertical"</figcaption>
+        <figcaption class="px-1 {styles.code}">PaneGroup direction="vertical"</figcaption>
       </figure>
     </section>
   </div>

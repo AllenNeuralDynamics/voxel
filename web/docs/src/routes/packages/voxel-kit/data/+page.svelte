@@ -1,7 +1,8 @@
 <script lang="ts">
-  import { docs } from '$lib/docs';
   import DocsHeader from '$lib/DocsHeader.svelte';
   import { JsonView } from '@voxel/kit';
+
+  import { styles } from '../guide-styles';
 
   const AXES = [
     { name: 'x', to: [140, 110], at: [148, 114] },
@@ -40,10 +41,10 @@
 
 <DocsHeader title="Data" />
 
-<div class={docs.body}>
+<div class={styles.body}>
   <div class="grid grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-x-6 gap-y-12">
-    <section class={docs.section}>
-      <h2 class={docs.heading}>Stage map</h2>
+    <section class={styles.section}>
+      <h2 class={styles.heading}>Stage map</h2>
       <figure class="flex flex-col gap-3 frame-raised p-4">
         <div class="overflow-hidden rounded-md bg-canvas ring-1 ring-line-faint">
           <svg viewBox="0 0 320 200" class="block h-auto w-full" role="img" aria-label="Stage map">
@@ -81,12 +82,12 @@
             <line x1="126" y1="112.5" x2="126" y2="124.5" stroke="var(--stage-mark)" stroke-width="1.5" />
           </svg>
         </div>
-        <figcaption class={docs.code}>--stage-mark, --series-1, --series-2</figcaption>
+        <figcaption class={styles.code}>--stage-mark, --series-1, --series-2</figcaption>
       </figure>
     </section>
 
-    <section class={docs.section}>
-      <h2 class={docs.heading}>Axes</h2>
+    <section class={styles.section}>
+      <h2 class={styles.heading}>Axes</h2>
       <figure class="flex h-full flex-col gap-3 frame-raised p-4">
         <div class="flex flex-1 flex-col items-center justify-center gap-4">
           <svg viewBox="0 0 170 170" class="size-40" role="img" aria-label="Stage axes">
@@ -112,12 +113,12 @@
             >
           </div>
         </div>
-        <figcaption class={docs.code}>--axis-x, --axis-y, --axis-z</figcaption>
+        <figcaption class={styles.code}>--axis-x, --axis-y, --axis-z</figcaption>
       </figure>
     </section>
 
-    <section class={docs.section}>
-      <h2 class={docs.heading}>Series</h2>
+    <section class={styles.section}>
+      <h2 class={styles.heading}>Series</h2>
       <figure class="flex h-full flex-col gap-3 frame-raised p-4">
         <svg viewBox="0 0 300 120" class="block h-auto w-full flex-1" role="img" aria-label="Plot with 4 series">
           {#each [20, 50, 80, 110] as y (y)}
@@ -127,20 +128,20 @@
             <polyline points={line.points} fill="none" stroke={line.color} stroke-width="1.75" />
           {/each}
         </svg>
-        <figcaption class={docs.code}>--series-1 to --series-4</figcaption>
+        <figcaption class={styles.code}>--series-1 to --series-4</figcaption>
       </figure>
     </section>
 
-    <section class="{docs.section} col-span-2">
-      <h2 class={docs.heading}>JSON</h2>
+    <section class="{styles.section} col-span-2">
+      <h2 class={styles.heading}>JSON</h2>
       <div class="grid grid-cols-2 gap-6">
         <figure class="flex flex-col gap-3 frame-raised p-4">
           <JsonView data={SETTINGS} expandDepth={2} />
-          <figcaption class="{docs.code} mt-auto">JsonView</figcaption>
+          <figcaption class="{styles.code} mt-auto">JsonView</figcaption>
         </figure>
         <figure class="flex flex-col gap-3 frame-raised p-4">
           <JsonView data={SETTINGS} baseline={SAVED} expandDepth={2} />
-          <figcaption class="{docs.code} mt-auto">JsonView with a baseline</figcaption>
+          <figcaption class="{styles.code} mt-auto">JsonView with a baseline</figcaption>
         </figure>
       </div>
     </section>

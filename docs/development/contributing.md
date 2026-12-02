@@ -41,8 +41,38 @@ ome-zarr-writer S3 tests start a temporary MinIO container, and skip when Docker
 
 A hook that fails stops the commit or push. Fix the cause and commit again rather than skipping the hook.
 
-Reference pages such as the CLI reference are written from the code by `scripts/generate_docs.py`, into
-`web/docs/.generated/`, which git ignores. The docs app runs the script each time `dev` or `build` starts.
+## Package API reference
+
+Run `vp -C web/docs dev` to browse the reference under **Python packages** or **Web packages** using the package’s **API** link. The docs app generates the
+pages at startup and rebuilds an affected package when its source changes. Draft references appear with the
+development site's **Drafts** setting enabled. Each package's `draft` flag in `web/docs/api.json` controls
+publication of its index, symbols, and search results together.
+
+To regenerate just one package from the repository root, run `vp -C web/docs run docs:api rigup`. Omit the
+package name to generate all seven. The output lives under `web/docs/.generated/api/<package>/`. Edit Python
+docstrings, Svelte prop descriptions, and TypeScript JSDoc in their source files. Handwritten guides live in
+`docs/packages/<package>/`.
+
+The Python generator uses Griffe without importing packages. It follows explicit `__all__` exports and otherwise
+documents public declarations defined in each module. The kit reference follows its package export map and the
+Svelte and TypeScript type declarations. Device capabilities created at runtime and props inherited from external
+UI libraries are outside the extracted member lists. From the repository root, `uv run scripts/generate_docs.py cli` regenerates the CLI reference from the installed Typer app. Run `uv run --all-packages --group docs scripts/generate_docs.py` to regenerate all references.
+
+## Configuration field reference
+
+The station and rig pages use the Pydantic validation schemas for `StationConfig` and `SPIMConfig`.
+Edit the field description on the model when a setting needs an explanation. The examples supply the snippets
+and field order. The station example lives beside its page in `docs/reference/config-files/station.yaml`.
+The rig example uses the `rig` section of the bundled `spim/z-step` template.
+
+Run `uv run --package vxl-instruments scripts/generate_docs.py config` from the repository root to regenerate both pages.
+
+## Problem codes
+
+The [problem code reference](../reference/problem-codes.md) includes tables generated from the documented members of
+Rigup's `BuildErrorCode` and the documented acquisition start constants in `vxl_instruments.spim.instrument`.
+The check uses the same definition that supplies the reference code and meaning. Regenerating the relevant
+package API also rebuilds its problem code table.
 
 ## Changelog entries
 

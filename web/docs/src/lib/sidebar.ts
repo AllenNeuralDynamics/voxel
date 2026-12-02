@@ -1,44 +1,58 @@
 import type { RouteId } from '$app/types';
 
-import type { DocsAddress } from './docs-addresses';
+import type { DocsAddress } from './addresses';
+
+export type ApiAddress = `/packages/${string}/api` | `/packages/${string}/api/${string}`;
 
 /** A row that opens a page: a Markdown page of `docs/` by its address, titled by its first heading, or any page with
  * its label. A page of this app always gives its label. */
-export type SidebarPage = DocsAddress | { route: DocsAddress | Exclude<RouteId, '/[...path]'>; label: string };
+export type SidebarPage =
+  | DocsAddress
+  | {
+      route: DocsAddress | ApiAddress | Exclude<RouteId, '/[...path]'>;
+      label: string;
+      accessibleLabel?: string;
+      shortcut?: boolean;
+    };
 
-/** A small heading over some pages of a section. It only labels them: their addresses stay where their files are. */
-export interface SidebarGroup {
-  label: string;
+/** Adjacent links at the same indentation. Whitespace separates groups. */
+export interface SidebarPageGroup {
   pages: readonly SidebarPage[];
+  /** The first page introduces the remaining links in the group. */
+  overviewFirst?: boolean;
 }
 
-/** A heading of a view, over its pages, groups, and rows that open an inner view. */
+export type SidebarItem = SidebarPage | SidebarPageGroup;
+
 export interface SidebarSection {
   label: string;
-  items: readonly (SidebarPage | SidebarGroup | SidebarView)[];
+  items: readonly SidebarItem[];
 }
 
-/** One whole sidebar. An inner view replaces the sidebar of the view that opens it, with a button back. */
+/** The pages and sections shown together in one sidebar. */
 export interface SidebarView {
   label: string;
   items: readonly (SidebarPage | SidebarSection)[];
 }
 
-const PACKAGES: readonly SidebarView[] = (
-  ['vxl', 'vxl-instruments', 'vxl-drivers', 'rigup', 'ome-zarr-writer', 'vxlib'] as const
-).map((name) => ({
-  label: name,
-  items: [
-    { route: `/packages/${name}` as const, label: 'Overview' },
-    { route: `/packages/${name}/api` as const, label: 'API' }
-  ]
-}));
+export const PACKAGE_SECTIONS = [
+  {
+    label: 'Python packages',
+    pages: [
+      '/packages/vxl',
+      '/packages/vxl-instruments',
+      '/packages/vxl-drivers',
+      '/packages/rigup',
+      '/packages/ome-zarr-writer',
+      '/packages/vxlib'
+    ]
+  },
+  { label: 'Web packages', pages: ['/packages/voxel-kit'] }
+] as const;
 
-const KIT: SidebarView = {
-  label: '@voxel/kit',
+export const KIT_GUIDE: SidebarView = {
+  label: 'UI kit',
   items: [
-    { route: '/packages/voxel-kit', label: 'Overview' },
-    { route: '/packages/voxel-kit/api', label: 'API' },
     {
       label: 'Foundations',
       items: [
@@ -80,36 +94,73 @@ const KIT: SidebarView = {
 };
 
 /** The docs sidebar. */
-export const SIDEBAR: SidebarView = {
-  label: 'Docs',
-  items: [
-    {
-      label: 'Overview',
-      items: [{ route: '/', label: 'Why Voxel' }, '/overview/first-run', '/overview/concepts']
-    },
-    { label: 'Usage', items: ['/usage/run-history-and-data'] },
-    {
-      label: 'Configuration',
-      items: [
-        '/configuration/install-a-station',
-        '/configuration/create-an-instrument',
-        '/configuration/instrument-files',
-        '/configuration/devices-and-nodes'
-      ]
-    },
-    {
-      label: 'Development',
-      items: [
-        '/development/architecture',
-        '/development/design-notes',
-        '/development/write-a-driver',
-        '/development/contributing'
-      ]
-    },
-    { label: 'Packages', items: [...PACKAGES, KIT] },
-    {
-      label: 'Reference',
-      items: ['/reference/cli', '/reference/configuration-fields', '/reference/problem-codes', '/reference/changelog']
-    }
-  ]
-};
+export function mainSidebar(titles: ReadonlyMap<string, string>, guideStart?: SidebarPage): SidebarView {
+  const packageSections = PACKAGE_SECTIONS.map(({ label, pages }) => ({
+    label,
+    items: pages
+      .filter((route) => titles.has(route))
+      .map((route): SidebarPageGroup => {
+        const prefix = `${route}/`;
+        const api = `${route}/api` as const;
+        const chapters = [...titles.keys()]
+          .filter((path) => path.startsWith(prefix) && path !== api && !path.startsWith(`${api}/`))
+          .sort() as DocsAddress[];
+        const rows: SidebarPage[] = [route, ...chapters];
+        if (route === '/packages/voxel-kit' && guideStart) rows.push(guideStart);
+        if (titles.has(api))
+          rows.push({
+            route: api,
+            label: 'API',
+            accessibleLabel: `${titles.get(route)} API reference`,
+            shortcut: true
+          });
+        return { pages: rows, overviewFirst: true };
+      })
+  }));
+  return {
+    label: 'Docs',
+    items: [
+      {
+        label: 'Overview',
+        items: [{ route: '/', label: 'Why Voxel' }, '/overview/first-run', '/overview/concepts']
+      },
+      { label: 'Usage', items: ['/usage/run-history-and-data'] },
+      {
+        label: 'Configuration',
+        items: [
+          '/configuration/install-a-station',
+          '/configuration/create-an-instrument',
+          '/configuration/instrument-files',
+          '/configuration/devices-and-nodes'
+        ]
+      },
+      {
+        label: 'Development',
+        items: [
+          '/development/architecture',
+          '/development/design-notes',
+          '/development/write-a-driver',
+          '/development/contributing'
+        ]
+      },
+      ...packageSections,
+      {
+        label: 'Reference',
+        items: [
+          '/reference/cli',
+          {
+            pages: [
+              '/reference/config-files',
+              '/reference/config-files/station',
+              '/reference/config-files/rig',
+              '/reference/config-files/state'
+            ],
+            overviewFirst: true
+          },
+          '/reference/problem-codes',
+          '/reference/changelog'
+        ]
+      }
+    ]
+  };
+}

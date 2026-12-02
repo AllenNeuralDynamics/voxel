@@ -3,8 +3,7 @@
 </script>
 
 <script lang="ts">
-  import VoxelLogo from '$lib/shell/VoxelLogo.svelte';
-  import { DropdownMenu, RadioBar } from '@voxel/kit';
+  import { DropdownMenu, RadioBar, VoxelLogo } from '@voxel/kit';
   import { Settings } from '@voxel/kit/icons';
   import { DENSITIES, ModeSwitch, themes } from '@voxel/kit/style';
 

@@ -7,13 +7,23 @@
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
   import type { Pathname } from '$app/types';
-  import { DocsNav, type DocsPage, DRAFTS } from '$lib/nav';
+  import DocsSidebar from '$lib/DocsSidebar.svelte';
+  import { DocsNav, DRAFTS } from '$lib/nav';
   import Search from '$lib/Search.svelte';
-  import { SIDEBAR, type SidebarView } from '$lib/sidebar';
-  import VoxelLogo from '$lib/VoxelLogo.svelte';
-  import { Breadcrumb, buttonVariants, DropdownMenu, Popover, RadioBar, Select, Toaster, Tooltip } from '@voxel/kit';
+  import {
+    Badge,
+    Breadcrumb,
+    buttonVariants,
+    DropdownMenu,
+    Popover,
+    RadioBar,
+    Select,
+    Toaster,
+    Tooltip,
+    VoxelLogo
+  } from '@voxel/kit';
   import { cn } from '@voxel/kit/cn';
-  import { ArrowLeft, ChevronDown, ChevronRight, Github, PanelLeft, Settings } from '@voxel/kit/icons';
+  import { ChevronDown, Github, PanelLeft, Settings } from '@voxel/kit/icons';
   import { DENSITIES, ModeSwitch, type ThemeId, themes } from '@voxel/kit/style';
 
   let { children } = $props();
@@ -22,25 +32,20 @@
   let phoneBar = $state<HTMLElement | null>(null);
   let pagesOpen = $state(false);
   let outlineOpen = $state(false);
-  /** A view the back button opened, shown until the next page opens. */
-  let browsing = $state<SidebarView | null>(null);
   afterNavigate(() => {
     pagesOpen = false;
     outlineOpen = false;
-    browsing = null;
   });
-  const outline: { depth: number; id: string; text: string }[] = $derived(
+  const outline: { depth: number; id: string; text: string; outline?: string }[] = $derived(
     (page.data.headings ?? []).filter((heading: { depth: number }) => heading.depth >= 2)
   );
 
   const docs = $derived(DocsNav.current);
   const place = $derived(docs.places.get(page.url.pathname));
-  const view = $derived(browsing ?? place?.view ?? SIDEBAR);
   const folder = $derived(docs.folders.get(page.url.pathname));
   /** A written page's own title, else its sidebar label or its folder's. */
   const title: string | undefined = $derived(page.data.title || place?.page.label || folder?.label);
-  /** In `vp dev` only: a built site leaves drafts out. */
-  const draft = $derived(import.meta.env.DEV && DRAFTS.has(page.url.pathname));
+  const draft = $derived(DRAFTS.has(page.url.pathname));
   const prefs = $derived(themes.prefs.get());
   const THEMES = {
     light: themes.list.filter((theme) => theme.swatches.light),
@@ -58,123 +63,9 @@
     });
     return [{ label: 'Docs', route: path === '/' ? undefined : '/' }, ...folders];
   });
-
-  /** The view the page list last showed, so a new view starts at the top of the list. */
-  let listedView: SidebarView | null = null;
-
-  /** Scrolls the page list, and only the list, so a hidden row of the open page shows in its middle. A new view
-   * starts at the top. */
-  function showCurrentRow(nav: HTMLElement): void {
-    if (view !== listedView) nav.scrollTop = 0;
-    listedView = view;
-    if (!place) return;
-    const row = nav.querySelector(`a[href="${resolve(place.page.route)}"]`);
-    if (!row) return;
-    const list = nav.getBoundingClientRect();
-    const box = row.getBoundingClientRect();
-    if (box.top >= list.top && box.bottom <= list.bottom) return;
-    nav.scrollTop += box.top - list.top - (list.height - box.height) / 2;
-  }
 </script>
 
 <svelte:head><title>{(title ? `${title} · ` : '') + 'Voxel Docs'}</title></svelte:head>
-
-{#snippet row(item: DocsPage, trailing = false)}
-  {@const selected = item.route === page.url.pathname}
-  <a
-    href={resolve(item.route)}
-    class={cn(
-      '-ml-px flex h-ui-sm items-center gap-2 border-l pr-2 pl-3 text-base focus-visible:outline-2 focus-visible:outline-focus',
-      selected ? 'border-fg font-medium text-fg' : 'border-transparent text-fg-muted hover:text-fg'
-    )}
-    aria-current={selected ? 'page' : undefined}
-  >
-    <span class="flex-1 truncate">{item.label}</span>
-    {#if trailing}<ChevronRight class="size-4 shrink-0 text-fg-faint" aria-hidden="true" />{/if}
-  </a>
-{/snippet}
-
-{#snippet pages(stacked: boolean)}
-  {@const parent = docs.parents.get(view)}
-  {@const loose = view.items.flatMap((item) => (typeof item === 'string' || 'route' in item ? [item] : []))}
-  {@const sections = view.items.flatMap((item) =>
-    typeof item !== 'string' && 'items' in item && docs.start(item) ? [item] : []
-  )}
-  {#if parent}
-    <div class="flex shrink-0 flex-col px-2 pb-3">
-      <button
-        type="button"
-        class="-ml-1 flex h-ui-sm items-center gap-1 self-start rounded-md pr-2 pl-0.5 text-base text-fg-muted hover:text-fg focus-visible:outline-2 focus-visible:outline-focus"
-        onclick={() => (browsing = parent)}
-      >
-        <ArrowLeft class="size-4" aria-hidden="true" />{parent.label}
-      </button>
-      <h2 class="flex h-ui-sm items-center text-lg font-semibold">{view.label}</h2>
-    </div>
-  {/if}
-  {#if loose.length}
-    <ul class="mb-4 ml-2 flex shrink-0 flex-col border-l border-line-faint">
-      {#each loose as item (typeof item === 'string' ? item : item.route)}
-        {@const shown = docs.page(item)}
-        {#if shown}<li>{@render row(shown)}</li>{/if}
-      {/each}
-    </ul>
-  {/if}
-  {#each sections as section, index (section.label)}
-    {@const id = `${stacked ? 'side' : 'menu'}-${section.label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}
-    <div
-      class={cn('z-10 flex h-ui-sm shrink-0 items-center px-2', stacked && 'sticky bg-shell')}
-      style:top={stacked ? `calc(${index} * var(--ui-sm))` : undefined}
-      style:bottom={stacked ? `calc(${sections.length - 1 - index} * var(--ui-sm))` : undefined}
-    >
-      <h2 id="{id}-heading" class="text-xs font-semibold tracking-wider text-fg-muted uppercase">
-        {#if stacked}
-          <button
-            type="button"
-            class="uppercase hover:text-fg"
-            onclick={() => document.getElementById(id)?.scrollIntoView({ block: 'start', behavior: 'smooth' })}
-            >{section.label}</button
-          >
-        {:else}
-          {section.label}
-        {/if}
-      </h2>
-    </div>
-    <ul
-      {id}
-      aria-labelledby="{id}-heading"
-      class="ml-2 flex shrink-0 flex-col border-l border-line-faint"
-      style:scroll-margin-top={stacked ? `calc(${index + 1} * var(--ui-sm))` : undefined}
-    >
-      {#each section.items as item, itemIndex (itemIndex)}
-        {#if typeof item === 'string' || 'route' in item}
-          {@const shown = docs.page(item)}
-          {#if shown}<li>{@render row(shown)}</li>{/if}
-        {:else if 'pages' in item}
-          {@const shown = item.pages.flatMap((inner) => docs.page(inner) ?? [])}
-          {#if shown.length}
-            <li role="group" aria-label={item.label} class={cn(itemIndex > 0 && 'mt-3')}>
-              <h3
-                class="-ml-px flex h-6 items-center border-l border-transparent pl-3 text-xs font-normal text-fg-faint"
-              >
-                {item.label}
-              </h3>
-              <ul class="flex flex-col">
-                {#each shown as inner (inner.route)}
-                  <li>{@render row(inner)}</li>
-                {/each}
-              </ul>
-            </li>
-          {/if}
-        {:else}
-          {@const start = docs.start(item)}
-          {#if start}<li>{@render row({ label: item.label, route: start.route }, true)}</li>{/if}
-        {/if}
-      {/each}
-    </ul>
-    <div class="h-4 shrink-0"></div>
-  {/each}
-{/snippet}
 
 <Tooltip.Provider delayDuration={300}>
   <div class="@container/docs min-h-screen bg-shell text-fg">
@@ -226,18 +117,16 @@
                     value={prefs.density}
                     onChange={(density) => themes.setDensity(density)}
                   />
-                  {#if import.meta.env.DEV}
-                    <span>Drafts</span>
-                    <RadioBar
-                      aria-label="Drafts"
-                      variant="soft"
-                      size="xs"
-                      class="w-full"
-                      options={['Shown', 'Hidden']}
-                      value={DocsNav.DRAFTS_SHOWN.get() ? 'Shown' : 'Hidden'}
-                      onChange={(value) => DocsNav.DRAFTS_SHOWN.set(value === 'Shown')}
-                    />
-                  {/if}
+                  <span>Drafts</span>
+                  <RadioBar
+                    aria-label="Drafts"
+                    variant="soft"
+                    size="xs"
+                    class="w-full"
+                    options={['Shown', 'Hidden']}
+                    value={DocsNav.DRAFTS_SHOWN.get() ? 'Shown' : 'Hidden'}
+                    onChange={(value) => DocsNav.DRAFTS_SHOWN.set(value === 'Shown')}
+                  />
                   {#each ['light', 'dark'] as const as variant (variant)}
                     <span>{variant === 'light' ? 'Light theme' : 'Dark theme'}</span>
                     <Select
@@ -276,13 +165,7 @@
       <aside
         class="@min-docs-sidebar/docs:sticky @min-docs-sidebar/docs:flex top-app-bar hidden h-[calc(100dvh-var(--docs-app-bar-height))] flex-col border-r border-line-muted"
       >
-        <nav
-          {@attach showCurrentRow}
-          aria-label="Pages"
-          class="mt-(--docs-top-gap) flex min-h-0 flex-1 flex-col overflow-y-auto px-2"
-        >
-          {@render pages(true)}
-        </nav>
+        <DocsSidebar {docs} {place} stacked />
       </aside>
 
       <div
@@ -303,9 +186,7 @@
             align="center"
             class="flex max-h-[calc(100dvh-var(--docs-app-bar-height)-var(--ui-md)-1rem)] w-[calc(var(--bits-popover-anchor-width)-1rem)] flex-col overflow-hidden p-0"
           >
-            <nav aria-label="Pages" class="flex min-h-0 flex-1 flex-col overflow-y-auto px-2 pt-2">
-              {@render pages(false)}
-            </nav>
+            <DocsSidebar {docs} {place} />
           </Popover.Content>
         </Popover.Root>
         <span class="flex-1"></span>
@@ -333,7 +214,7 @@
                     class={cn(
                       'rounded-sm py-1.5 pr-2 text-sm text-fg-muted hover:bg-element-hover hover:text-fg',
                       heading.depth === 3 ? 'pl-5' : 'pl-2'
-                    )}>{heading.text}</a
+                    )}>{heading.outline ?? heading.text}</a
                   >
                 {/each}
               </nav>
@@ -361,7 +242,7 @@
             </Breadcrumb.List>
           </Breadcrumb.Root>
           {#if draft}
-            <span class="ml-auto text-fg-muted">Draft</span>
+            <Badge tone="danger" class="ml-auto">Draft</Badge>
           {/if}
         </div>
         {@render children()}

@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vp dev",
+    "docs:api": "uv run --frozen --isolated --only-group docs ../../scripts/generate_docs.py api",
     "build": "vp build",
     "preview": "vp preview",
     "prepare": "svelte-kit sync || echo ''",
@@ -29,6 +30,7 @@
     "shiki": "^3.23.0",
     "svelte": "catalog:",
     "svelte-check": "^4.7.7",
+    "svelte2tsx": "^0.7.64",
     "tailwindcss": "^4.3.3",
     "typescript": "^5.9.3",
     "vite": "npm:@voidzero-dev/vite-plus-core@1.4.0"

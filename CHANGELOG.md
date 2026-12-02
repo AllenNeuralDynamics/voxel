@@ -25,6 +25,8 @@ The format follows https://keepachangelog.com/en/1.1.0/, and the versions follow
 
 ### Added
 
+- Package API references for the six Python packages and `@voxel/kit` are available in the docs development preview.
+
 - A new station app in the browser: instruments, devices, profiles, light paths, timing, stage, run planning, live
   view and acquisition history.
 - vxl-instruments: the SPIM instrument kind, with tiled acquisition planning (zones, overlap, alternating scans) and

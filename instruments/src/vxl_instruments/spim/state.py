@@ -35,7 +35,8 @@ class SPIMProfileFields(ProfileFields, total=False):
 
 
 class SPIMState(InstrumentState, frozen=True):
-    """The state of a SPIM instrument. ``plan`` is the tasks to run."""
+    """The state of a SPIM instrument, which the app saves in `state.json` in the instrument's folder. `default.yaml`
+    holds the same fields, except `plan`, the tasks to run."""
 
     task: TaskDefaults
     writer: WriterSettings = Field(default_factory=WriterSettings)

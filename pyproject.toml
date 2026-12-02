@@ -76,7 +76,9 @@ vxlib = { workspace = true }
 vxl-instruments = { workspace = true }
 
 [dependency-groups]
+docs = ["griffelib==2.4.1"]
 dev = [
+    { include-group = "docs" },
     "basedpyright>=1.20.0",
     "boto3-stubs[s3]>=1.44.16",
     "pyrefly>=1.5.0",

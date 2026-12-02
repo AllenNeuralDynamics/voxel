@@ -1,3 +1,7 @@
+---
+state: draft
+---
+
 # First run
 
 Try the simulated microscope to see how Voxel separates the hardware description from the work an operator saves.

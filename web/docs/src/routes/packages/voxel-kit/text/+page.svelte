@@ -1,11 +1,12 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
 
-  import { docs } from '$lib/docs';
   import DocsHeader from '$lib/DocsHeader.svelte';
   import { Badge, Button, Switch, TagInput, TextArea, TextBox } from '@voxel/kit';
   import { Pencil } from '@voxel/kit/icons';
   import { StringModel } from '@voxel/kit/models';
+
+  import { styles } from '../guide-styles';
 
   const KEYS = [
     { keys: ['Enter'], does: 'sends' },
@@ -74,17 +75,17 @@
   {#snippet trailing()}
     {#each KEYS as { keys, does } (does)}
       <span class="flex items-center gap-1.5 text-sm text-fg-muted">
-        {#each keys as key (key)}<kbd class={docs.key}>{key}</kbd>{/each}
+        {#each keys as key (key)}<kbd class={styles.key}>{key}</kbd>{/each}
         {does}
       </span>
     {/each}
   {/snippet}
 </DocsHeader>
 
-<div class={docs.body}>
+<div class={styles.body}>
   <div class="grid grid-cols-2 gap-x-6 gap-y-12">
-    <section class={docs.section}>
-      <h2 class={docs.heading}>1 edit, 1 send</h2>
+    <section class={styles.section}>
+      <h2 class={styles.heading}>1 edit, 1 send</h2>
       <div class="flex flex-col gap-3 frame-raised p-4">
         <div class="flex items-center gap-3">
           <TextBox value={label} onChange={send} onEditStart={hold} prefix="Label" aria-label="Label" class="flex-1" />
@@ -100,8 +101,8 @@
       </div>
     </section>
 
-    <section class={docs.section}>
-      <h2 class={docs.heading}>Live, in a form</h2>
+    <section class={styles.section}>
+      <h2 class={styles.heading}>Live, in a form</h2>
       <form class="flex flex-col gap-3 frame-raised p-4" onsubmit={create}>
         <TextBox live value={form.name} onChange={(text) => (form.name = text)} placeholder="Preset name" />
         <TextArea live value={form.notes} onChange={(text) => (form.notes = text)} placeholder="Add notes" />
@@ -112,7 +113,7 @@
       </form>
     </section>
 
-    <section class={docs.section}>
+    <section class={styles.section}>
       <div class="flex items-center justify-between gap-3 px-1">
         <h2 class="text-sm text-fg-muted">In the text</h2>
         <label class="flex items-center gap-2 text-sm text-fg-muted">
@@ -148,8 +149,8 @@
       </div>
     </section>
 
-    <section class={docs.section}>
-      <h2 class={docs.heading}>Many lines</h2>
+    <section class={styles.section}>
+      <h2 class={styles.heading}>Many lines</h2>
       <div class="flex flex-col gap-3 frame-raised p-4">
         <TextArea
           value={notes}
@@ -167,15 +168,15 @@
       </div>
     </section>
 
-    <section class={docs.section}>
-      <h2 class={docs.heading}>Saves that wait or fail</h2>
+    <section class={styles.section}>
+      <h2 class={styles.heading}>Saves that wait or fail</h2>
       <div class="frame-raised px-3 py-1">
-        <table class={docs.table}>
-          <tbody class={docs.tbody}>
+        <table class={styles.table}>
+          <tbody class={styles.tbody}>
             {#each [{ name: 'Slow', value: slow, save: saveLater }, { name: 'Ignored', value: ignored, save: () => {} }, { name: 'Fails', value: failing, save: failLater }] as row (row.name)}
               <tr>
-                <th scope="row" class="{docs.td} w-28 text-sm font-normal text-fg-muted">{row.name}</th>
-                <td class={docs.td}><TextBox value={row.value} onChange={row.save} aria-label={row.name} /></td>
+                <th scope="row" class="{styles.td} w-28 text-sm font-normal text-fg-muted">{row.name}</th>
+                <td class={styles.td}><TextBox value={row.value} onChange={row.save} aria-label={row.name} /></td>
               </tr>
             {/each}
           </tbody>
@@ -183,8 +184,8 @@
       </div>
     </section>
 
-    <section class={docs.section}>
-      <h2 class={docs.heading}>1 model, 2 boxes</h2>
+    <section class={styles.section}>
+      <h2 class={styles.heading}>1 model, 2 boxes</h2>
       <div class="flex flex-col gap-3 frame-raised p-4">
         <TextBox model={shared} prefix="First" aria-label="Shared text, first box" />
         <TextBox model={shared} prefix="Second" aria-label="Shared text, second box" />
@@ -192,20 +193,20 @@
       </div>
     </section>
 
-    <section class={docs.section}>
-      <h2 class={docs.heading}>Where the text sits</h2>
+    <section class={styles.section}>
+      <h2 class={styles.heading}>Where the text sits</h2>
       <div class="frame-raised px-3 py-1">
-        <table class={docs.table}>
-          <tbody class={docs.tbody}>
+        <table class={styles.table}>
+          <tbody class={styles.tbody}>
             <tr>
-              <th scope="row" class="{docs.td} w-28 font-normal"><code class={docs.code}>none</code></th>
-              <td class={docs.td}
+              <th scope="row" class="{styles.td} w-28 font-normal"><code class={styles.code}>none</code></th>
+              <td class={styles.td}
                 ><TextBox value={sample} onChange={(text) => (sample = text)} aria-label="Sample" /></td
               >
             </tr>
             <tr>
-              <th scope="row" class="{docs.td} font-normal"><code class={docs.code}>prefix</code></th>
-              <td class={docs.td}>
+              <th scope="row" class="{styles.td} font-normal"><code class={styles.code}>prefix</code></th>
+              <td class={styles.td}>
                 <TextBox
                   value={sample}
                   onChange={(text) => (sample = text)}
@@ -215,14 +216,14 @@
               </td>
             </tr>
             <tr>
-              <th scope="row" class="{docs.td} font-normal"><code class={docs.code}>suffix</code></th>
-              <td class={docs.td}>
+              <th scope="row" class="{styles.td} font-normal"><code class={styles.code}>suffix</code></th>
+              <td class={styles.td}>
                 <TextBox value={file} onChange={(text) => (file = text)} suffix=".zarr" aria-label="File, suffix" />
               </td>
             </tr>
             <tr>
-              <th scope="row" class="{docs.td} font-normal"><code class={docs.code}>align="left"</code></th>
-              <td class={docs.td}>
+              <th scope="row" class="{styles.td} font-normal"><code class={styles.code}>align="left"</code></th>
+              <td class={styles.td}>
                 <TextBox
                   value={sample}
                   onChange={(text) => (sample = text)}
@@ -237,8 +238,8 @@
       </div>
     </section>
 
-    <section class={docs.section}>
-      <h2 class={docs.heading}>Rename with a button</h2>
+    <section class={styles.section}>
+      <h2 class={styles.heading}>Rename with a button</h2>
       <div class="frame-raised p-4">
         <h3 class="flex min-w-0 items-center gap-1 text-lg font-medium text-fg">
           <TextBox
@@ -264,24 +265,24 @@
       </div>
     </section>
 
-    <section class={docs.section}>
-      <h2 class={docs.heading}>Tags</h2>
+    <section class={styles.section}>
+      <h2 class={styles.heading}>Tags</h2>
       <div class="frame-raised px-3 py-1">
-        <table class={docs.table}>
-          <tbody class={docs.tbody}>
+        <table class={styles.table}>
+          <tbody class={styles.tbody}>
             {#each ['sm', 'md', 'lg'] as const as size (size)}
               <tr>
-                <th scope="row" class="{docs.td} w-28 font-normal"><code class={docs.code}>{size}</code></th>
-                <td class={docs.td}><TagInput {size} value={tags} onChange={(next) => (tags = next)} /></td>
+                <th scope="row" class="{styles.td} w-28 font-normal"><code class={styles.code}>{size}</code></th>
+                <td class={styles.td}><TagInput {size} value={tags} onChange={(next) => (tags = next)} /></td>
               </tr>
             {/each}
             <tr>
-              <th scope="row" class="{docs.td} font-normal"><code class={docs.code}>ghost</code></th>
-              <td class={docs.td}><TagInput variant="ghost" value={tags} onChange={(next) => (tags = next)} /></td>
+              <th scope="row" class="{styles.td} font-normal"><code class={styles.code}>ghost</code></th>
+              <td class={styles.td}><TagInput variant="ghost" value={tags} onChange={(next) => (tags = next)} /></td>
             </tr>
             <tr>
-              <th scope="row" class="{docs.td} font-normal"><code class={docs.code}>disabled</code></th>
-              <td class={docs.td}><TagInput disabled value={tags} onChange={() => {}} /></td>
+              <th scope="row" class="{styles.td} font-normal"><code class={styles.code}>disabled</code></th>
+              <td class={styles.td}><TagInput disabled value={tags} onChange={() => {}} /></td>
             </tr>
           </tbody>
         </table>

@@ -49,6 +49,15 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+_ACQUISITION_FOLDER_EXISTS = "acquisition.folder.exists"
+"""The run folder already exists at the selected destination."""
+
+_WRITER_MEMORY = "writer.memory"
+"""A camera needs more write-buffer memory than its host allocates to it. Start is rejected before preview stops."""
+
+_STORAGE_SPACE = "storage.space"
+"""The estimated output for a disk exceeds its free space. Start is rejected."""
+
 type SPIMInstrumentFolder = "InstrumentFolder[SPIMConfig, SPIMState]"
 
 
@@ -206,7 +215,7 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
             problems = self._start_errors()
             problems += folder_problems
             if await asyncio.to_thread(self._system.resolve_storage(storage, run_folder).target.exists):
-                problems.add("acquisition.folder.exists", f"The run folder {run_folder} already exists.")
+                problems.add(_ACQUISITION_FOLDER_EXISTS, f"The run folder {run_folder} already exists.")
             limits: dict[SpecimenAxis, Span] = {axis: await self._hal.stage[axis].get_limits() for axis in Stage.axes()}
             speeds = {volume.scan.speed for volume in plan.volumes if volume.scan.speed is not None}
             scan_axis = self._hal.stage[self._config.scan.axis]
@@ -521,8 +530,7 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
 
     @staticmethod
     def _memory_problems(sizings: Mapping[DeviceId, CameraSizing], volumes: Sequence[Volume]) -> Problems:
-        """A ``writer.memory`` problem for each camera whose largest batch buffer would get fewer buffers than the
-        writer needs, within the camera's share of its host's RAM. The problem names the profiles of its images."""
+        """Name the affected profiles for each camera whose required batch buffers exceed its share of host RAM."""
         problems = Problems()
         for camera, sizing in sizings.items():
             if not sizing.memory_fits:
@@ -533,12 +541,11 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
                     f" ({sizing.min_buffers} batches of {sizing.buffer_bytes / 1e9:.1f} GB), but may use"
                     f" {sizing.ram_budget_bytes / 1e9:.1f} GB of RAM. Lower Batch frames or Pyramid level."
                 )
-                problems.add("writer.memory", msg, "writer")
+                problems.add(_WRITER_MEMORY, msg, "writer")
         return problems
 
     @staticmethod
     def _space_problems(spaces: Sequence[StorageSpace]) -> Problems:
-        """A ``storage.space`` problem for each disk that the run would fill past its free space."""
         problems = Problems()
         for space in spaces:
             if not space.fits:
@@ -547,7 +554,7 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
                     f" ({', '.join(space.cameras)}), and it has {space.free_bytes / 1e9:.1f} GB free."
                     " Free some space or plan fewer tasks."
                 )
-                problems.add("storage.space", msg, "storage")
+                problems.add(_STORAGE_SPACE, msg, "storage")
         return problems
 
     def _travel_problems(

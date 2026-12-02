@@ -1,3 +1,7 @@
+---
+state: draft
+---
+
 # ome-zarr-writer
 
 ome-zarr-writer turns a stream of two-dimensional camera frames into a Zarr v3 dataset with OME-NGFF v0.5 metadata.

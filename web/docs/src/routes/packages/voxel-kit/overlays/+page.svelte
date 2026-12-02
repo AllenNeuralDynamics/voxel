@@ -1,12 +1,13 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
 
-  import { docs } from '$lib/docs';
   import DocsHeader from '$lib/DocsHeader.svelte';
   import NotUsed from '$lib/NotUsed.svelte';
   import { Button, ContextMenu, Dialog, DropdownMenu, HoverCard, Popover, Tooltip } from '@voxel/kit';
   import { Check, ChevronDown, ChevronRight, Crosshair, Plus, Square, Undo } from '@voxel/kit/icons';
   import { themes } from '@voxel/kit/style';
+
+  import { styles } from '../guide-styles';
 
   // The live overlays use the kit defaults. The pictures copy those classes, so keep them in step with `web/kit/src/shadcn`.
   const MENU = 'min-w-32 frame-floating p-1 text-fg';
@@ -39,7 +40,7 @@
   <figure class="flex flex-col gap-2">
     <div class="relative h-60 overflow-hidden rounded-lg bg-canvas p-3 ring-1 ring-line-faint">{@render body()}</div>
     <figcaption class="flex items-center gap-2 px-1">
-      <code class={docs.code}>{name}</code>
+      <code class={styles.code}>{name}</code>
       {#if unused}<NotUsed />{/if}
     </figcaption>
   </figure>
@@ -70,7 +71,7 @@
 
 <DocsHeader title="Overlays" />
 
-<div class={docs.body}>
+<div class={styles.body}>
   <div class="grid grid-cols-3 gap-x-6 gap-y-10">
     {#snippet dropdown()}
       <div class="flex flex-col items-start gap-1">
@@ -149,13 +150,13 @@
             {/snippet}
           </Tooltip.Trigger>
           <Tooltip.Content side="right" sideOffset={8}>
-            Undo Laser 405 power <kbd class={docs.key}>⌘Z</kbd>
+            Undo Laser 405 power <kbd class={styles.key}>⌘Z</kbd>
           </Tooltip.Content>
         </Tooltip.Root>
         <span class={TIP} aria-hidden="true">
           <span class="absolute top-1/2 -left-1 size-2.5 -translate-y-1/2 rotate-45 rounded-[2px] bg-floating"></span>
           <span class="relative">Undo Laser 405 power</span>
-          <kbd class="relative {docs.key}">⌘Z</kbd>
+          <kbd class="relative {styles.key}">⌘Z</kbd>
         </span>
       </div>
     {/snippet}

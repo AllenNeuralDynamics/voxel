@@ -1,11 +1,12 @@
 <script lang="ts">
-  import { docs } from '$lib/docs';
   import DocsHeader from '$lib/DocsHeader.svelte';
   import NotUsed from '$lib/NotUsed.svelte';
   import { Button, RadioBar, ScrollArea } from '@voxel/kit';
   import { cn } from '@voxel/kit/cn';
   import { GripVertical } from '@voxel/kit/icons';
   import Sortable, { type SortableLayout } from '@voxel/kit/sortable';
+
+  import { styles } from '../guide-styles';
 
   const LAYOUTS: Record<SortableLayout, string> = { vertical: 'Vertical', horizontal: 'Horizontal', flow: 'Wrapping' };
   const START = Array.from({ length: 12 }, (_, i) => ({ id: String(i + 1).padStart(2, '0') }));
@@ -26,8 +27,8 @@
 
 <DocsHeader title="Lists" />
 
-<div class={docs.body}>
-  <section class={docs.section}>
+<div class={styles.body}>
+  <section class={styles.section}>
     <div class="flex items-center gap-3 px-1">
       <h2 class="text-sm text-fg-muted">Reorder</h2>
       <span class="text-sm text-fg-faint tabular-nums">{reorders} {reorders === 1 ? 'move' : 'moves'}</span>
@@ -80,7 +81,7 @@
     {/key}
   </section>
 
-  <section class={docs.section}>
+  <section class={styles.section}>
     <div class="flex items-center gap-3 px-1">
       <h2 class="text-sm text-fg-muted">Scroll</h2>
       <NotUsed part="ScrollArea" />
@@ -162,11 +163,11 @@
           <table class="w-max min-w-full text-left text-base tabular-nums">
             <thead class="border-b border-line-faint">
               <tr>
-                <th class="{docs.th} sticky left-0 bg-raised">Tile</th>
-                {#each CHANNELS as channel (channel)}<th class={docs.th}>{channel}</th>{/each}
+                <th class="{styles.th} sticky left-0 bg-raised">Tile</th>
+                {#each CHANNELS as channel (channel)}<th class={styles.th}>{channel}</th>{/each}
               </tr>
             </thead>
-            <tbody class={docs.tbody}>
+            <tbody class={styles.tbody}>
               {#each Array.from({ length: 12 }, (_, i) => i + 1) as row (row)}
                 <tr>
                   <td class="sticky left-0 bg-raised px-3 py-2 whitespace-nowrap text-fg">Tile {row}</td>

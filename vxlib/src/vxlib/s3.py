@@ -19,7 +19,7 @@ class EnvCredentials(_S3Credentials):
 
 
 class ProfileCredentials(_S3Credentials):
-    """Resolve credentials from a named AWS profile."""
+    """Use an AWS profile. Set `config_file` or `credentials_file` if the profile lives in a custom location."""
 
     kind: Literal["profile"] = "profile"
     name: str = "default"
@@ -47,7 +47,8 @@ S3Credentials = Annotated[
 
 
 class S3Store(FrozenModel):
-    """S3-compatible endpoint, region, and credential-resolution strategy."""
+    """Set `endpoint` to the URL of a custom S3 service. Under `credentials`, choose a `kind` to tell
+    Voxel where to find credentials. Secret keys stay outside the station file."""
 
     endpoint: str | None = None
     region: str | None = None

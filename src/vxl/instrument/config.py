@@ -102,13 +102,21 @@ class InstrumentConfig(RigConfig, frozen=True):
 
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
 
-    id: InstrumentId | None = None
-    model: InstrumentModel | None = None
-    target: InstrumentTarget
+    id: InstrumentId | None = Field(
+        default=None, description="Voxel assigns this ID. Keep it when renaming or moving the instrument folder."
+    )
+    model: InstrumentModel | None = Field(
+        default=None, description="The lab's label for the instrument model (1 to 64 characters)."
+    )
+    target: InstrumentTarget = Field(description="Dotted Python path to the instrument class that reads this file.")
     stage: Stage
     wiring: Wiring = Field(default_factory=lambda: Wiring({}))
     optics: OpticalGraph
-    autosave: dict[DeviceId, Literal["*"] | list[str]] = Field(default_factory=dict)
+    autosave: dict[DeviceId, Literal["*"] | list[str]] = Field(
+        default_factory=dict,
+        description="For each device on the active profile's light paths, list the properties to save after "
+        "an operator edit. Use `'*'` for all writable properties.",
+    )
 
     def problems(self) -> Problems:
         """Check device and part references against the rig declaration. Pin capabilities are checked at open."""

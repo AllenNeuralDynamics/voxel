@@ -2,12 +2,13 @@
   import type { Component } from 'svelte';
   import type { SvelteHTMLElements } from 'svelte/elements';
 
-  import { docs } from '$lib/docs';
   import DocsHeader from '$lib/DocsHeader.svelte';
   import { TextBox, toast } from '@voxel/kit';
   import { reportFailure } from '@voxel/kit/failures';
   import * as icons from '@voxel/kit/icons';
   import { Flashlight, Microscope, Video } from '@voxel/kit/icons';
+
+  import { styles } from '../guide-styles';
 
   type Icon = Component<SvelteHTMLElements['svg']>;
 
@@ -38,29 +39,29 @@
   {/snippet}
 </DocsHeader>
 
-<div class={docs.body}>
-  <section class={docs.section}>
-    <h2 class={docs.heading}>Sizes</h2>
+<div class={styles.body}>
+  <section class={styles.section}>
+    <h2 class={styles.heading}>Sizes</h2>
     <div class="flex flex-wrap items-end gap-x-10 gap-y-4 px-1">
       {#each SIZES as size (size)}
         <figure class="flex flex-col items-center gap-3">
           <span class="flex items-end gap-2 text-fg">
             {#each IN_USE as Glyph, index (index)}<Glyph class={size} />{/each}
           </span>
-          <figcaption class={docs.code}>{size}</figcaption>
+          <figcaption class={styles.code}>{size}</figcaption>
         </figure>
       {/each}
       <figure class="flex flex-col items-center gap-3">
         <span class="flex items-end gap-2 text-fg">
           {#each IN_USE as Glyph, index (index)}<Glyph class="size-6 **:stroke-[1.25]" />{/each}
         </span>
-        <figcaption class={docs.code}>size-6, stroke 1.25</figcaption>
+        <figcaption class={styles.code}>size-6, stroke 1.25</figcaption>
       </figure>
     </div>
   </section>
 
-  <section class={docs.section}>
-    <h2 class={docs.heading}>Set</h2>
+  <section class={styles.section}>
+    <h2 class={styles.heading}>Set</h2>
     {#if shown.length}
       <ul class="grid grid-cols-[repeat(auto-fill,minmax(7.5rem,1fr))] gap-1">
         {#each shown as [name, Glyph] (name)}

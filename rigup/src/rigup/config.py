@@ -7,12 +7,15 @@ from pydantic import (
     BeforeValidator,
     ConfigDict,
     Field,
+    GetJsonSchemaHandler,
     PlainSerializer,
     PlainValidator,
     PositiveFloat,
     SerializationInfo,
     model_validator,
 )
+from pydantic.json_schema import JsonSchemaValue
+from pydantic_core import CoreSchema
 from vxlib.issues import KeyPath, Problems
 from vxlib.schema import identifier
 
@@ -32,8 +35,13 @@ class DeviceConfig(BuildConfig):
     people; the device does not get it.
     """
 
-    streaming: dict[StreamTier, PositiveFloat] = Field(default_factory=dict)
-    details: dict[str, Any] = Field(default_factory=dict)
+    streaming: dict[StreamTier, PositiveFloat] = Field(
+        default_factory=dict,
+        description="Seconds between sends for each stream tier overridden here (`fast`, `normal`, or `slow`).",
+    )
+    details: dict[str, Any] = Field(
+        default_factory=dict, description="Information for people reading the rig. The driver does not receive it."
+    )
 
 
 def _read_part(data: Any) -> Part:
@@ -100,9 +108,14 @@ class NodeConfig(BaseModel, frozen=True):
 
     model_config = ConfigDict(extra="forbid")
 
-    kind: NodeKind
-    address: str | None = None
-    devices: dict[ComponentId, DeviceConfig] = Field(default_factory=dict)
+    kind: NodeKind = Field(
+        description="Inferred from the address when omitted. A missing or local address selects a subprocess."
+    )
+    address: str | None = Field(default=None, description="Connection address. Required for a remote node.")
+    devices: dict[ComponentId, DeviceConfig] = Field(
+        default_factory=dict,
+        description="Drivers in this process. Entries take the same fields as top-level `devices`.",
+    )
 
     @model_validator(mode="before")
     @classmethod
@@ -113,6 +126,14 @@ class NodeConfig(BaseModel, frozen=True):
         if address is None or _is_local_address(str(address)):
             return {**data, "kind": "subprocess"}
         return {**data, "kind": "remote"}
+
+    @classmethod
+    def __get_pydantic_json_schema__(cls, schema: CoreSchema, handler: GetJsonSchemaHandler) -> JsonSchemaValue:
+        result = handler.resolve_ref_schema(handler(schema))
+        if handler.mode == "validation":
+            # _infer_kind supplies this key before validation. It is always present in serialized nodes.
+            result["required"] = [key for key in result.get("required", []) if key != "kind"]
+        return result
 
     @model_validator(mode="after")
     def _check_address(self) -> Self:
@@ -128,9 +149,18 @@ class RigConfig(BaseModel, frozen=True):
 
     model_config = ConfigDict(extra="forbid")
 
-    parts: Parts = Field(default_factory=dict)
-    devices: dict[ComponentId, DeviceConfig] = Field(default_factory=dict)
-    nodes: dict[NodeId, NodeConfig] = Field(default_factory=dict)
+    parts: Parts = Field(
+        default_factory=dict,
+        description="Components without drivers, keyed by name. Use `kind` for a plain part or `target` for a "
+        "part class and its fields, such as an objective's magnification or a filter's band.",
+    )
+    devices: dict[ComponentId, DeviceConfig] = Field(
+        default_factory=dict, description="Drivers run in the rig's own process, keyed by device ID."
+    )
+    nodes: dict[NodeId, NodeConfig] = Field(
+        default_factory=dict,
+        description="Other processes and the devices they host. Each device ID is unique across the rig.",
+    )
 
     @property
     def all_devices(self) -> dict[ComponentId, DeviceConfig]:

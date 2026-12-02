@@ -98,9 +98,13 @@
   }
 }
 
-/* A code block: a bar with its language and a copy button, then the code, which scrolls sideways and never wraps.
+/* A code block: a bar with its language and a copy button, then the code, which never wraps. It is at least as wide
+   as the text; a long line widens it up to the tables' limit, and past that it scrolls sideways.
    The copy button shows on hover and keyboard focus, and always on touch screens. */
 .markdown.prose .code-block {
+  width: max-content;
+  min-width: 100%;
+  max-width: min(100cqi, 100% + var(--docs-breakout-width));
   margin-block: 1.75em;
   overflow: hidden;
   border-radius: var(--radius-md);

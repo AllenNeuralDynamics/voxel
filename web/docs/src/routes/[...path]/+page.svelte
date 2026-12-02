@@ -84,7 +84,7 @@
           {#each outline as heading (heading.id)}
             <li>
               <a href="#{heading.id}" class={['block text-fg-muted hover:text-fg', heading.depth === 3 && 'pl-3']}
-                >{heading.text}</a
+                >{heading.outline ?? heading.text}</a
               >
             </li>
           {/each}

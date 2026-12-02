@@ -1,3 +1,7 @@
+---
+state: draft
+---
+
 # @voxel/kit
 
 `@voxel/kit` provides the Svelte controls, layout components, icons, and themes shared by the station and documentation apps.

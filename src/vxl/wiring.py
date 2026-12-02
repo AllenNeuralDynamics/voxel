@@ -36,7 +36,16 @@ class PinRef(NamedTuple):
         return PinRef(device, pin)
 
 
-_PinRefs = UniqueList[Annotated[PinRef, BeforeValidator(PinRef.parse), PlainSerializer(str, return_type=str)]]
+_PinRefs = Annotated[
+    UniqueList[
+        Annotated[
+            PinRef,
+            BeforeValidator(PinRef.parse, json_schema_input_type=str | PinRef),
+            PlainSerializer(str, return_type=str),
+        ]
+    ],
+    Field(description="Receiving pins, each written as `device/pin`. List each pin once."),
+]
 """The pins a wire reaches, each once."""
 
 

@@ -1,3 +1,7 @@
+---
+state: draft
+---
+
 # Architecture
 
 The [station app](../overview/first-run.md) shows the open microscope, sends operator actions, and receives updates and live frames.

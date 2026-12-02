@@ -1,4 +1,4 @@
-/** Every page address, written by `vite.config.ts`. */
+/** Sidebar page addresses, written by the docs pages plugin. */
 export type DocsAddress =
   | '/'
   | '/configuration/create-an-instrument'
@@ -27,6 +27,9 @@ export type DocsAddress =
   | '/packages/vxlib/api'
   | '/reference/changelog'
   | '/reference/cli'
-  | '/reference/configuration-fields'
+  | '/reference/config-files'
+  | '/reference/config-files/rig'
+  | '/reference/config-files/state'
+  | '/reference/config-files/station'
   | '/reference/problem-codes'
   | '/usage/run-history-and-data';

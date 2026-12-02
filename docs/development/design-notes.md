@@ -1,3 +1,7 @@
+---
+state: draft
+---
+
 # Design Notes
 
 These notes record technical choices that shape Voxel and the reasoning behind them.

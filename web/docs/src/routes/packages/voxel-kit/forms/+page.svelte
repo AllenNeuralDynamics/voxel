@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { docs } from '$lib/docs';
   import DocsHeader from '$lib/DocsHeader.svelte';
   import {
     Button,
@@ -19,6 +18,8 @@
   } from '@voxel/kit';
   import { displayName } from '@voxel/kit/format';
   import { Plus } from '@voxel/kit/icons';
+
+  import { styles } from '../guide-styles';
 
   const BINNINGS = ['1×1', '2×2', '4×4'];
   const TRIGGERS = ['internal', 'external'];
@@ -131,10 +132,10 @@
 
 <DocsHeader title="Forms" />
 
-<div class={docs.body}>
+<div class={styles.body}>
   <div class="grid grid-cols-2 items-start gap-x-6">
-    <section class={docs.section}>
-      <h2 class={docs.heading}>Field.Stack</h2>
+    <section class={styles.section}>
+      <h2 class={styles.heading}>Field.Stack</h2>
       <div class="grid gap-3 frame-raised p-4">
         <Field.Stack label="Name" id="forms-name">
           <TextBox id="forms-name" value={name} onChange={(text) => (name = text)} />
@@ -164,8 +165,8 @@
       </div>
     </section>
 
-    <section class={docs.section}>
-      <h2 class={docs.heading}>Field.Rows and Field.Row</h2>
+    <section class={styles.section}>
+      <h2 class={styles.heading}>Field.Rows and Field.Row</h2>
       <div class="frame-raised p-4">
         <Field.Rows>
           <Field.Row label="Name">
@@ -192,27 +193,27 @@
     </section>
   </div>
 
-  <section class={docs.section}>
-    <h2 class={docs.heading}>Problem levels</h2>
+  <section class={styles.section}>
+    <h2 class={styles.heading}>Problem levels</h2>
     <div class="frame-raised px-3 py-1">
-      <table class={docs.table}>
-        <thead class={docs.thead}>
+      <table class={styles.table}>
+        <thead class={styles.thead}>
           <tr>
-            <th class={docs.th}>Level</th>
-            <th class={docs.th}>Field.Stack</th>
-            <th class={docs.th}>Field.Row</th>
+            <th class={styles.th}>Level</th>
+            <th class={styles.th}>Field.Stack</th>
+            <th class={styles.th}>Field.Row</th>
           </tr>
         </thead>
-        <tbody class={docs.tbody}>
+        <tbody class={styles.tbody}>
           {#each LEVELS as level (level.name)}
             <tr>
-              <td class={[docs.td, docs.code]}>{level.problem?.level ?? '-'}</td>
-              <td class={[docs.td, 'w-[22rem]']}>
+              <td class={[styles.td, styles.code]}>{level.problem?.level ?? '-'}</td>
+              <td class={[styles.td, 'w-[22rem]']}>
                 <Field.Stack label="Subject ID" problem={level.problem}>
                   <TextBox value={subject} onChange={(text) => (subject = text)} aria-label="Subject ID" />
                 </Field.Stack>
               </td>
-              <td class={docs.td}>
+              <td class={styles.td}>
                 <Field.Rows>
                   <Field.Row label="Subject ID" problem={level.problem}>
                     <TextBox value={subject} onChange={(text) => (subject = text)} aria-label="Subject ID" />
@@ -226,26 +227,26 @@
     </div>
   </section>
 
-  <section class={docs.section}>
-    <h2 class={docs.heading}>Controls with a problem</h2>
+  <section class={styles.section}>
+    <h2 class={styles.heading}>Controls with a problem</h2>
     <div class="frame-raised px-3 py-1">
-      <table class={docs.table}>
-        <thead class={docs.thead}>
+      <table class={styles.table}>
+        <thead class={styles.thead}>
           <tr>
-            <th class={docs.th}>Control</th>
-            <th class={docs.th}>In a field, error</th>
-            <th class={docs.th}>In a field, warning</th>
-            <th class={docs.th}>aria-invalid, no field</th>
+            <th class={styles.th}>Control</th>
+            <th class={styles.th}>In a field, error</th>
+            <th class={styles.th}>In a field, warning</th>
+            <th class={styles.th}>aria-invalid, no field</th>
           </tr>
         </thead>
-        <tbody class={docs.tbody}>
+        <tbody class={styles.tbody}>
           {#each CONTROLS as name (name)}
             <tr>
-              <td class={[docs.td, docs.code]}>{name}</td>
+              <td class={[styles.td, styles.code]}>{name}</td>
               {#each MARKS as mark (mark)}
-                <td class={[docs.td, 'w-[16rem]']} data-problem={mark}>{@render control(name, false)}</td>
+                <td class={[styles.td, 'w-[16rem]']} data-problem={mark}>{@render control(name, false)}</td>
               {/each}
-              <td class={[docs.td, 'w-[16rem]']}>{@render control(name, true)}</td>
+              <td class={[styles.td, 'w-[16rem]']}>{@render control(name, true)}</td>
             </tr>
           {/each}
         </tbody>
@@ -254,8 +255,8 @@
   </section>
 
   <div class="grid grid-cols-2 items-start gap-x-6">
-    <section class={docs.section}>
-      <h2 class={docs.heading}>Label column, --field-label-max: 6rem</h2>
+    <section class={styles.section}>
+      <h2 class={styles.heading}>Label column, --field-label-max: 6rem</h2>
       <div class="frame-raised p-4">
         <Field.Rows class="[--field-label-max:6rem]">
           <Field.Row label="Name">
@@ -268,8 +269,8 @@
       </div>
     </section>
 
-    <section class={docs.section}>
-      <h2 class={docs.heading}>A form in a dialog</h2>
+    <section class={styles.section}>
+      <h2 class={styles.heading}>A form in a dialog</h2>
       <div class="flex items-center gap-3 frame-raised p-4">
         <Button variant="secondary" onclick={() => (dialogOpen = true)}>
           <Plus class="size-3.5" />New instrument

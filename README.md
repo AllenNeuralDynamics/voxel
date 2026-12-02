@@ -62,8 +62,8 @@ pnpm -C web/docs build
 pnpm -C web/docs preview
 ```
 
-The built site serves at [http://localhost:3428](http://localhost:3428). Reference pages, such as the CLI reference, are
-generated from the code each time the docs app starts; `uv run scripts/generate_docs.py` regenerates them by hand.
+The built site serves at [http://localhost:3428](http://localhost:3428). The docs app generates CLI, configuration,
+and package API references at startup. Run `uv run --group docs scripts/generate_docs.py` to regenerate them.
 
 Good places to start:
 

@@ -25,7 +25,7 @@
   --docs-app-bar-height: 3.75rem;
   /* The sticky title row of a page: space above, 1 line of the title, and space below. */
   --docs-title-height: calc(var(--spacing) * 6 + var(--docs-title) * 1.15);
-  --docs-sidebar-width: 16rem;
+  --docs-sidebar-width: 17rem;
   --docs-max-width: 110rem;
 }
 

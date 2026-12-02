@@ -1,5 +1,0 @@
----
-state: draft
----
-
-# vxl API

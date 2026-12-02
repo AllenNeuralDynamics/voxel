@@ -748,6 +748,15 @@ wheels = [
 ]
 
 [[package]]
+name = "griffelib"
+version = "2.4.1"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/36/e2/0f5d8ed08766bc6dcd3eebf5a6623d83cbca33a6e4c90aef57156ce745ad/griffelib-2.4.1.tar.gz", hash = "sha256:40c028dd2e623f464423f0e11e3c553158f1cf4f1368239a370534d73e1407ff", size = 245153, upload-time = "2026-10-22T11:20:03.705Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/de/02/1156d5f5307f573b901b14373848b84e69ca6cab09169b8cc97d16a181f9/griffelib-2.4.1-py3-none-any.whl", hash = "sha256:76bc562f936ad1ce198d2cf6d0731bd5c92a7d934b69ef828ef22ee0ffdb62ce", size = 172983, upload-time = "2026-10-22T11:19:59.843Z" },
+]
+
+[[package]]
 name = "h11"
 version = "0.16.0"
 source = { registry = "https://pypi.org/simple" }
@@ -2929,12 +2938,16 @@ web = [
 dev = [
     { name = "basedpyright" },
     { name = "boto3-stubs", extra = ["s3"] },
+    { name = "griffelib" },
     { name = "pyrefly" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
     { name = "ruff" },
     { name = "scipy-stubs" },
     { name = "types-psutil" },
+]
+docs = [
+    { name = "griffelib" },
 ]
 
 [package.metadata]
@@ -2968,6 +2981,7 @@ provides-extras = ["web"]
 dev = [
     { name = "basedpyright", specifier = ">=1.20.0" },
     { name = "boto3-stubs", extras = ["s3"], specifier = ">=1.44.16" },
+    { name = "griffelib", specifier = "==2.4.1" },
     { name = "pyrefly", specifier = ">=1.5.0" },
     { name = "pytest", specifier = ">=9.0.0" },
     { name = "pytest-asyncio", specifier = ">=0.24.0" },
@@ -2975,6 +2989,7 @@ dev = [
     { name = "scipy-stubs", specifier = ">=1.18.1.1" },
     { name = "types-psutil", specifier = ">=7.0" },
 ]
+docs = [{ name = "griffelib", specifier = "==2.4.1" }]
 
 [[package]]
 name = "vxl-drivers"

@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
 
   import { goto } from '$app/navigation';
-  import VoxelLogo from '$lib/shell/VoxelLogo.svelte';
+  import { VoxelLogo } from '@voxel/kit';
 
   let failed = $state(false);
 
