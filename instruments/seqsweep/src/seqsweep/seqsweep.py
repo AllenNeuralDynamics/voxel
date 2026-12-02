@@ -220,6 +220,9 @@ class SeqSweep:
                     )
                     await scan_controller.run(direction)
                     await scan_controller.await_movement()
+            self.log.info("Homing after the scan")
+            await scan_controller.go_home()
+            await scan_controller.await_movement()
             self._status = "finished"
         except asyncio.CancelledError:
             await scan_controller.abort()
