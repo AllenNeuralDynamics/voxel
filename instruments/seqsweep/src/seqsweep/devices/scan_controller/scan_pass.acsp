@@ -37,10 +37,6 @@ lc.SetMotionAxes(scan_axis)
 int Channels(8) = (100,0,0,0,0,0,0,0)
 lc.AssignChannels(Channels)
 
-! Disconnect configurable output initially
-lc.SetConfigOut(0, 0, 0)
-
-
 ! --------------------------------------------------------------
 ! MAIN SCAN (One strip)
 ! --------------------------------------------------------------
@@ -65,7 +61,5 @@ lc.LaserDisable()
 VEL(scan_axis) = move_velocity_mm_s
 
 pulse_count = lc.GetPulseCounts(chLine)
-
-lc.SetConfigOut(0, 0, 0)
 lc.Stop()
 STOP
