@@ -34,7 +34,8 @@ coherent-laser = ["coherent-lasers"]
 egrabber-camera = ["egrabber"]
 ximea-camera = ["ximea-python"]
 # pco-camera = ["pco"]
-# Note: Hamamatsu DCAM SDK is bundled in vxl_drivers/cameras/dcam/sdk/
+# Note: Hamamatsu DCAM has no extra: its ctypes binding is in vxl_drivers/cameras/dcam/sdk/, and the DCAM-API
+# runtime (dcamapi.dll) comes from the vendor's installer
 
 [tool.uv.sources]
 coherent-lasers = { url = "https://github.com/AllenNeuralDynamics/coherent-lasers/releases/download/v0.1.0/coherent_lasers-0.1.0-py3-none-any.whl" }
