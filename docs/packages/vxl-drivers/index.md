@@ -20,9 +20,12 @@ operating-system drivers, and vendor runtimes.
 | Hardware                          | Target                                               | Python support                                       |
 | --------------------------------- | ---------------------------------------------------- | ---------------------------------------------------- |
 | Vieworks through Euresys eGrabber | `vxl_drivers.cameras.egrabber.VieworksCamera`        | `egrabber-camera` extra                              |
-| Hamamatsu DCAM cameras            | `vxl_drivers.cameras.dcam.hamamatsu.HamamatsuCamera` | Bundled Python wrapper; native DCAM runtime required |
+| Hamamatsu DCAM cameras            | `vxl_drivers.cameras.dcam.hamamatsu.HamamatsuCamera` | Bundled DCAM-API 4 binding; DCAM runtime required    |
 | PCO sCMOS cameras                 | `vxl_drivers.cameras.pco.PCOCamera`                  | `pco` package installed separately                   |
 | Ximea cameras                     | `vxl_drivers.cameras.ximea.XimeaCamera`              | `ximea-camera` extra                                 |
+
+The Hamamatsu driver's README, `drivers/src/vxl_drivers/cameras/dcam/README.md`, has its configuration, the DCAM
+properties it exposes and notes measured on an ORCA-Flash4.0 V3.
 
 ### Lasers and AOTFs
 
