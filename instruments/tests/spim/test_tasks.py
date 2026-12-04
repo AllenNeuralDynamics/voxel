@@ -44,8 +44,6 @@ def test_a_region_names_its_own_axes(points: list[dict[str, float]], across: tup
     [
         ({"kind": "bounding_box", "points": [{"x": 0, "y": 0}, {"x": 1, "z": 1}]}, "the same 2 stage axes"),
         ({"kind": "bounding_box", "points": [{"x": 0, "y": 0, "z": 0}, {"x": 1, "y": 1, "z": 1}]}, "the same 2"),
-        ({"kind": "bounding_box", "points": [{"x": 0, "y": 0}, {"x": 1, "y": 0}]}, "span both axes"),
-        ({"kind": "convex_hull", "points": [{"x": 0, "y": 0}, {"x": 1, "y": 1}, {"x": 2, "y": 2}]}, "1 line"),
         ({"kind": "explicit_points", "points": [{"x": 0, "y": 0}, {"x": 0, "y": 0}]}, "must be unique"),
     ],
 )

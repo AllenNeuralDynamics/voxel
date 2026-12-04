@@ -21,6 +21,7 @@ from vxlib.issues import Level
 
 from vxl.devices.camera import handle as camera_handle
 from vxl.devices.camera.area import AreaCameraController
+from vxl.devices.camera.simulated.simulated import SimulatedCamera
 from vxl.instrument.folder import InstrumentFolder
 from vxl.records import Acquisition, Records
 from vxl.station.config import StationInfo
@@ -221,6 +222,29 @@ async def test_a_scan_that_fails_keeps_its_frame_count_and_its_closed_image(
     assert (visit.image_status("camera"), visit.location_status("camera")) == ("partial", "available")
 
 
+async def test_a_run_after_a_batch_that_failed_takes_every_frame(
+    stepping: Microscope, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    grab = SimulatedCamera._grab_frame
+    grabs = 0
+
+    def fails_the_second(camera: SimulatedCamera, out: Any) -> None:
+        nonlocal grabs
+        grabs += 1
+        if grabs == 2:
+            raise RuntimeError("the camera lost a frame")
+        grab(camera, out)
+
+    monkeypatch.setattr(SimulatedCamera, "_grab_frame", fails_the_second)
+    first = await stepping.start_acquisition(_STORAGE, "ana", name="first")
+    await _finish(stepping)
+    second = await stepping.start_acquisition(_STORAGE, "ana", name="second")
+    await _finish(stepping)
+
+    assert (await stepping._records.acquisitions.get(first)).status == "failed"
+    assert (await stepping._records.acquisitions.get(second)).status == "completed"
+
+
 @pytest.mark.slow
 async def test_a_camera_that_stops_answering_while_its_image_closes_fails_the_image_and_does_not_hang(
     stepping: Microscope, monkeypatch: pytest.MonkeyPatch
@@ -260,11 +284,21 @@ async def test_a_sweep_takes_every_frame_on_the_stage_pulses(sweeping: Microscop
     assert [visit.image_status("camera") for visit in stored.visits] == ["completed"]
 
 
-async def test_during_a_run_edits_and_device_actions_are_refused_and_a_stop_cancels_it(stepping: Microscope) -> None:
+async def test_during_a_run_its_progress_shows_edits_and_device_actions_are_refused_and_a_stop_cancels_it(
+    stepping: Microscope,
+) -> None:
     acquisition_id = await stepping.start_acquisition(_STORAGE, "ana")
     info = stepping.view.value.activities[0]
     assert isinstance(info, AcquisitionInfo)
     assert info.acquisition_id == acquisition_id
+    shown = stepping.view.value.model_dump(mode="json", include={"activities"})["activities"][0]
+    assert shown == {
+        "kind": "acquisition",
+        "acquisition_id": str(acquisition_id),
+        "visit": 0,
+        "visits": 1,
+        "stopping": False,
+    }
 
     with pytest.raises(RejectedError, match="already running"):
         await stepping.start_acquisition(_STORAGE, "ana")

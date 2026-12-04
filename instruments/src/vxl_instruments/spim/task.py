@@ -49,31 +49,28 @@ def _unique(pairs: list[tuple[float, float]], name: str) -> None:
 
 
 class BoundingBox(FrozenModel):
-    """The smallest rectangle that holds the points."""
+    """The smallest rectangle that holds the points: a line when they share a value on 1 axis, and a point when they
+    are 1 position."""
 
     kind: Literal["bounding_box"]
-    points: list[Point] = Field(min_length=2)
+    points: list[Point] = Field(min_length=1)
 
     @model_validator(mode="after")
     def _check(self) -> Self:
-        pairs = _pairs(self.points)
-        if len({a for a, _ in pairs}) < 2 or len({b for _, b in pairs}) < 2:
-            raise ValueError("bounding-box points must span both axes")
+        _axes(self.points)
         return self
 
 
 class ConvexHull(FrozenModel):
-    """The smallest convex shape that holds the points."""
+    """The smallest convex shape that holds the points: a line when they lie on 1 line, and a point when there is
+    only 1."""
 
     kind: Literal["convex_hull"]
-    points: list[Point] = Field(min_length=3)
+    points: list[Point] = Field(min_length=1)
 
     @model_validator(mode="after")
     def _check(self) -> Self:
-        pairs = _pairs(self.points)
-        _unique(pairs, "convex-hull")
-        if _collinear(pairs):
-            raise ValueError("convex-hull points must not all lie on 1 line")
+        _unique(_pairs(self.points), "convex-hull")
         return self
 
 
@@ -163,12 +160,15 @@ class Region(FrozenModel):
     @cached_property
     def _polygon(self) -> list[_Pair] | None:
         """The outline as a convex polygon on :attr:`across`, counterclockwise, or ``None`` for explicit points,
-        which are no area."""
+        which are no area. A polygon of 1 or 2 corners is a point or a line."""
         pairs = _pairs(self.outline.points)
         match self.outline:
             case BoundingBox():
                 (u0, u1), (v0, v1) = [(min(values), max(values)) for values in zip(*pairs, strict=True)]
                 return [(u0, v0), (u1, v0), (u1, v1), (u0, v1)]
+            case ConvexHull() if len(pairs) < 3 or _collinear(pairs):
+                ends = sorted(pairs)
+                return [ends[0], ends[-1]] if len(ends) > 1 else ends
             case ConvexHull():
                 return [pairs[i] for i in _Hull(np.array(pairs)).vertices]
             case ExplicitPoints():

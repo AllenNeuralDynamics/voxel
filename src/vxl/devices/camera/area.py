@@ -111,6 +111,12 @@ class AreaCameraController(CameraController["AreaCamera"], streaming={"fast": 0.
         self._ram.reserve(self.device.id, weight=1.0)
 
     async def close(self) -> None:
+        # A grab stops the camera as it ends; an image close is left to finish, since it still writes.
+        batch = self._task if self._task_kind == "batch" else None
+        grabs = [task for task in (self._preview_task, batch) if task is not None and not task.done()]
+        for task in grabs:
+            task.cancel()
+        await asyncio.gather(*grabs, return_exceptions=True)
         self._publish_fn = None
         self._live.close()
         for task in self._publish_tasks.values():
@@ -233,7 +239,9 @@ class AreaCameraController(CameraController["AreaCamera"], streaming={"fast": 0.
     def _valid_bits(self) -> ValidBits:
         return PIXEL_FMT_TO_VALID_BITS[cast("PixelFormat", str(self.device.pixel_format))]
 
-    async def _preview_loop(self):
+    async def _preview_loop(self) -> None:
+        """Grab frames for the live view while the mode is PREVIEW. On every way out, stop the camera, free its
+        buffer and go back to IDLE."""
         try:
             while self._mode == CameraMode.PREVIEW:
                 frame, valid_bits = await self._run(lambda: (self.device.grab_frame_owned(), self._valid_bits()))
@@ -245,20 +253,21 @@ class AreaCameraController(CameraController["AreaCamera"], streaming={"fast": 0.
             pass
         except Exception:
             self.log.exception("Preview loop error")
-            self._mode = CameraMode.IDLE
+        finally:
+            if self._mode == CameraMode.PREVIEW:
+                self._mode = CameraMode.IDLE
+            await self._run(self.device.stop)
+            await self._run(self.device.free_buffer)
 
     @failsafe()
-    async def stop_preview(self):
-        if self._mode != CameraMode.PREVIEW:
-            return
-
-        self._mode = CameraMode.IDLE
-        if self._preview_task:
-            await self._preview_task
+    async def stop_preview(self) -> None:
+        if self._preview_task is None or self._preview_task.done():  # none ran, or it ended on an error
             self._preview_task = None
+            return
+        self._mode = CameraMode.IDLE
+        await self._preview_task  # the loop stops the camera as it ends
+        self._preview_task = None
         self._live.cancel_pending()
-        await self._run(self.device.stop)
-        await self._run(self.device.free_buffer)
 
     @action()
     async def open_image(
@@ -423,24 +432,27 @@ class AreaCameraController(CameraController["AreaCamera"], streaming={"fast": 0.
         return self._batch
 
     async def _collect_batch(self, num_frames: int, writer: ImageWriter[WriterSettings, Storage]) -> None:
-        """Grab ``num_frames`` frames into the writer, then stop the camera."""
-        valid_bits = await self._run(self._valid_bits)
-        for _ in range(num_frames):
-            frame = await self._capture_into_writer(writer)
-            if frame is None:  # dropped by the writer: nothing for the live view
+        """Grab ``num_frames`` frames into the writer, then stop the camera, also when the batch fails or is
+        cancelled."""
+        try:
+            valid_bits = await self._run(self._valid_bits)
+            for _ in range(num_frames):
+                frame = await self._capture_into_writer(writer)
+                if frame is None:  # dropped by the writer: nothing for the live view
+                    self._frame_idx += 1
+                    continue
+                try:
+                    self._live.submit_frame(
+                        frame,
+                        self._frame_idx,
+                        valid_bits=valid_bits,
+                    )
+                except Exception:
+                    frame.close()
+                    raise
                 self._frame_idx += 1
-                continue
-            try:
-                self._live.submit_frame(
-                    frame,
-                    self._frame_idx,
-                    valid_bits=valid_bits,
-                )
-            except Exception:
-                frame.close()
-                raise
-            self._frame_idx += 1
-        await self._run(self.device.stop)
+        finally:
+            await self._run(self.device.stop)
 
     async def _capture_into_writer(self, writer: ImageWriter[WriterSettings, Storage]) -> FrameLease | None:
         """Fill and commit one writer frame as one serialized, cancellation-safe device transaction. ``None`` when

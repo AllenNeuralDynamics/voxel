@@ -107,6 +107,24 @@ def test_tiles_that_miss_the_region_are_left_out() -> None:
     assert len(volumes) == 5
 
 
+@pytest.mark.parametrize(
+    ("outline", "stops"),
+    [
+        ({"kind": "bounding_box", "points": [{"x": 5000, "y": 5000}]}, [("5000", "5000")]),
+        ({"kind": "convex_hull", "points": [{"x": 5000, "y": 5000}]}, [("5000", "5000")]),
+        (
+            {"kind": "convex_hull", "points": [{"x": 0, "y": 0}, {"x": 20000, "y": 15000}]},
+            [("2799", "2697"), ("10000", "2697"), ("17201", "12303"), ("10000", "12303")],
+        ),
+    ],
+)
+def test_an_outline_that_is_a_point_or_a_line_gets_the_tiles_it_meets(
+    outline: dict[str, Any], stops: list[tuple[str, str]]
+) -> None:
+    volumes = _plan("z-step.yaml", _EXA, {"outline": outline, "bounds": [0, 100]})
+    assert [stop[1:] for stop in _stops(volumes, "x", "y")] == stops
+
+
 def test_explicit_points_place_1_volume_on_each() -> None:
     points = {"kind": "explicit_points", "points": [{"x": 0, "y": 0}, {"x": 5000, "y": 9000}]}
     volumes = _plan("z-step.yaml", _EXA, {"outline": points, "bounds": [0, 100]})
