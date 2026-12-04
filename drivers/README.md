@@ -23,7 +23,8 @@ runtime, device driver, firmware, or license.
 - [Configure devices in a rig](https://github.com/AllenNeuralDynamics/voxel/blob/main/docs/configuration/devices-and-nodes.md)
 - [Write a driver](https://github.com/AllenNeuralDynamics/voxel/blob/main/docs/development/write-a-driver.md)
 
-Notes beside the code: the [ASI Tiger serial protocol](src/vxl_drivers/tigerhub/ops/README.md) and the
-[ASI Tiger axis checks on a real stage](src/vxl_drivers/axes/README.md).
+Notes beside the code: the [ASI Tiger serial protocol](src/vxl_drivers/tigerhub/ops/README.md), the
+[ASI Tiger axis checks on a real stage](src/vxl_drivers/axes/README.md) and the
+[Thorlabs TSP01B temperature logger](src/vxl_drivers/temperature_sensors/tsp01b/README.md).
 
 vxl-drivers is part of the [Voxel](../) project and is available under its [MIT license](../LICENSE).
