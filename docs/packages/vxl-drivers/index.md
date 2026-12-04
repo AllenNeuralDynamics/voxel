@@ -48,6 +48,17 @@ A laser implements `vxl.devices.light.laser.Laser`. A line of an AOTF, or an AOM
 
 The MPDS calibration command is `vxl-calibrate-mpds`; install the `mpds-calibration` extra for its plots.
 
+### LED drivers
+
+An LED channel implements `vxl.devices.light.laser.Laser`, with its power as the LED's drive current in mA.
+
+| Hardware                             | Target                              | Python support               |
+| ------------------------------------ | ----------------------------------- | ---------------------------- |
+| Thorlabs DC4100 / DC4104 LED driver  | `vxl_drivers.leds.dc4100.DC4100Hub` | Serial support included      |
+| Thorlabs DC4100 / DC4104 LED channel | `vxl_drivers.leds.dc4100.DC4100LED` | One channel of a `DC4100Hub` |
+
+The driver's README, `drivers/src/vxl_drivers/leds/dc4100/README.md`, has its configuration and measured behavior.
+
 ### Power meters
 
 | Hardware                          | Target                                                 | Python support                                      |
