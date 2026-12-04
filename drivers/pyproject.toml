@@ -25,6 +25,8 @@ vxl-calibrate-mpds = "vxl_drivers.modulators.mpds.cli:main"
 thorlabs = ["pylablib>=1.4.5"]
 opto-icc = ["optoICC"]
 opto-kummenberg = ["optoKummenberg"]
+# Piezo drivers
+pi-piezo = ["pipython>=2.14.0"]
 # Power meter drivers
 thorlabs-power-meter = ["pyvisa>=1.16.2"]
 # Laser drivers

@@ -65,6 +65,7 @@ The driver module, `drivers/src/vxl_drivers/power_meters/thorlabs.py`, has setup
 | Micronix MMC-100 controller  | `vxl_drivers.axes.mmc.MMCHub`          | Serial support included                                                |
 | Micronix MMC-100 linear axis | `vxl_drivers.axes.mmc.MMCLinearAxis`   | Moves to positions only (no steps or sweeps); `go_home` after power-on |
 | Thorlabs MFF101 flip mount   | `vxl_drivers.axes.thorlabs.MFF101`     | `thorlabs` extra                                                       |
+| PI E-665 piezo (E-816)       | `vxl_drivers.axes.pi.PIE665Axis`       | `pi-piezo` extra; moves to positions only, with software limits        |
 
 In Python, `TigerXYZStage` groups three constructed axes. Its `raster_scan()` returns a `TigerRasterScan` with X as
 the fast axis and Y as the slow axis; X and Y must share a controller card. To watch a Tiger stage's position live,
