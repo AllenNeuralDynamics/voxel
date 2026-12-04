@@ -1,0 +1,1 @@
+"""Indicator (tower) lights."""

@@ -56,6 +56,17 @@ The MPDS calibration command is `vxl-calibrate-mpds`; install the `mpds-calibrat
 
 The driver module, `drivers/src/vxl_drivers/power_meters/thorlabs.py`, has setup notes and a configuration example.
 
+### Indicator lights
+
+There is no `vxl` contract for indicator lights: the driver is a rigup device of kind `indicator_light`.
+
+| Hardware                             | Target                                                 | Python support                                          |
+| ------------------------------------ | ------------------------------------------------------ | ------------------------------------------------------- |
+| Banner TL50 Pro tower light with USB | `vxl_drivers.indicator_lights.tl50.TL50IndicatorLight` | Windows only; Banner's `Tl50UsbLibraryx64.dll` required |
+
+The driver's README, `drivers/src/vxl_drivers/indicator_lights/tl50/README.md`, has setup notes, a configuration
+example and the measured behaviour of Banner's library.
+
 ### Motion control
 
 | Hardware                     | Target                                 | Python support                                                         |

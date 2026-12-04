@@ -105,6 +105,7 @@ testpaths = [
 ]
 markers = [
     "slow: integration-flavored tests (ZMQ networking, zarr I/O); excluded from pre-push, run in CI",
+    "hardware: needs real hardware attached (skipped unless its env vars are set)",
 ]
 
 [tool.pyrefly]
