@@ -10,6 +10,7 @@ class DeviceType(StrEnum):
     AREA_CAMERA = "area_camera"
     LINE_CAMERA = "line_camera"
     POWER_METER = "power_meter"
+    TEMPERATURE_SENSOR = "temperature_sensor"
     CONTINUOUS_AXIS = "continuous_axis"
     LINEAR_AXIS = "linear_axis"
     ROTATION_AXIS = "rotation_axis"

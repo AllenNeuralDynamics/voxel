@@ -56,6 +56,17 @@ The MPDS calibration command is `vxl-calibrate-mpds`; install the `mpds-calibrat
 
 The driver module, `drivers/src/vxl_drivers/power_meters/thorlabs.py`, has setup notes and a configuration example.
 
+### Temperature sensors
+
+A temperature sensor implements `vxl.devices.temperature_sensor.TemperatureSensor`.
+
+| Hardware                                              | Target                                                           | Python support                                          |
+| ----------------------------------------------------- | ---------------------------------------------------------------- | ------------------------------------------------------- |
+| Thorlabs TSP01 Rev. B temperature and humidity logger | `vxl_drivers.temperature_sensors.tsp01b.TSP01BTemperatureSensor` | Thorlabs TSP01 software (`TLTSPB_64.dll`); Windows only |
+
+The driver README, `drivers/src/vxl_drivers/temperature_sensors/tsp01b/README.md`, has setup notes and the measured
+behaviour of the logger.
+
 ### Motion control
 
 | Hardware                     | Target                                 | Python support                                                         |
