@@ -1,698 +1,326 @@
-# dcam.py : Jun 30, 2021
-#
-# Copyright (C) 2021 Hamamatsu Photonics K.K.. All right reserved.
-#
-# The declarations of classes and functions in this file are subject to change without notice.
+"""Thin adapter over the DCAM-API 4 C interface (declarations in ``dcamapi.py``).
 
-import numpy as np
+The adapter turns ``DCAMERR`` returns into values and ``DCAMError`` exceptions, names properties the way
+DCAM does (``"EXPOSURE TIME"``, ``"OUTPUT TRIGGER SOURCE[1]"``), gives them a typed read/write (a mode
+property reads and writes its value text, e.g. ``"EXTERNAL"``), and wraps the buffer, capture and wait
+calls the frame ring uses. Camera logic lives in the Voxel driver (``hamamatsu.py``) and the ring
+(``ring.py``).
 
-from .dcamapi4 import *
+DCAM is initialised once per process and never uninitialised: ``dcamapi_uninit`` closes every open
+camera, and the camera list is fixed at ``dcamapi_init``.
+"""
 
-# ==== DCAMAPI helper functions ====
+from __future__ import annotations
 
+import ctypes as C
+import threading
+import time
+from dataclasses import dataclass
+from typing import Any
 
-def dcammisc_setupframe(hdcam, bufframe: DCAMBUF_FRAME):
-    """
-    Setup DCAMBUF_FRAME instance based on camera setting with hdcam
+from . import dcamapi as A
 
-    """
-    fValue = c_double()
-    idprop = DCAM_IDPROP.IMAGE_PIXELTYPE
-    err = dcamprop_getvalue(hdcam, idprop, byref(fValue))
-    if not err.is_failed():
-        bufframe.type = int(fValue.value)
-
-        idprop = DCAM_IDPROP.IMAGE_WIDTH
-        err = dcamprop_getvalue(hdcam, idprop, byref(fValue))
-        if not err.is_failed():
-            bufframe.width = int(fValue.value)
-
-            idprop = DCAM_IDPROP.IMAGE_HEIGHT
-            err = dcamprop_getvalue(hdcam, idprop, byref(fValue))
-            if not err.is_failed():
-                bufframe.height = int(fValue.value)
-
-                idprop = DCAM_IDPROP.IMAGE_ROWBYTES
-                err = dcamprop_getvalue(hdcam, idprop, byref(fValue))
-                if not err.is_failed():
-                    bufframe.rowbytes = int(fValue.value)
-
-    return err
+_sdk: SDK | None = None
+_sdk_lock = threading.Lock()
 
 
-def dcammisc_alloc_ndarray(frame: DCAMBUF_FRAME):
-    """
-    Allocate NumPy ndarray based on information of DCAMBUF_FRAME.
-
-    """
-
-    if frame.type == DCAM_PIXELTYPE.MONO16:
-        return np.zeros((frame.height, frame.width), dtype="uint16")
-
-    if frame.type == DCAM_PIXELTYPE.MONO8:
-        return np.zeros((frame.height, frame.width), dtype="uint8")
-
-    return False
+class DCAMError(RuntimeError):
+    def __init__(self, func: str, code: int):
+        self.func = func
+        self.code = int(code)
+        self.name = A.err_name(self.code)
+        super().__init__(f"{func} failed: {self.name} (0x{self.code & 0xFFFFFFFF:08X})")
 
 
-# ==== declare Dcamapi class ====
+@dataclass
+class SDK:
+    lib: Any
+    device_count: int
+
+    def ok(self, func: str, code: int) -> int:
+        if code < 0:
+            raise DCAMError(func, code)
+        return code
 
 
-class Dcamapi:
-    # class instance
-    __lasterr = DCAMERR.SUCCESS  # the last error from functions with dcamapi_ prefix.
-    __bInitialized = False  # Once Dcamapi.init() is called, then True.  Dcamapi.uninit() reset this.
-    __devicecount = 0
-
-    @classmethod
-    def __result(cls, errvalue) -> bool:
-        """
-        Internal use. Keep last error code
-        """
-        if errvalue < 0:
-            cls.__lasterr = errvalue
-            return False
-
-        return True
-
-    @classmethod
-    def lasterr(cls):
-        """
-        Return last error code of Dcamapi member functions
-        """
-        return cls.__lasterr
-
-    @classmethod
-    def init(cls, *initparams):
-        """
-        Initialize dcamapi.
-        Do not call this when Dcam object exists because constructor of Dcam ececute this.
-        After calling close(), call this again if you need to resume measurement.
-
-        Returns:
-            True:   if dcamapi_init() succeeded.
-            False:  if dcamapi_init() returned DCAMERR except SUCCESS.  lasterr() returns the DCAMERR value.
-        """
-        if cls.__bInitialized:
-            return cls.__result(DCAMERR.ALREADYINITIALIZED)  # dcamapi_init() is called. New Error.
-
-        paraminit = DCAMAPI_INIT()
-        err = dcamapi_init(byref(paraminit))
-        cls.__bInitialized = True
-        if cls.__result(err) is False:
-            return False
-
-        cls.__devicecount = paraminit.iDeviceCount
-        return True
-
-    @classmethod
-    def uninit(cls) -> bool:
-        """
-        Uninitlaize dcamapi.
-        After using DCAM-API, call this function to close all resources.
-
-        Returns:
-            True:
-        """
-        if cls.__bInitialized:
-            dcamapi_uninit()
-            cls.__lasterr = DCAMERR.SUCCESS
-            cls.__bInitialized = False
-            cls.__devicecount = 0
-
-        return True
-
-    @classmethod
-    def get_devicecount(cls):
-        """
-        Return number of connected cameras.
-
-        Returns:
-            nDeviceCount
-            False:  if not initialized.
-        """
-        if not cls.__bInitialized:
-            return False
-
-        return cls.__devicecount
+def load(dll: str | None = None) -> SDK:
+    """Load the runtime and initialise DCAM once per process (``dll`` or ``$DCAMAPI_DLL`` override the
+    library path)."""
+    global _sdk
+    with _sdk_lock:
+        if _sdk is not None:
+            return _sdk
+        lib = A.load_library(dll)
+        init = A.DCAMAPI_INIT()
+        code = lib.dcamapi_init(C.byref(init))
+        if code < 0:
+            raise DCAMError("dcamapi_init", code)
+        _sdk = SDK(lib=lib, device_count=int(init.iDeviceCount))
+        return _sdk
 
 
-# ==== Dcam class ====
+def sdk() -> SDK:
+    return _sdk or load()
+
+
+def _getstring(lib: Any, h: Any, which: int) -> str | None:
+    buf = C.create_string_buffer(256)
+    param = A.DCAMDEV_STRING(iString=which, text=C.cast(buf, C.c_char_p), textbytes=256)
+    if lib.dcamdev_getstring(h, C.byref(param)) < 0:
+        return None
+    return buf.value.decode(errors="replace")
+
+
+def parse_serial(camera_id: str | None) -> str:
+    """``"S/N: 303083"`` -> ``"303083"``."""
+    return (camera_id or "").removeprefix("S/N:").strip()
+
+
+def enumerate_devices() -> list[dict[str, str]]:
+    """Cameras DCAM found at init: index, serial, model, bus, versions (read without opening them)."""
+    s = sdk()
+    out = []
+    for i in range(s.device_count):
+        h = C.c_void_p(i)  # DCAM accepts a device index in place of a handle for dcamdev_getstring
+        info = {k.name.lower(): _getstring(s.lib, h, k.value) or "" for k in A.IDSTR}
+        info["index"] = str(i)
+        info["serial"] = parse_serial(info["cameraid"])
+        out.append(info)
+    return out
+
+
+@dataclass
+class Prop:
+    """One DCAM property as the camera reports it now (access and limits can follow other settings)."""
+
+    id: int
+    name: str
+    type: str  # mode, long, real
+    attribute: int
+    unit: str
+    min: float
+    max: float
+    step: float
+    default: float
+
+    def has(self, flag: A.PROPATTR) -> bool:
+        return bool(self.attribute & flag)
+
+    @property
+    def readable(self) -> bool:
+        return self.has(A.PROPATTR.READABLE)
+
+    @property
+    def writable(self) -> bool:
+        return self.has(A.PROPATTR.WRITABLE)
+
+    @property
+    def writable_busy(self) -> bool:
+        """Writable while capturing."""
+        return self.writable and self.has(A.PROPATTR.ACCESSBUSY)
 
 
 class Dcam:
-    def __init__(self, iDevice=0):
-        self.__lasterr = DCAMERR.SUCCESS
-        self.__iDevice = iDevice
-        self.__hdcam = 0
-        self.__hdcamwait = 0
-        self.__bufframe = DCAMBUF_FRAME()
-
-    def __repr__(self) -> str:
-        return "Dcam()"
-
-    def __result(self, errvalue) -> bool:
-        """
-        Internal use. Keep last error code
-        """
-        if errvalue < 0:
-            self.__lasterr = errvalue
-            return False
-
-        return True
-
-    def lasterr(self):
-        """
-        Return last error code.
-        """
-        return self.__lasterr
-
-    def is_opened(self) -> bool:
-        """
-        Check DCAM handle is opened.
-
-        Returns:
-            True:   DCAM handle is opened
-            False:  DCAM handle is not opened
-        """
-        return self.__hdcam != 0
-
-    def dev_open(self, index=-1):
-        """
-        Get HDCAM handle for controling camera.
-        After calling close(), call this again if you need to resume measurement.
-
-        Args:
-            arg1(int): device index
-
-        Returns:
-            True:   if dcamdev_open() succeeded.
-            False:  if dcamdev_open() returned DCAMERR except SUCCESS.  lasterr() returns the DCAMERR value.
-        """
-        if self.is_opened():
-            return self.__result(DCAMERR.ALREADYOPENED)  # instance is already opened. New Error.
-
-        paramopen = DCAMDEV_OPEN()
-        if index >= 0:
-            paramopen.index = index
-        else:
-            paramopen.index = self.__iDevice
-
-        ret = self.__result(dcamdev_open(byref(paramopen)))
-        if ret is False:
-            return False
-
-        self.__hdcam = paramopen.hdcam
-        return True
-
-    def dev_close(self) -> bool:
-        """
-        Close dcam handle.
-        Call this if you need to close the current device.
-
-        Returns:
-            True:
-        """
-        if self.is_opened():
-            self.__close_hdcamwait()
-            dcamdev_close(self.__hdcam)
-            self.__lasterr = DCAMERR.SUCCESS
-            self.__hdcam = 0
-
-        return True
-
-    def dev_getstring(self, idstr):
-        """
-        Get string of device
-
-        Args:
-            arg1(DCAM_IDSTR): string id
-
-        Returns:
-            String
-            False:  error happened.  lasterr() returns the DCAMERR value
-        """
-        hdcam = self.__hdcam if self.is_opened() else self.__iDevice
-
-        paramdevstr = DCAMDEV_STRING()
-        paramdevstr.iString = idstr
-        paramdevstr.alloctext(256)
-
-        ret = self.__result(dcamdev_getstring(hdcam, byref(paramdevstr)))
-        if ret is False:
-            return False
-
-        return paramdevstr.text.decode()
-
-    # dcamprop functions
-
-    def prop_getattr(self, idprop):
-        """
-        Get property attribute
-
-        args:
-            arg1(DCAM_IDPROP): property id
-
-        Returns:
-            DCAMPROP_ATTR
-            if False, error happened.  lasterr() returns the DCAMERR value
-        """
-        if not self.is_opened():
-            return self.__result(DCAMERR.INVALIDHANDLE)  # instance is not opened yet.
-
-        propattr = DCAMPROP_ATTR()
-        propattr.iProp = idprop
-        ret = self.__result(dcamprop_getattr(self.__hdcam, byref(propattr)))
-        if ret is False:
-            return False
-
-        return propattr
-
-    def prop_getvalue(self, idprop):
-        """
-        Get property value
-
-        args:
-            arg1(DCAM_IDPROP): property id
-
-        Returns:
-            double
-            if False, error happened.  lasterr() returns the DCAMERR value
-        """
-        if not self.is_opened():
-            return self.__result(DCAMERR.INVALIDHANDLE)  # instance is not opened yet.
-
-        cDouble = c_double()
-        ret = self.__result(dcamprop_getvalue(self.__hdcam, idprop, byref(cDouble)))
-        if ret is False:
-            return False
-
-        return cDouble.value
-
-    def prop_setvalue(self, idprop, fValue):
-        """
-        Set property value
-
-        args:
-            arg1(DCAM_IDPROP): property id
-            arg2(double): setting value
-
-        Returns:
-            True   success
-            False  error happened.  lasterr() returns the DCAMERR value
-        """
-        if not self.is_opened():
-            return self.__result(DCAMERR.INVALIDHANDLE)  # instance is not opened yet.
-
-        ret = self.__result(dcamprop_setvalue(self.__hdcam, idprop, fValue))
-        return ret is not False
-
-    def prop_setgetvalue(self, idprop, fValue, option=0):
-        """
-        Set and get property value
-
-        args:
-            arg1(DCAM_IDPROP): property id
-            arg2(double): input value for setting and receive actual set value by ref
-
-        Returns:
-            double
-            if False, error happened.  lasterr() returns the DCAMERR value
-        """
-        if not self.is_opened():
-            return self.__result(DCAMERR.INVALIDHANDLE)  # instance is not opened yet.
-
-        cDouble = c_double(fValue)
-        cOption = c_int32(option)
-        ret = self.__result(dcamprop_setgetvalue(self.__hdcam, idprop, byref(cDouble), cOption))
-        if ret is False:
-            return False
-
-        return cDouble.value
-
-    def prop_queryvalue(self, idprop, fValue, option=0):
-        """
-        Query property value
-
-        Args:
-            arg1(DCAM_IDPROP): property id
-            arg2(double): value of property
-
-        Returns:
-            double
-            if False, error happened.  lasterr() returns the DCAMERR value
-        """
-        if not self.is_opened():
-            return self.__result(DCAMERR.INVALIDHANDLE)  # instance is not opened yet.
-
-        cDouble = c_double(fValue)
-        cOption = c_int32(option)
-        ret = self.__result(dcamprop_queryvalue(self.__hdcam, idprop, byref(cDouble), cOption))
-        if ret is False:
-            return False
-
-        return cDouble.value
-
-    def prop_getnextid(self, idprop):
-        """
-        Get next property id
-
-        Args:
-            arg1(DCAM_IDPROP): property id
-
-        Returns:
-            DCAM_IDPROP
-            if False, no more property or error happened.  lasterr() returns the DCAMERR value
-        """
-        if not self.is_opened():
-            return self.__result(DCAMERR.INVALIDHANDLE)  # instance is not opened yet.
-
-        cIdprop = c_int32(idprop)
-        cOption = c_int32(0)  # search next ID
-
-        ret = self.__result(dcamprop_getnextid(self.__hdcam, byref(cIdprop), cOption))
-        if ret is False:
-            return False
-
-        return cIdprop.value
-
-    def prop_getname(self, idprop):
-        """
-        Get name of property
-
-        Args:
-            arg1(DCAM_IDPROP): property id
-
-        Returns:
-            String
-            if False, error happened.  lasterr() returns the DCAMERR value
-        """
-        if not self.is_opened():
-            return self.__result(DCAMERR.INVALIDHANDLE)  # instance is not opened yet.
-
-        textbuf = create_string_buffer(256)
-        ret = self.__result(dcamprop_getname(self.__hdcam, idprop, textbuf, sizeof(textbuf)))
-        if ret is False:
-            return False
-
-        return textbuf.value.decode()
-
-    def prop_getvaluetext(self, idprop, fValue):
-        """
-        Get text of property value
-
-        Args:
-            arg1(DCAM_IDSTR): string id
-            arg2(double): setting value
-
-        Returns:
-            String
-            if False, error happened.  lasterr() returns the DCAMERR value
-        """
-        if not self.is_opened():
-            return self.__result(DCAMERR.INVALIDHANDLE)  # instance is not opened yet.
-
-        paramvaluetext = DCAMPROP_VALUETEXT()
-        paramvaluetext.iProp = idprop
-        paramvaluetext.value = fValue
-        paramvaluetext.alloctext(256)
-
-        ret = self.__result(dcamprop_getvaluetext(self.__hdcam, byref(paramvaluetext)))
-        if ret is False:
-            return False
-
-        return paramvaluetext.text.decode()
-
-    # dcambuf functions
-
-    def buf_alloc(self, nFrame):
-        """
-        Alloc DCAM internal buffer
-
-        Arg:
-            arg1(int): Number of frames
-
-        Returns:
-            True:   buffer is prepared.
-            False:  buffer is not prepared.  lasterr() returns the DCAMERR value
-        """
-        if not self.is_opened():
-            return self.__result(DCAMERR.INVALIDHANDLE)  # instance is not opened yet.
-
-        cFrame = c_int32(nFrame)
-        ret = self.__result(dcambuf_alloc(self.__hdcam, cFrame))
-        if ret is False:
-            return False
-
-        return self.__result(dcammisc_setupframe(self.__hdcam, self.__bufframe))
-
-    def buf_release(self):
-        """
-        Release DCAM internal buffer
-
-        Returns:
-            True:   success
-            False:  error happens during releasing buffer.  lasterr() returns the DCAMERR value
-        """
-        if not self.is_opened():
-            return self.__result(DCAMERR.INVALIDHANDLE)  # instance is not opened yet.
-
-        cOption = c_int32(0)
-        return self.__result(dcambuf_release(self.__hdcam, cOption))
-
-    def buf_getframe(self, iFrame):
-        """
-        Return DCAMBUF_FRAME instance with image data specified by iFrame.
-
-        Arg:
-            arg1(int): Index of target frame
-
-        Returns:
-            (aFrame, npBuf): aFrame is DCAMBUF_FRAME, npBuf is NumPy buffer
-            False:  error happens.  lasterr() returns the DCAMERR value
-        """
-        if not self.is_opened():
-            return self.__result(DCAMERR.INVALIDHANDLE)  # instance is not opened yet.
-
-        npBuf = dcammisc_alloc_ndarray(self.__bufframe)
-        if npBuf is False:
-            return self.__result(DCAMERR.INVALIDPIXELTYPE)
-
-        aFrame = DCAMBUF_FRAME()
-        aFrame.iFrame = iFrame
-
-        aFrame.buf = npBuf.ctypes.data_as(c_void_p)
-        aFrame.rowbytes = self.__bufframe.rowbytes
-        aFrame.type = self.__bufframe.type
-        aFrame.width = self.__bufframe.width
-        aFrame.height = self.__bufframe.height
-
-        ret = self.__result(dcambuf_copyframe(self.__hdcam, byref(aFrame)))
-        if ret is False:
-            return False
-
-        return (aFrame, npBuf)
-
-    def buf_getframedata(self, iFrame):
-        """
-        Return NumPy buffer of image data specified by iFrame.
-
-        Arg:
-            arg1(int): Index of target frame
-
-        Returns:
-            npBuf:  NumPy buffer
-            False:  error happens.  lasterr() returns the DCAMERR value
-        """
-        ret = self.buf_getframe(iFrame)
-        if ret is False:
-            return False
-
-        return ret[1]
-
-    def buf_getlastframedata(self):
-        """
-        Return NumPy buffer of image data of last updated frame
-
-        Returns:
-            npBuf:  NumPy buffer
-            False:  error happens.  lasterr() returns the DCAMERR value
-        """
-        return self.buf_getframedata(-1)
-
-    # dcamcap functions
-
-    def cap_start(self, bSequence=True):
-        """
-        Start capturing
-
-        Arg:
-            arg1(Boolean)  False means SNAPSHOT, others means SEQUENCE
-
-        Returns:
-            True:   start capture
-            False:  error happened.  lasterr() returns the DCAMERR value
-        """
-        if not self.is_opened():
-            return self.__result(DCAMERR.INVALIDHANDLE)  # instance is not opened yet.
-
-        mode = DCAMCAP_START.SEQUENCE if bSequence else DCAMCAP_START.SNAP
-
-        return self.__result(dcamcap_start(self.__hdcam, mode))
-
-    def cap_snapshot(self):
-        """
-        Capture snapshot. Get the frames specified in buf_alloc().
-
-        Returns:
-            True:   start snapshot
-            False:  error happened.  lasterr() returns the DCAMERR value
-        """
-        return self.cap_start(False)
-
-    def cap_stop(self):
-        """
-        Stop capturing
-
-        Returns:
-            True:   stop capture
-            False:  error happened.  lasterr() returns the DCAMERR value
-        """
-        if not self.is_opened():
-            return self.__result(DCAMERR.INVALIDHANDLE)  # instance is not opened yet.
-
-        return self.__result(dcamcap_stop(self.__hdcam))
-
-    def cap_status(self):
-        """
-        Get capture status
-
-        Returns:
-            DCAMCAP_STATUS
-            if False, error happened.  lasterr() returns the DCAMERR value
-        """
-        if not self.is_opened():
-            return self.__result(DCAMERR.INVALIDHANDLE)  # instance is not opened yet.
-
-        cStatus = c_int32()
-        ret = self.__result(dcamcap_status(self.__hdcam, byref(cStatus)))
-        if ret is False:
-            return False
-
-        return cStatus.value
-
-    def cap_transferinfo(self):
-        """
-        Get transfer info
-
-        Args:
-            False
-
-        Returns:
-            DCAMCAP_TRANSFERINFO
-            if False, error happened.  lasterr() returns the DCAMERR value
-        """
-        if not self.is_opened():
-            return self.__result(DCAMERR.INVALIDHANDLE)  # instance is not opened yet.
-
-        paramtransferinfo = DCAMCAP_TRANSFERINFO()
-        ret = self.__result(dcamcap_transferinfo(self.__hdcam, byref(paramtransferinfo)))
-        if ret is False:
-            return False
-
-        return paramtransferinfo
-
-    def cap_firetrigger(self):
-        """
-        Fire software trigger
-
-        Returns:
-            True    Firing trigger was succeeded.
-            if False, error happened.  lasterr() returns the DCAMERR value
-        """
-        if not self.is_opened():
-            return self.__result(DCAMERR.INVALIDHANDLE)  # instance is not opened yet.
-
-        cOption = c_int32(0)
-        ret = self.__result(dcamcap_firetrigger(self.__hdcam, cOption))
-        return ret is not False
-
-    # dcamwait functions
-
-    def __open_hdcamwait(self):
-        """
-        Get HDCAMWAIT handle
-        """
-        if self.__hdcamwait != 0:
-            return True
-
-        paramwaitopen = DCAMWAIT_OPEN()
-        paramwaitopen.hdcam = self.__hdcam
-        ret = self.__result(dcamwait_open(byref(paramwaitopen)))
-        if ret is False:
-            return False
-
-        if paramwaitopen.hwait == 0:
-            return self.__result(DCAMERR.INVALIDWAITHANDLE)
-
-        self.__hdcamwait = paramwaitopen.hwait
-        return True
-
-    def __close_hdcamwait(self) -> bool:
-        """
-        Close HDCAMWAIT handle
-        """
-
-        if self.__hdcamwait == 0:
-            return True
-
-        ret = self.__result(dcamwait_close(self.__hdcamwait))
-        if ret is False:
-            return False
-
-        self.__hdcamwait = 0
-        return True
-
-    def wait_event(self, eventmask, timeout_millisec):
-        """
-        Wait event
-
-        Arg:
-            arg1(DCAMWAIT_CAPEVENT) Event mask to wait
-            arg2(int)   timeout by milliseconds.
-
-        Returns:
-            DCAMWAIT_CAPEVENT: happened event
-            False:  error happened.  lasterr() returns the DCAMERR value
-        """
-        ret = self.__open_hdcamwait()
-        if ret is False:
-            return False
-
-        paramwaitstart = DCAMWAIT_START()
-        paramwaitstart.eventmask = eventmask
-        paramwaitstart.timeout = timeout_millisec
-        ret = self.__result(dcamwait_start(self.__hdcamwait, byref(paramwaitstart)))
-        if ret is False:
-            return False
-
-        return paramwaitstart.eventhappened
-
-    def wait_capevent_frameready(self, timeout_millisec) -> bool:
-        """
-        Wait DCAMWAIT_CAPEVENT.FRAMEREADY event
-
-        Arg:
-            arg1(int)   timeout by milliseconds.
-
-        Returns:
-            True:   wait capture
-            False:  error happened.  lasterr() returns the DCAMERR value
-        """
-        ret = self.wait_event(DCAMWAIT_CAPEVENT.FRAMEREADY, timeout_millisec)
-        if ret is False:
-            return False
-
-        # ret is DCAMWAIT_CAPEVENT.FRAMEREADY
-
-        return True
+    """One open camera, opened by DCAM device index."""
+
+    def __init__(self, index: int):
+        self.sdk = s = sdk()
+        self.lib = s.lib
+        self.index = int(index)
+        param = A.DCAMDEV_OPEN(index=self.index)
+        s.ok("dcamdev_open", self.lib.dcamdev_open(C.byref(param)))
+        self.handle: Any = param.hdcam
+        self.wait_handle: Any = None
+        self.ids: dict[str, int] = {}
+        self.names: dict[int, str] = {}
+        self._discover()
+
+    def _call(self, func: str, *args: Any) -> int:
+        return self.sdk.ok(func, getattr(self.lib, func)(*args))
+
+    def close(self) -> None:
+        if self.handle is None:
+            return
+        if self.wait_handle is not None:
+            self.lib.dcamwait_close(self.wait_handle)
+            self.wait_handle = None
+        self._call("dcamdev_close", self.handle)
+        self.handle = None
+
+    def string_info(self, which: str | A.IDSTR) -> str | None:
+        """A device string (``"MODEL"``, ``"CAMERAID"``, ``"BUS"``, ...); None if the camera has none."""
+        idstr = A.IDSTR[which] if isinstance(which, str) else which
+        return _getstring(self.lib, self.handle, idstr.value)
+
+    # ---- properties ---------------------------------------------------------------------
+    def _discover(self) -> None:
+        """Map every supported property name to its id, array elements included (``NAME[k]``)."""
+        pid = C.c_int32(0)
+        found: list[int] = []
+        while self.lib.dcamprop_getnextid(self.handle, C.byref(pid), A.PROPOPTION.SUPPORT) >= 0 and pid.value:
+            found.append(pid.value)
+        for p in found:
+            self._add(p)
+            a = self._attr(p)
+            if a.iProp_NumberOfElement and a.iPropStep_Element and a.iProp_ArrayBase == p:
+                count = C.c_double(0)
+                if self.lib.dcamprop_getvalue(self.handle, a.iProp_NumberOfElement, C.byref(count)) >= 0:
+                    for k in range(1, int(count.value)):
+                        self._add(p + k * a.iPropStep_Element)
+
+    def _add(self, pid: int) -> None:
+        buf = C.create_string_buffer(64)
+        if self.lib.dcamprop_getname(self.handle, pid, buf, 64) < 0:
+            return
+        name = buf.value.decode(errors="replace")
+        self.ids[name] = pid
+        self.names[pid] = name
+
+    def prop_id(self, prop: str | int) -> int:
+        if isinstance(prop, int):
+            return prop
+        try:
+            return self.ids[prop]
+        except KeyError:
+            raise DCAMError(f"property {prop!r}", A.DCAMERR.INVALIDPROPERTYID) from None
+
+    def _attr(self, pid: int) -> A.DCAMPROP_ATTR:
+        attr = A.DCAMPROP_ATTR(iProp=pid)
+        self._call("dcamprop_getattr", self.handle, C.byref(attr))
+        return attr
+
+    def prop(self, prop: str | int) -> Prop:
+        pid = self.prop_id(prop)
+        a = self._attr(pid)
+        return Prop(
+            id=pid,
+            name=self.names.get(pid, hex(pid)),
+            type=A.PROPTYPES.get(a.attribute & A.PROPTYPE_MASK, "none"),
+            attribute=a.attribute & 0xFFFFFFFF,
+            unit=A.PROPUNITS.get(a.iUnit, ""),
+            min=a.valuemin,
+            max=a.valuemax,
+            step=a.valuestep,
+            default=a.valuedefault,
+        )
+
+    def get_value(self, prop: str | int) -> float:
+        pid = self.prop_id(prop)
+        v = C.c_double(0)
+        self._call("dcamprop_getvalue", self.handle, pid, C.byref(v))
+        return v.value
+
+    def set_value(self, prop: str | int, value: float) -> float:
+        """Write and return the value the camera kept (DCAM rounds to the property's step)."""
+        pid = self.prop_id(prop)
+        v = C.c_double(float(value))
+        self._call("dcamprop_setgetvalue", self.handle, pid, C.byref(v), 0)
+        return v.value
+
+    def text(self, prop: str | int, value: float) -> str | None:
+        """Value text of a mode value, or None if it has none."""
+        pid = self.prop_id(prop)
+        buf = C.create_string_buffer(64)
+        vt = A.DCAMPROP_VALUETEXT(iProp=pid, value=float(value), text=C.cast(buf, C.c_char_p), textbytes=64)
+        if self.lib.dcamprop_getvaluetext(self.handle, C.byref(vt)) < 0:
+            return None
+        return buf.value.decode(errors="replace")
+
+    def entries(self, prop: str | int) -> dict[str, int]:
+        """Value text -> value of every value a mode property offers now, in order."""
+        pid = self.prop_id(prop)
+        a = self._attr(pid)
+        out: dict[str, int] = {}
+        v = C.c_double(a.valuemin)
+        while True:
+            t = self.text(pid, v.value)
+            if t is not None:
+                out[t] = int(v.value)
+            if self.lib.dcamprop_queryvalue(self.handle, pid, C.byref(v), A.PROPOPTION.NEXT) < 0:
+                break
+        return out
+
+    def get(self, prop: str | int) -> Any:
+        """Current value: str for a mode property (its value text), int for a long, float for a real."""
+        p = self.prop(prop)
+        v = self.get_value(p.id)
+        if p.type == "mode":
+            return self.text(p.id, v) or str(int(v))
+        if p.type == "long":
+            return int(v)
+        return v
+
+    def set(self, prop: str | int, value: Any) -> Any:
+        """Write a value (a mode takes its value text or its number) and return what the camera kept."""
+        p = self.prop(prop)
+        if p.type == "mode" and isinstance(value, str):
+            options = self.entries(p.id)
+            if value not in options:
+                raise DCAMError(f"set {p.name}={value!r} (options {list(options)})", A.DCAMERR.INVALIDVALUE)
+            value = options[value]
+        kept = self.set_value(p.id, value)
+        if p.type == "mode":
+            return self.text(p.id, kept) or str(int(kept))
+        return int(kept) if p.type == "long" else kept
+
+    # ---- buffers and capture ------------------------------------------------------------
+    def alloc(self, frames: int) -> None:
+        """Allocate ``frames`` buffer frames in DCAM; frame k of a capture lands in buffer ``k % frames``."""
+        self._call("dcambuf_alloc", self.handle, int(frames))
+
+    def release(self) -> None:
+        self._call("dcambuf_release", self.handle, A.ATTACHKIND_FRAME)
+
+    def lockframe(self, index: int) -> A.DCAMBUF_FRAME:
+        """Pointer, geometry and stamps of buffer frame ``index`` (-1: the newest)."""
+        frame = A.DCAMBUF_FRAME(iFrame=index)
+        self._call("dcambuf_lockframe", self.handle, C.byref(frame))
+        return frame
+
+    def copyframe(self, index: int, dst: int, rowbytes: int, width: int, height: int) -> A.DCAMBUF_FRAME:
+        """Copy buffer frame ``index`` into ``dst`` (``rowbytes`` per row); returns its stamps."""
+        frame = A.DCAMBUF_FRAME(iFrame=index, buf=dst, rowbytes=rowbytes, width=width, height=height)
+        self._call("dcambuf_copyframe", self.handle, C.byref(frame))
+        return frame
+
+    def transferinfo(self) -> tuple[int, int]:
+        """(newest buffer index, frames captured since start)."""
+        info = A.DCAMCAP_TRANSFERINFO(iKind=A.TRANSFERKIND_FRAME)
+        self._call("dcamcap_transferinfo", self.handle, C.byref(info))
+        return info.nNewestFrameIndex, info.nFrameCount
+
+    def status(self) -> A.CAPSTATUS:
+        s = C.c_int32(0)
+        self._call("dcamcap_status", self.handle, C.byref(s))
+        return A.CAPSTATUS(s.value)
+
+    def start(self, sequence: bool = True) -> None:
+        if self.wait_handle is None:
+            param = A.DCAMWAIT_OPEN(hdcam=self.handle)
+            self._call("dcamwait_open", C.byref(param))
+            self.wait_handle = param.hwait
+        self._call("dcamcap_start", self.handle, A.CAPSTART_SEQUENCE if sequence else A.CAPSTART_SNAP)
+
+    def stop(self, settle_s: float = 1.0) -> None:
+        """Stop capturing and wait (up to ``settle_s``) until DCAM leaves BUSY: ``dcamcap_stop`` returns
+        before the capture has wound down, and buffer calls made in between fail with BUSY (measured)."""
+        self._call("dcamcap_stop", self.handle)
+        deadline = time.perf_counter() + settle_s
+        while self.status() == A.CAPSTATUS.BUSY and time.perf_counter() < deadline:
+            time.sleep(0.001)
+
+    def fire_trigger(self) -> None:
+        self._call("dcamcap_firetrigger", self.handle, 0)
+
+    def wait(self, events: int, timeout_ms: int) -> int:
+        """Block until one of ``events`` happens; returns the events that did. Raises DCAMError TIMEOUT or
+        ABORT (``abort_wait`` from another thread)."""
+        if self.wait_handle is None:
+            raise DCAMError("dcamwait_start", A.DCAMERR.INVALIDWAITHANDLE)
+        param = A.DCAMWAIT_START(eventmask=int(events), timeout=int(timeout_ms))
+        self._call("dcamwait_start", self.wait_handle, C.byref(param))
+        return param.eventhappened
+
+    def abort_wait(self) -> None:
+        if self.wait_handle is not None:
+            self.lib.dcamwait_abort(self.wait_handle)
