@@ -24,6 +24,6 @@ runtime, device driver, firmware, or license.
 - [Write a driver](https://github.com/AllenNeuralDynamics/voxel/blob/main/docs/development/write-a-driver.md)
 
 Notes beside the code: the [ASI Tiger serial protocol](src/vxl_drivers/tigerhub/ops/README.md) and the
-[ASI Tiger axis checks on a real stage](src/vxl_drivers/axes/README.md).
+[ASI Tiger and PI E-665 axis checks on a real stage](src/vxl_drivers/axes/README.md).
 
 vxl-drivers is part of the [Voxel](../) project and is available under its [MIT license](../LICENSE).

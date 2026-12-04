@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = ">=3.13"
 resolution-markers = [
     "python_full_version >= '3.14' and sys_platform == 'win32'",
@@ -1806,6 +1806,19 @@ wheels = [
 ]
 
 [[package]]
+name = "pipython"
+version = "2.14.0.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "pyserial" },
+    { name = "pyusb" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/c6/3e/614286272f140d245d3346b9ce57ad2da11019f34315eaa26bf4582a9a67/pipython-2.14.0.0.tar.gz", hash = "sha256:0aa50ef2e103e76cf45f63fd627eac9448f80131035e4e1e1963550fb8d48ce8", size = 1231955, upload-time = "2026-11-20T14:40:52.14Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/fd/ad/8378ebb595a25535ad3c2e270e1e4062a5fded4e6ee1348649e464e9eeff/pipython-2.14.0.0-py3-none-any.whl", hash = "sha256:a302493b518793d6dce9e34324832b35484503c95c7768fe3962be6833fdd8aa", size = 183726, upload-time = "2026-11-20T14:40:50.261Z" },
+]
+
+[[package]]
 name = "plotly"
 version = "6.9.0"
 source = { registry = "https://pypi.org/simple" }
@@ -2699,7 +2712,7 @@ name = "tbb"
 version = "2023.1.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "tcmlib" },
+    { name = "tcmlib", marker = "sys_platform != 'emscripten' and sys_platform != 'win32'" },
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/25/0c/0266c71e3fa50a71db5ce8a1d0807863df3215c5f7b5fe7c98b257561138/tbb-2023.1.0-py2.py3-none-manylinux_2_28_x86_64.whl", hash = "sha256:64ad35241c736a595498f5343abec8eaaa203e9fe0dbdbf4b86d37c5a3ab1d9c", size = 6840282, upload-time = "2026-07-01T15:10:33.348Z" },
@@ -3021,6 +3034,9 @@ opto-icc = [
 opto-kummenberg = [
     { name = "optokummenberg" },
 ]
+pi-piezo = [
+    { name = "pipython" },
+]
 thorlabs = [
     { name = "pylablib" },
 ]
@@ -3039,6 +3055,7 @@ requires-dist = [
     { name = "numpy", specifier = ">=2.3.4" },
     { name = "optoicc", marker = "extra == 'opto-icc'", url = "https://github.com/waltermwaniki/voxel-wheels/releases/download/v1/optoICC-2.0.4922-py3-none-any.whl" },
     { name = "optokummenberg", marker = "extra == 'opto-kummenberg'", url = "https://github.com/waltermwaniki/voxel-wheels/releases/download/v1/optoKummenberg-1.0.4894-py3-none-any.whl" },
+    { name = "pipython", marker = "extra == 'pi-piezo'", specifier = ">=2.14.0" },
     { name = "pydantic", specifier = ">=2.11.9" },
     { name = "pylablib", marker = "extra == 'thorlabs'", specifier = ">=1.4.5" },
     { name = "pyserial", specifier = ">=3.5" },
@@ -3049,7 +3066,7 @@ requires-dist = [
     { name = "vxlib", editable = "vxlib" },
     { name = "ximea-python", marker = "extra == 'ximea-camera'", url = "https://github.com/adamkglaser/ximea-python/releases/download/v4.29.10/ximea_python-4.29.10-py3-none-any.whl" },
 ]
-provides-extras = ["thorlabs", "opto-icc", "opto-kummenberg", "thorlabs-power-meter", "mpds-calibration", "coherent-laser", "egrabber-camera", "ximea-camera"]
+provides-extras = ["thorlabs", "opto-icc", "opto-kummenberg", "pi-piezo", "thorlabs-power-meter", "mpds-calibration", "coherent-laser", "egrabber-camera", "ximea-camera"]
 
 [[package]]
 name = "vxl-instruments"
