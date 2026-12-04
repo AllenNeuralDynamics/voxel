@@ -45,6 +45,7 @@ The format follows https://keepachangelog.com/en/1.1.0/, and the versions follow
   station's records.
 - `VOXEL_HOME` moves the whole Voxel folder; a machine-wide RAM budget is shared by the processes on 1 computer.
 - ome-zarr-writer: a writer can drop whole batches when every slot is busy, and reports the dropped frames.
+- vxl-drivers: the Thorlabs DC4100 / DC4104 four-channel LED driver, each channel a light source with its power in mA.
 
 ### Changed
 
