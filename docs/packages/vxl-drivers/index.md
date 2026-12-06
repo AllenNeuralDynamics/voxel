@@ -60,17 +60,20 @@ The MPDS calibration command is `vxl-calibrate-mpds`; install the `mpds-calibrat
 
 ### Motion control
 
-| Hardware                     | Target                                 | Python support                                                         |
-| ---------------------------- | -------------------------------------- | ---------------------------------------------------------------------- |
-| [ASI Tiger controller]       | `vxl_drivers.tigerhub.TigerHub`        | Serial support included                                                |
-| [ASI Tiger linear axis]      | `vxl_drivers.axes.asi.TigerLinearAxis` | Configured with a `TigerHub`                                           |
-| Micronix MMC-100 controller  | `vxl_drivers.axes.mmc.MMCHub`          | Serial support included                                                |
-| Micronix MMC-100 linear axis | `vxl_drivers.axes.mmc.MMCLinearAxis`   | Moves to positions only (no steps or sweeps); `go_home` after power-on |
-| [PI E-665 piezo (E-816)]     | `vxl_drivers.axes.pi.PIE665Axis`       | `pi-piezo` extra and PI’s E-816 DLL for Windows                         |
-| Thorlabs MFF101 flip mount   | `vxl_drivers.axes.thorlabs.MFF101`     | `thorlabs` extra                                                       |
+| Hardware                                 | Target                                     | Python support                                                         |
+| ---------------------------------------- | ------------------------------------------ | ---------------------------------------------------------------------- |
+| [ASI Tiger controller]                   | `vxl_drivers.tigerhub.TigerHub`            | Serial support included                                                |
+| [ASI Tiger linear axis]                  | `vxl_drivers.axes.asi.TigerLinearAxis`     | Configured with a `TigerHub`                                           |
+| Micronix MMC-100 controller              | `vxl_drivers.axes.mmc.MMCHub`              | Serial support included                                                |
+| Micronix MMC-100 linear axis             | `vxl_drivers.axes.mmc.MMCLinearAxis`       | Moves to positions only (no steps or sweeps); `go_home` after power-on |
+| [Newport Agilis AG-UC2 / AG-UC8][Agilis] | `vxl_drivers.axes.agilis.AgilisHub`        | Serial support included                                                |
+| [Newport Agilis AG-LS25 stage][Agilis]   | `vxl_drivers.axes.agilis.AgilisLinearAxis` | Open loop; moves to positions only; `home` after power-on              |
+| [PI E-665 piezo (E-816)]                 | `vxl_drivers.axes.pi.PIE665Axis`           | `pi-piezo` extra and PI’s E-816 DLL for Windows                        |
+| Thorlabs MFF101 flip mount               | `vxl_drivers.axes.thorlabs.MFF101`         | `thorlabs` extra                                                       |
 
 [ASI Tiger controller]: ../../../drivers/src/vxl_drivers/tigerhub/ops/README.md
 [ASI Tiger linear axis]: ../../../drivers/src/vxl_drivers/axes/README.md
+[Agilis]: ../../../drivers/src/vxl_drivers/axes/agilis/README.md
 [PI E-665 piezo (E-816)]: ../../../drivers/src/vxl_drivers/axes/pi/README.md
 
 ## Vendor extras

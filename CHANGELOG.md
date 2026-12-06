@@ -51,6 +51,7 @@ The format follows https://keepachangelog.com/en/1.1.0/, and the versions follow
 - **Hamamatsu Camera:** Rewrote the driver with a new DCAM-API 4 binding, expanded readout and trigger controls,
   and dropped-frame reporting. Tested full-frame 8-, 12-, and 16-bit acquisition on an ORCA-Flash4.0 V3
   (C13440-20CU) over USB 3.
+- **Newport Agilis AG-LS25:** Added open-loop stage positioning in µm with AG-UC2 and AG-UC8 controllers.
 - **PI E-665 piezo:** Added closed-loop stage positioning over USB and RS-232 with the `pi-piezo` extra.
 
 ### Changed
