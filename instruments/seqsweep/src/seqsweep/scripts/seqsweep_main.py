@@ -100,16 +100,15 @@ def main():
     seqsweep = SeqSweepRpc(SeqSweep(config))
     seqsweep.open()
 
-    server = ZMQServer(
-        instances={"seqsweep": seqsweep},
-        config=config.router_server_api.model_dump(),
-        **config.router_server_kwargs.model_dump(),
-    )
-
-    logger.info("SeqSweep ZMQ Server started!")
-    server.run()
-
+    server: ZMQServer | None = None
     try:
+        server = ZMQServer(
+            instances={"seqsweep": seqsweep},
+            config=config.router_server_api.model_dump(),
+            **config.router_server_kwargs.model_dump(),
+        )
+        logger.info("SeqSweep ZMQ Server started!")
+        server.run()
         while not server.context.closed:
             time.sleep(1)
     except KeyboardInterrupt:
@@ -118,7 +117,8 @@ def main():
         try:
             seqsweep.close()  # stop the hardware first: a pending RPC (such as a wait for motion) must not delay it
         finally:
-            server.close(wait=False)  # do not join workers still waiting on the stopped instrument
+            if server is not None:  # the server may have failed to start
+                server.close(wait=False)  # do not join workers still waiting on the stopped instrument
 
 
 if __name__ == "__main__":
