@@ -58,7 +58,10 @@ class AcsController(ScanController):
             self._load_home()
             self._load_lci_off()
         except Exception:
-            self.close()
+            try:
+                self.close()
+            except Exception:
+                self.log.exception("ACS close after failed start also failed")
             raise
 
     # -- library and connection -------------------------------------------------------------------------------
