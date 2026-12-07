@@ -70,8 +70,8 @@ class SeqSweepInstrumentDefaults(FrozenModel):
         ...,
         description="Scan-axis range kept clear of the chamber edges; a job's scan range is checked against it",
     )
-    max_line_rate_hz: float | None = Field(
-        default=None, gt=0, description="Camera line rate limit; keep in step with the camera config"
+    max_line_rate_hz: float = Field(
+        ..., gt=0, description="Camera line rate limit; keep in step with the camera config"
     )
     # TODO: lasers, passes
 

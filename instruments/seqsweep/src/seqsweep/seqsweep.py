@@ -179,7 +179,7 @@ class SeqSweep:
                 f"scan_margin_mm {job.scan_margin_mm:g} exceeds "
                 f"chamber_edge_margin_mm {defaults.chamber_edge_margin_mm:g}"
             )
-        if defaults.max_line_rate_hz is not None and job.line_rate_hz > defaults.max_line_rate_hz:
+        if job.line_rate_hz > defaults.max_line_rate_hz:
             raise ValueError(
                 f"line rate {job.line_rate_hz:g} Hz exceeds max_line_rate_hz {defaults.max_line_rate_hz:g}"
             )
