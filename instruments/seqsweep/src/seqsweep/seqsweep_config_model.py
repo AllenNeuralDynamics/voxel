@@ -66,8 +66,8 @@ class SeqSweepInstrumentDefaults(FrozenModel):
         gt=0,
         description="Clearance between the safe X range and the chamber edge; a job's scan_margin_mm must fit in it",
     )
-    scan_safe_range_mm: tuple[float, float] | None = Field(
-        default=None,
+    scan_safe_range_mm: tuple[float, float] = Field(
+        ...,
         description="Scan-axis range kept clear of the chamber edges; a job's scan range is checked against it",
     )
     max_line_rate_hz: float | None = Field(
@@ -77,7 +77,7 @@ class SeqSweepInstrumentDefaults(FrozenModel):
 
     @model_validator(mode="after")
     def _check_safe_range(self) -> Self:
-        if self.scan_safe_range_mm is not None and self.scan_safe_range_mm[0] >= self.scan_safe_range_mm[1]:
+        if self.scan_safe_range_mm[0] >= self.scan_safe_range_mm[1]:
             raise ValueError("scan_safe_range_mm must be [min, max]")
         return self
 

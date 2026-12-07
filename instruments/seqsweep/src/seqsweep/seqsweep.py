@@ -168,13 +168,12 @@ class SeqSweep:
                     f"chamber {chamber}: {job.num_strips} strips end at {end_mm:.3f} mm, past the next chamber's start "
                     f"{next_start_mm:g} mm; at most {max(fit, 0)} strips fit"
                 )
-        if defaults.scan_safe_range_mm is not None:
-            low_mm, high_mm = defaults.scan_safe_range_mm
-            if job.scan_start_mm < low_mm or job.scan_end_mm > high_mm:
-                raise ValueError(
-                    f"scan {job.scan_start_mm:g}..{job.scan_end_mm:g} mm is outside scan_safe_range_mm "
-                    f"[{low_mm:g}, {high_mm:g}]"
-                )
+        low_mm, high_mm = defaults.scan_safe_range_mm
+        if job.scan_start_mm < low_mm or job.scan_end_mm > high_mm:
+            raise ValueError(
+                f"scan {job.scan_start_mm:g}..{job.scan_end_mm:g} mm is outside scan_safe_range_mm "
+                f"[{low_mm:g}, {high_mm:g}]"
+            )
         if job.scan_margin_mm > defaults.chamber_edge_margin_mm:
             raise ValueError(
                 f"scan_margin_mm {job.scan_margin_mm:g} exceeds "
