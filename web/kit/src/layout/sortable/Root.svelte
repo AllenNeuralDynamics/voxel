@@ -20,6 +20,8 @@
     threshold?: number;
     /** Layout and padding of the sortable list, inside the scroll viewport. */
     class?: string;
+    /** Layout of the box around each entry, which the list moves when the order changes. */
+    itemClass?: string;
     /** Sizing, borders, and positioning of the outer scroll container. */
     containerClass?: string;
     /**
@@ -39,6 +41,7 @@
     layout = 'vertical',
     threshold = 4,
     class: className = '',
+    itemClass = '',
     containerClass = '',
     scroll = true,
     ariaLabel = 'Sortable list',
@@ -66,7 +69,7 @@
 {#snippet entries()}
   <div class={className}>
     {#each list.items as entry, index (list.key(entry))}
-      <div animate:flip={{ duration: flipDuration }}>
+      <div class={itemClass} animate:flip={{ duration: flipDuration }}>
         {@render item(entry, index)}
       </div>
     {/each}

@@ -31,7 +31,6 @@
     e: 'ew-resize',
     w: 'ew-resize'
   };
-  const MIN_UM = 1;
   // A handle is drawn this wide, and clicks land within HIT_PX of its middle.
   const HANDLE_PX = 5;
   const HIT_PX = 12;
@@ -60,10 +59,10 @@
     const node = event.target;
     const point = plane.unproject({ x: node.x() + HANDLE_PX / 2, y: node.y() + HANDLE_PX / 2 });
     const next = { ...(dragging ?? saved) };
-    if (key.includes('w')) next.minX = Math.min(point.x, next.maxX - MIN_UM);
-    if (key.includes('e')) next.maxX = Math.max(point.x, next.minX + MIN_UM);
-    if (key.includes('s')) next.minY = Math.min(point.y, next.maxY - MIN_UM);
-    if (key.includes('n')) next.maxY = Math.max(point.y, next.minY + MIN_UM);
+    if (key.includes('w')) next.minX = Math.min(point.x, next.maxX);
+    if (key.includes('e')) next.maxX = Math.max(point.x, next.minX);
+    if (key.includes('s')) next.minY = Math.min(point.y, next.maxY);
+    if (key.includes('n')) next.maxY = Math.max(point.y, next.minY);
     dragging = next;
   }
 

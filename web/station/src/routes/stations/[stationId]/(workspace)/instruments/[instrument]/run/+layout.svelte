@@ -5,7 +5,7 @@
   import { page as current } from '$app/state';
   import { getInstrumentSelection, provideOutlineFocus, useAppBar } from '$lib/context.svelte';
   import { LinearAxis } from '$lib/core/device.svelte';
-  import { SpimInstrument, SpimSession, type SpimTask } from '$lib/core/spim.svelte';
+  import { OUTLINE_LABELS, type OutlineKind, SpimInstrument, SpimSession, type SpimTask } from '$lib/core/spim.svelte';
   import type { SpecimenAxis } from '$lib/core/types';
   import StageView from '$lib/features/stage/StageView.svelte';
   import { Button, buttonVariants, Dialog, DropdownMenu } from '@voxel/kit';
@@ -18,8 +18,6 @@
   let { children }: LayoutProps = $props();
 
   const AXES: SpecimenAxis[] = ['x', 'y', 'z'];
-  // A new task's depth on the scan axis when no other task gives one.
-  const DEPTH_UM = 100;
 
   const selection = getInstrumentSelection();
   const name = $derived(current.params.instrument ?? '');
@@ -35,8 +33,6 @@
   const session = $derived(selection.session instanceof SpimSession ? selection.session : undefined);
   const tasks = $derived(spim?.state.get('plan') ?? []);
   const running = $derived(session?.acquisition !== undefined);
-  const scanAxis = $derived(spim?.config?.scan.axis);
-  const tiled = $derived(AXES.filter((axis) => axis !== scanAxis));
   const stageAt = $derived.by(() => {
     const config = spim?.config;
     if (!config || !session) return undefined;
@@ -63,44 +59,25 @@
             { label: taskId, items: tasks.map((task) => ({ label: task.id, href: taskHref(task.id) })) }
           ],
     actions: [
-      taskId === undefined
-        ? { bar: addBar, menu: addItems }
-        : {
-            label: 'Delete',
-            icon: Trash,
-            danger: true,
-            disabled: !session || running,
-            onclick: () => (confirming = true)
-          },
+      ...(taskId === undefined
+        ? []
+        : [
+            {
+              label: 'Delete',
+              icon: Trash,
+              danger: true,
+              disabled: !session || running,
+              onclick: () => (confirming = true)
+            }
+          ]),
+      { bar: addBar, menu: addItems },
       ...(controls ? [{ bar: controls }] : [])
     ]
   }));
 
-  /** At the stage: 1 tile of the active profile around it, or the stage position as 1 point. */
-  async function add(kind: 'area' | 'position'): Promise<void> {
-    if (!session || !stageAt || scanAxis === undefined) return;
-    const at = stageAt;
-    const [a, b] = tiled;
-    let points;
-    if (kind === 'area') {
-      const tile = session.newTaskTile;
-      const spanA = tile?.[a];
-      const spanB = tile?.[b];
-      if (!spanA || !spanB) return;
-      points = [
-        { [a]: at[a] + spanA[0], [b]: at[b] + spanB[0] },
-        { [a]: at[a] + spanA[1], [b]: at[b] + spanB[1] }
-      ];
-    } else {
-      points = [{ [a]: at[a], [b]: at[b] }];
-    }
-    const last = tasks.at(-1)?.region.bounds;
-    const depth = last ? Math.abs(last[1] - last[0]) : DEPTH_UM;
-    const task = session.draftTask(kind === 'area' ? 'bounding_box' : 'explicit_points', points, [
-      at[scanAxis],
-      at[scanAxis] + depth
-    ]);
-    if (!task) return;
+  async function add(kind: OutlineKind): Promise<void> {
+    const task = stageAt && session?.draftTask(kind, stageAt);
+    if (!session || !task) return;
     await session.addTask(task);
     await goto(taskHref(task.id));
   }
@@ -128,18 +105,21 @@
 {/snippet}
 
 {#snippet addItems()}
-  <DropdownMenu.Item disabled={!canAdd || !session?.newTaskTile} onclick={() => reportFailure(add('area'))}>
-    Area of 1 tile
-  </DropdownMenu.Item>
-  <DropdownMenu.Item disabled={!canAdd} onclick={() => reportFailure(add('position'))}>
-    Stage position
-  </DropdownMenu.Item>
+  <DropdownMenu.Label>At the stage position</DropdownMenu.Label>
+  {#each Object.entries(OUTLINE_LABELS) as [kind, label] (kind)}
+    <DropdownMenu.Item
+      disabled={!canAdd || !stageAt || !session?.draftTask(kind as OutlineKind, stageAt)}
+      onclick={() => reportFailure(add(kind as OutlineKind))}
+    >
+      {label}
+    </DropdownMenu.Item>
+  {/each}
 {/snippet}
 
 <Dialog.Root bind:open={confirming}>
   <Dialog.Content size="sm" showCloseButton={false}>
     <Dialog.Header>
-      <Dialog.Title>Delete task <span class="font-mono">{taskId}</span></Dialog.Title>
+      <Dialog.Title>Delete task “{taskId}”</Dialog.Title>
     </Dialog.Header>
     <Dialog.Footer>
       <Button variant="secondary" onclick={() => (confirming = false)}>Cancel</Button>

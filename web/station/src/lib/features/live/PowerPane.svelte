@@ -5,7 +5,6 @@
   import { Button } from '@voxel/kit';
   import { cn } from '@voxel/kit/cn';
   import { wavelengthToColor } from '@voxel/kit/colors';
-  import { displayName } from '@voxel/kit/format';
 
   import type { PageLink } from './live-dock.svelte';
 
@@ -38,9 +37,8 @@
 <!-- The frame of a row for a modulator or a shutter: its name, whether it passes light, and its power. -->
 {#snippet gateFrame(gate: Modulator | Shutter, nested: boolean, passes: boolean, state: string, power: string)}
   <div role="row" class="col-span-3 grid grid-cols-subgrid">
-    <span role="rowheader" class={cn('truncate py-0.5 text-fg-muted', nested && 'pl-4.5')} title={displayName(gate.id)}
-      ><a {...pageLink(`devices/${encodeURIComponent(gate.id)}`)} class="hover:text-fg hover:underline"
-        >{displayName(gate.id)}</a
+    <span role="rowheader" class={cn('truncate py-0.5 text-fg-muted', nested && 'pl-4.5')} title={gate.id}
+      ><a {...pageLink(`devices/${encodeURIComponent(gate.id)}`)} class="hover:text-fg hover:underline">{gate.id}</a
       ></span
     >
     <span role="cell" class={cn('py-0.5', !passes && 'text-fg-muted')}>{state}</span>
@@ -90,14 +88,14 @@
         <a
           {...pageLink(`devices/${encodeURIComponent(beam.source.id)}`)}
           class="truncate hover:underline"
-          title={displayName(beam.source.id)}>{displayName(beam.source.id)}</a
+          title={beam.source.id}>{beam.source.id}</a
         >
       </span>
       <span role="cell" class={cn('py-0.5', !beam.source.isOn && 'text-fg-muted')}>
         {#if !beam.source.isOn}
           Off
         {:else if beam.blockedBy}
-          <span title="Blocked by {displayName(beam.blockedBy.id)}">Blocked</span>
+          <span title="Blocked by {beam.blockedBy.id}">Blocked</span>
         {:else}
           On
         {/if}

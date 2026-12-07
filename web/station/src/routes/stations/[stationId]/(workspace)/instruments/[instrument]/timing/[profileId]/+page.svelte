@@ -740,7 +740,7 @@ end and the duration. A grip that is not `shown` appears under the pointer. -->
 >
   {#snippet view()}
     {#if profile && generators.length === 0}
-      <div class="grid h-full place-items-center text-sm text-fg-muted">This profile plays no timeline.</div>
+      <div class="grid h-full place-items-center text-sm text-fg-muted">No timeline</div>
     {:else}
       <ContextMenu.Root>
         <ContextMenu.Trigger>
@@ -801,9 +801,9 @@ end and the duration. A grip that is not `shown` appears under the pointer. -->
                   >
                     <button
                       type="button"
-                      class={['truncate px-3 text-left font-medium', problems.length > 0 && 'text-danger']}
+                      class={['truncate px-3 text-left font-medium', problems.length > 0 && 'text-danger-fg']}
                       aria-pressed={on}
-                      onclick={() => pick(group.generator)}>{displayName(group.generator)}</button
+                      onclick={() => pick(group.generator)}>{group.generator}</button
                     >
                     <svg
                       class="min-w-0 overflow-hidden"
@@ -850,8 +850,8 @@ end and the duration. A grip that is not `shown` appears under the pointer. -->
                       <button
                         type="button"
                         class={[
-                          'truncate px-3 text-left font-mono',
-                          lane.problems.length > 0 ? 'text-danger' : lane.signal ? 'text-fg' : 'text-fg-faint'
+                          'truncate px-3 text-left',
+                          lane.problems.length > 0 ? 'text-danger-fg' : lane.signal ? 'text-fg' : 'text-fg-faint'
                         ]}
                         aria-pressed={laneOn}
                         onclick={() => pick(group.generator, lane.wire.name)}>{lane.wire.name}</button
@@ -935,7 +935,7 @@ end and the duration. A grip that is not `shown` appears under the pointer. -->
 
 {#snippet problemLines(problems: Problem[])}
   {#each problems as problem (problem.code + problem.loc.join('.'))}
-    <p class={['text-sm', problem.level === 'warning' ? 'text-warning' : 'text-danger']}>{problem.msg}</p>
+    <p class={['text-sm', problem.level === 'warning' ? 'text-warning-fg' : 'text-danger-fg']}>{problem.msg}</p>
   {/each}
 {/snippet}
 
@@ -946,8 +946,7 @@ end and the duration. A grip that is not `shown` appears under the pointer. -->
     {#snippet heading()}
       <a
         class="hover:underline"
-        href={selection.href(instrument?.name ?? '', `devices/${encodeURIComponent(generator)}`)}
-        >{displayName(generator)}</a
+        href={selection.href(instrument?.name ?? '', `devices/${encodeURIComponent(generator)}`)}>{generator}</a
       >
     {/snippet}
     {#snippet trailing()}<span class="text-sm text-fg-muted">Signal generator</span>{/snippet}
@@ -988,11 +987,11 @@ end and the duration. A grip that is not `shown` appears under the pointer. -->
               {@const signal = timeline.signals[wire.name]}
               <tr>
                 <td>
-                  <button type="button" class="font-mono hover:underline" onclick={() => pick(generator, wire.name)}
+                  <button type="button" class="hover:underline" onclick={() => pick(generator, wire.name)}
                     >{wire.name}</button
                   >
                 </td>
-                <td class={signal ? '' : 'text-fg-muted'}>{signal ? displayName(signal.kind) : 'None'}</td>
+                <td class={signal ? '' : 'text-fg-faint'}>{signal ? displayName(signal.kind) : '–'}</td>
               </tr>
             {/each}
           </tbody>
@@ -1069,7 +1068,7 @@ end and the duration. A grip that is not `shown` appears under the pointer. -->
   <Section>
     {#snippet heading()}
       <a
-        class="font-mono hover:underline"
+        class="hover:underline"
         href={selection.href(instrument?.name ?? '', `wires?wire=${encodeURIComponent(`${generator}.${wire.name}`)}`)}
         >{wire.name}</a
       >
@@ -1195,9 +1194,11 @@ end and the duration. A grip that is not `shown` appears under the pointer. -->
               <td>
                 {#if !end}
                   <Button
-                    variant="ghost"
+                    variant="quiet"
                     size="icon-sm"
+                    class="text-fg-muted hover:text-danger-fg"
                     aria-label="Remove the point"
+                    title="Remove the point"
                     disabled={!editable}
                     onclick={() => save(points.filter((_, at) => at !== index))}
                   >
@@ -1271,9 +1272,11 @@ end and the duration. A grip that is not `shown` appears under the pointer. -->
                 {/each}
                 <td>
                   <Button
-                    variant="ghost"
+                    variant="quiet"
                     size="icon-sm"
+                    class="text-fg-muted hover:text-danger-fg"
                     aria-label="Remove the row"
+                    title="Remove the row"
                     disabled={!editable || rows.length <= 2}
                     onclick={() => save({ rows: rows.filter((_, at) => at !== index) })}
                   >

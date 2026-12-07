@@ -61,13 +61,18 @@ class Rig:
 
         await self._build_all_devices()
 
-        device_count = sum(len(n.devices) for n in self._nodes.values())
+        devices = sum(len(n.devices) for n in self._nodes.values())
+        nodes = len(self._nodes)
+        errors = len(self._build_errors)
         self._log.info(
-            "Rig '%s' open: %d devices across %d nodes (%d build errors)",
+            "Rig '%s' open: %d %s on %d %s, %d build %s",
             self.name,
-            device_count,
-            len(self._nodes),
-            len(self._build_errors),
+            devices,
+            "device" if devices == 1 else "devices",
+            nodes,
+            "node" if nodes == 1 else "nodes",
+            errors,
+            "error" if errors == 1 else "errors",
         )
 
     async def close(self) -> None:

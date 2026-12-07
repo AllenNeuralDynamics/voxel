@@ -3,6 +3,7 @@
   import { page } from '$app/state';
   import { getInstrumentSelection, getVoxelStation } from '$lib/context.svelte';
   import type { AcquisitionStatus, AcquisitionSummary } from '$lib/core/records';
+  import { STATUS_TONES } from '$lib/ui/levels';
   import { Button, Select } from '@voxel/kit';
   import { reportFailure } from '@voxel/kit/failures';
   import { displayName } from '@voxel/kit/format';
@@ -14,14 +15,6 @@
   const STATUSES: AcquisitionStatus[] = ['running', 'completed', 'failed', 'cancelled', 'interrupted'];
   const SPANS = { any: 'Any time', today: 'Today', week: 'Last 7 days', month: 'Last 30 days' } as const;
   const DAYS: Record<keyof typeof SPANS, number | null> = { any: null, today: 0, week: 6, month: 29 };
-  const TONES: Record<AcquisitionStatus, string> = {
-    preparing: 'bg-fg-faint',
-    running: 'bg-accent-fg',
-    completed: 'bg-success-fg',
-    failed: 'bg-danger-fg',
-    cancelled: 'bg-fg-faint',
-    interrupted: 'bg-warning-fg'
-  };
 
   const station = getVoxelStation();
   const selection = getInstrumentSelection();
@@ -34,6 +27,7 @@
   let items = $state<AcquisitionSummary[]>([]);
   let next = $state<string | null>(null);
   let loaded = $state(false);
+  const empty = $derived(loaded && items.length === 0 && picked === undefined);
 
   const query = $derived.by(() => {
     if (instrumentId === undefined) return undefined;
@@ -94,12 +88,19 @@
   );
 </script>
 
+<!-- With no acquisitions there is nothing to show at the right, so the list takes the whole width. -->
 <div class="@container/history h-full min-h-0">
-  <div class="grid h-full min-h-0 grid-cols-[minmax(0,1fr)] @[59rem]/history:grid-cols-[22rem_minmax(0,1fr)]">
+  <div
+    class={[
+      'grid h-full min-h-0 grid-cols-[minmax(0,1fr)]',
+      !empty && '@[59rem]/history:grid-cols-[22rem_minmax(0,1fr)]'
+    ]}
+  >
     <nav
       aria-label="Acquisitions"
       class={[
-        'page-body min-h-0 border-line-faint pt-3 @[59rem]/history:border-r',
+        'page-body min-h-0 border-line-faint pt-3',
+        !empty && '@[59rem]/history:border-r',
         picked !== undefined && 'hidden @[59rem]/history:block'
       ]}
     >
@@ -139,10 +140,10 @@
                   >{new Date(item.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time
                 >
                 <span class="flex items-center gap-1.5 text-sm text-fg-muted">
-                  <span class={['size-2 rounded-full', TONES[item.status]]} aria-hidden="true"></span>
+                  <span class={['size-2 rounded-full', STATUS_TONES[item.status]]} aria-hidden="true"></span>
                   {displayName(item.status)}
                 </span>
-                <span class="col-span-full truncate font-mono text-sm text-fg-muted">
+                <span class="col-span-full truncate text-sm text-fg-muted">
                   {item.tasks?.join(', ') ?? ''}
                 </span>
               </a>
@@ -158,7 +159,8 @@
         >
       {/if}
     </nav>
-    <div class={['min-h-0 min-w-0', picked === undefined && 'hidden @[59rem]/history:block']}>
+    <!-- Still rendered when empty, since the page sets the app bar. -->
+    <div class={['min-h-0 min-w-0', empty ? 'hidden' : picked === undefined && 'hidden @[59rem]/history:block']}>
       {@render children()}
     </div>
   </div>

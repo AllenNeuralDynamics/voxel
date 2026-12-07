@@ -1,7 +1,6 @@
 <script lang="ts">
   import { getLiveView } from '$lib/context.svelte';
   import { AreaCamera } from '$lib/core/device.svelte';
-  import { displayName } from '@voxel/kit/format';
 
   /**
    * 1 camera's histogram over its range, with grips for the black and white levels and the levels as typed numbers at
@@ -16,7 +15,7 @@
   const MIN_RANGE = 0.01;
   const uid = $props.id();
   const found = $derived(liveView.cameras.get(camera));
-  const name = $derived(displayName(liveView.channel(camera)));
+  const name = $derived(liveView.channel(camera));
   const color = $derived(liveView.color(camera));
   const streaming = $derived(liveView.session?.device(camera, AreaCamera)?.streamInfo !== undefined);
   const levels = $derived(liveView.levels(camera));

@@ -63,7 +63,7 @@
 
 <div class="page-body flex min-h-0 flex-1 flex-col gap-3 pt-2.5">
   {#if waits}
-    <p class="text-sm text-fg-muted">Not checked. rig.yaml has problems.</p>
+    <p class="text-sm text-fg-muted">Not checked</p>
   {/if}
   {#if loose.length > 0}
     <div class="flex flex-col gap-1 text-sm">

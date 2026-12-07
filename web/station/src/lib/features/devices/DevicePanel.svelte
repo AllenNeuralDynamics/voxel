@@ -180,7 +180,7 @@
     {@const step = axis.prop<number>('position')?.step}
     {#snippet control()}
       <Ruler
-        aria-label="{displayName(id)} position"
+        aria-label="{id} position"
         value={target ?? axis.position}
         reading={axis.position}
         {min}
@@ -212,7 +212,7 @@
         expected={typeof expected === 'string' ? expected : null}
         options={slots.labels}
         disabled={sheet.running}
-        aria-label="{displayName(id)} position"
+        aria-label="{id} position"
         onChange={(label) => sheet.moveTo(label)}
       />
       {#if followRule}{@render followEditor(followRule)}{/if}
@@ -256,9 +256,9 @@
       onChange={(value) => saveRule({ ...rule, margin: value })}
     />
     {#if profilePosition !== undefined}
-      <span class="col-span-full text-fg-muted"
-        >{displayName(activeProfile?.label ?? sheet.session?.activeProfile ?? '')} sets {profilePosition}, so this rule
-        is not used now.</span
+      <span class="text-fg-muted">Overridden by</span>
+      <span class="truncate pr-2 text-right"
+        >{activeProfile?.label || sheet.session?.activeProfile}, {profilePosition}</span
       >
     {/if}
   </div>
@@ -287,7 +287,7 @@
   {#if sheet.rig}
     <div class="flex flex-col gap-3.5">
       <div class="flex items-baseline justify-between gap-3">
-        <h1 class="min-w-0 truncate text-lg font-medium">{displayName(id)}</h1>
+        <h1 class="min-w-0 truncate text-lg font-medium">{id}</h1>
         {#if sheet.device?.interface}<span class="shrink-0 text-sm text-fg-muted"
             >{displayName(sheet.device.interface.kind)}</span
           >{/if}
@@ -321,7 +321,7 @@
                     </span>
                     {#snippet profileValue()}
                       {#if value === null}
-                        <span class="text-fg-faint">-</span>
+                        <span class="text-fg-faint">–</span>
                       {:else}
                         <span class="truncate">{value} {row.unit}</span>
                       {/if}
@@ -384,7 +384,7 @@
                       {@const ends = sheet.instrument?.wires.ends(id, pin.name) ?? []}
                       {#each ends.length > 0 ? ends : [null] as end, index (end ? `${end.device}/${end.pin}` : '')}
                         {#if index === 0}
-                          <span class="truncate pr-1 font-mono">{pin.name}</span>
+                          <span class="truncate pr-1">{pin.name}</span>
                           {@render pinFacts(pin.kind, pin.direction)}
                         {:else}
                           <span class="col-span-2"></span>
@@ -405,7 +405,7 @@
                           </span>
                           {@render pinFacts(far.kind, far.direction)}
                           <a
-                            class="truncate pl-1 text-right font-mono hover:underline"
+                            class="truncate pl-1 text-right hover:underline"
                             href={selection.href(
                               sheet.instrument?.name ?? '',
                               `devices/${encodeURIComponent(end.device)}`
@@ -469,8 +469,8 @@
           {#if stage}
             {@const [axis, { specimen }] = stage}
             <Section heading="Stage">
-              <div class="frame-tinted">
-                <table class="table-lined table-fixed [&_td:first-child]:w-[10rem]">
+              <div class="table-labels frame-tinted">
+                <table class="table-lined table-fixed">
                   <tbody>
                     <tr><td>Moves the specimen</td><td>{axis.toUpperCase()}</td></tr>
                     <tr>
@@ -534,10 +534,10 @@
           </Section>
 
           <Section heading="Configuration">
-            <div class="frame-tinted">
-              <table class="table-lined table-fixed [&_td:first-child]:w-[10rem]">
+            <div class="table-labels frame-tinted">
+              <table class="table-lined table-fixed">
                 <tbody>
-                  <tr><td>Driver</td><td class="font-mono wrap-anywhere">{sheet.rig.config.target}</td></tr>
+                  <tr><td>Class</td><td class="font-mono wrap-anywhere">{sheet.rig.config.target}</td></tr>
                   <tr><td>Runs on</td><td>{sheet.rig.node ?? 'The station'}</td></tr>
                   {#if sheet.autosave}
                     <tr
@@ -621,7 +621,7 @@
       </dl>
     {/if}
     {#if sheet.failure}
-      <p class="rounded-sm bg-danger-tint px-3 py-2 text-sm wrap-anywhere text-danger-fg" role="alert">
+      <p class="note-danger px-3 py-2 text-sm wrap-anywhere text-danger-fg" role="alert">
         {sheet.failure}
       </p>
     {/if}

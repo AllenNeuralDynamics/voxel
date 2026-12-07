@@ -10,20 +10,23 @@
     type WriterSettings
   } from '$lib/core/spim.svelte';
   import type { Alert, KeyPath, MetadataField, MetadataSchema, SpecimenAxis } from '$lib/core/types';
+  import { StopConfirm } from '$lib/features/live/ActivityButton.svelte';
   import { SPATIAL_UNITS } from '$lib/features/run/StageNumericField.svelte';
   import { LEVEL_ICONS } from '$lib/ui/levels';
   import { Prefs } from '$lib/ui/prefs';
   import { Button, Checkbox, Dialog, Field, NumberBox, RadioList, Section, Select, TextBox } from '@voxel/kit';
   import { reportFailure } from '@voxel/kit/failures';
   import { displayName } from '@voxel/kit/format';
-  import { ChevronDown, Copy } from '@voxel/kit/icons';
+  import { Check, ChevronDown, Folder } from '@voxel/kit/icons';
 
   const AXES: SpecimenAxis[] = ['x', 'y', 'z'];
   const LOCAL = 'local';
   const COMPRESSIONS: Compression[] = ['blosc.lz4', 'blosc.zstd', 'zstd', 'lz4', 'gzip', 'none'];
   const DOWNSCALES: DownscaleType[] = ['gaussian', 'mean', 'min', 'max'];
   const LEVELS = [0, 1, 2, 3, 4, 5, 6, 7];
-  const FACTS = 'grid grid-cols-[6rem_minmax(0,1fr)] gap-x-3 px-1.5 py-0.5';
+  // The label column is as wide as its longest label; the last column holds the chevrons of rows that open a dialog.
+  const FACT_LIST = '-mx-1.5 grid grid-cols-[fit-content(12rem)_minmax(0,1fr)_auto] gap-x-3 gap-y-0.5 text-sm';
+  const FACTS = 'col-span-full grid grid-cols-subgrid px-1.5 py-0.5 [&>:last-child]:col-span-2';
   // From 48rem wide, the button moves to the right of the facts, at the bottom.
   const BODY = 'grid gap-2 @[48rem]/run-card:grid-cols-[minmax(0,1fr)_14rem] @[48rem]/run-card:gap-x-6';
   const LEFT = 'flex min-w-0 flex-col gap-2';
@@ -48,7 +51,7 @@
   let operatorDraft = $state('');
   const formPath = $derived(spim?.metadataForm ?? '');
   const nameOf = (path: string): string =>
-    Object.entries(forms).find(([, form]) => form.path === path)?.[0] ?? path.split('.').at(-1) ?? '-';
+    Object.entries(forms).find(([, form]) => form.path === path)?.[0] ?? path.split('.').at(-1) ?? '–';
   const formName = $derived(nameOf(formPath));
 
   // Each field that holds a value, as `group.field` inside a group, with its title and default.
@@ -87,7 +90,7 @@
         .filter(([path]) => !now.has(path))
         .map(([, field]): [string, string] => [
           field.title,
-          field.default === undefined ? '-' : JSON.stringify(field.default)
+          field.default === undefined ? '–' : JSON.stringify(field.default)
         ])
     };
   });
@@ -152,7 +155,7 @@
     ];
   });
   const storageLabel = (spec: StorageSpec | undefined, folder?: string): string => {
-    if (!spec) return '-';
+    if (!spec) return '–';
     const place = spec.remote ? `${spec.remote.store}:${spec.remote.root}` : 'Local';
     return folder ? `${place}/${folder}` : place;
   };
@@ -162,12 +165,22 @@
   const noOperator = $derived(Prefs.operator.get().trim() === '');
   const RESULTS = { completed: 'Completed', cancelled: 'Stopped', interrupted: 'Interrupted', failed: 'Failed' };
 
+  // A check shows on the copy button for a moment after a copy.
+  let copied = $state(false);
+  let copiedTimer: ReturnType<typeof setTimeout> | undefined;
+  function copyPath(path: string): void {
+    void navigator.clipboard.writeText(path);
+    copied = true;
+    clearTimeout(copiedTimer);
+    copiedTimer = setTimeout(() => (copied = false), 1500);
+  }
+
   /** The stage position of the visit that runs now: its stop on the tiled axes and its task's span on the scan axis. */
   const position = $derived.by(() => {
     const volume = acquisition ? session?.plannedVolumes[acquisition.visit] : undefined;
     const task = tasks.find((candidate) => candidate.id === volume?.task);
     const scan = spim?.config?.scan.axis;
-    if (!volume || !task) return '-';
+    if (!volume || !task) return '–';
     const shown = (value: number) => (value / unit.scale).toFixed(unit.decimals);
     const parts = AXES.map((axis) =>
       axis === scan
@@ -203,10 +216,10 @@
   }
 </script>
 
-{#snippet row(label: string, value: string, onclick: () => void, disabled = false, problem = '')}
+{#snippet row(label: string, value: string, onclick: () => void, disabled = false, problem = '', path = false)}
   <button
     type="button"
-    class="grid w-full cursor-pointer grid-cols-[6rem_minmax(0,1fr)_auto] items-start gap-x-3 rounded-sm px-1.5 py-0.5 text-left hover:bg-element-hover focus-visible:outline-2 focus-visible:outline-focus disabled:cursor-default disabled:hover:bg-transparent"
+    class="col-span-full grid w-full cursor-pointer grid-cols-subgrid items-start rounded-sm px-1.5 py-0.5 text-left hover:bg-element-hover focus-visible:outline-2 focus-visible:outline-focus disabled:cursor-default disabled:hover:bg-transparent"
     title={problem || undefined}
     {disabled}
     {onclick}
@@ -219,7 +232,7 @@
         <span class="sr-only">{problem}</span>
       {/if}
     </span>
-    <span class="min-w-0 font-mono wrap-anywhere"
+    <span class={['min-w-0 wrap-anywhere', path && 'font-mono']}
       >{#each value.split(/(?<=[/_])/) as part, i (i)}{part}<wbr />{/each}</span
     >
     <ChevronDown class="size-3.5 -rotate-90 self-center text-fg-muted" aria-hidden="true" />
@@ -375,6 +388,8 @@
     <div class="frame-raised p-2.5">
       {#if acquisition}
         {@const volume = session?.plannedVolumes[acquisition.visit]}
+        {@const step = station.runStep(acquisition.visit)}
+        {@const frames = station.lastRun?.visits[acquisition.visit]?.progress}
         <div class={BODY}>
           <div class={LEFT}>
             {@render squares(
@@ -386,7 +401,7 @@
                     : 'bg-element-selected'
               )
             )}
-            <div class="-mx-1.5 flex flex-col gap-0.5 text-sm">
+            <div class={FACT_LIST}>
               <div class={FACTS}>
                 <span class="text-fg-muted">Volume</span>
                 <span class="tabular-nums"
@@ -395,7 +410,18 @@
               </div>
               <div class={FACTS}>
                 <span class="text-fg-muted">Task</span>
-                <span class="truncate font-mono">{volume ? `${volume.task}, ${volume.profile}` : '-'}</span>
+                <span class="truncate">{volume ? `${volume.task}, ${volume.profile}` : '–'}</span>
+              </div>
+              <div class={FACTS}>
+                <span class="text-fg-muted">Step</span>
+                <span class="flex min-w-0 justify-between gap-2">
+                  <span class="shrink-0">{acquisition.stopping ? 'Stopping' : (step ?? '–')}</span>
+                  {#if step === 'Scanning' && !acquisition.stopping && frames}
+                    <span class="truncate whitespace-nowrap text-fg-muted tabular-nums"
+                      >{frames[0].toLocaleString()} of {frames[1].toLocaleString()} frames</span
+                    >
+                  {/if}
+                </span>
               </div>
               <div class={FACTS}>
                 <span class="text-fg-muted">Position</span>
@@ -403,7 +429,7 @@
               </div>
               <div class={FACTS}>
                 <span class="text-fg-muted">Time left</span>
-                <span>-</span>
+                <span>–</span>
               </div>
               <div class={FACTS}>
                 <span class="text-fg-muted">Writes to</span>
@@ -413,16 +439,20 @@
                     <span class="truncate font-mono" title={where}>{where}</span>
                     <button
                       type="button"
-                      class="grid size-ui-xs shrink-0 place-items-center rounded-sm text-fg-muted hover:bg-tint hover:text-fg"
-                      title="Copy the path"
-                      aria-label="Copy the path"
-                      onclick={() => navigator.clipboard.writeText(where)}
+                      class="grid size-ui-xs shrink-0 place-items-center rounded-sm text-fg-muted hover:bg-element-hover hover:text-fg"
+                      title="Copy path"
+                      aria-label="Copy path"
+                      onclick={() => copyPath(where)}
                     >
-                      <Copy class="size-3" aria-hidden="true" />
+                      {#if copied}
+                        <Check class="size-3.5 text-success-fg" aria-hidden="true" />
+                      {:else}
+                        <Folder class="size-3.5" aria-hidden="true" />
+                      {/if}
                     </button>
                   </span>
                 {:else}
-                  <span>-</span>
+                  <span>–</span>
                 {/if}
               </div>
             </div>
@@ -431,7 +461,7 @@
             variant="danger"
             class="w-full self-end"
             disabled={acquisition.stopping}
-            onclick={() => reportFailure(session?.stopAcquisition())}
+            onclick={() => (StopConfirm.open = true)}
           >
             {acquisition.stopping ? 'Stopping…' : 'Stop acquisition'}
           </Button>
@@ -439,7 +469,7 @@
       {:else}
         <div class={BODY}>
           <div class={LEFT}>
-            <div class="-mx-1.5 flex flex-col gap-0.5 text-sm">
+            <div class={FACT_LIST}>
               <div class={FACTS}>
                 <span class="text-fg-muted">Volumes</span>
                 <span class="tabular-nums">{volumes}</span>
@@ -447,15 +477,18 @@
               <div class={FACTS}>
                 <span class="text-fg-muted">Data</span>
                 <span class={['tabular-nums', shortSpaces.length > 0 && 'text-danger-fg']}
-                  >{spaces === undefined ? '' : spaces.length > 0 ? `≤ ${sizeText(dataBytes)}` : '-'}</span
+                  >{spaces === undefined ? '' : spaces.length > 0 ? `≤ ${sizeText(dataBytes)}` : '–'}</span
                 >
               </div>
               {@render row(
                 'Writes to',
                 next.folders === undefined ? '' : storageLabel(storage, next.folders.run),
-                () => (open = 'destination')
+                () => (open = 'destination'),
+                false,
+                '',
+                true
               )}
-              {@render row('Format', writer?.compression ?? '-', () => (open = 'format'), !session || !writer)}
+              {@render row('Format', writer?.compression ?? '–', () => (open = 'format'), !session || !writer)}
               {@render row('Metadata', formName, openMetadata, !session, noOperator ? 'Enter an operator' : '')}
             </div>
             {#if otherProblems.length > 0}
@@ -560,7 +593,7 @@
               </table>
             </div>
           {:else}
-            <span class="text-sm text-fg-faint">None</span>
+            <p class="frame-tinted px-3 py-2 text-sm text-fg-muted">None</p>
           {/if}
         </div>
       {/each}

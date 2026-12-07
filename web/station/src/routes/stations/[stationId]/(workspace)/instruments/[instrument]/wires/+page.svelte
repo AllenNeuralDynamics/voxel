@@ -149,7 +149,7 @@
     return instrument.state.profileIds.flatMap((id) => {
       const profile = instrument.state.profile(id);
       const signal = profile?.timelines[wire.from.device]?.signals[wire.name];
-      return profile && signal ? [{ id, label: profile.label || displayName(id), kind: String(signal.kind) }] : [];
+      return profile && signal ? [{ id, label: profile.label || id, kind: String(signal.kind) }] : [];
     });
   });
 </script>
@@ -177,16 +177,16 @@
           {#each layout.boxes as [id, rect] (id)}
             {@const outs = pins.get(id)?.outs ?? []}
             <div
-              class="absolute flex flex-col rounded-md bg-floating text-sm shadow-sm"
+              class="absolute flex flex-col frame-floating text-sm"
               style:left="{rect.x}px"
               style:top="{rect.y}px"
               style:width="{rect.w}px"
               style:height="{rect.h}px"
             >
-              <span class="truncate px-2 font-medium" style:line-height="{BOX.head}px">{displayName(id)}</span>
+              <span class="truncate px-2 font-medium" style:line-height="{BOX.head}px">{id}</span>
               {#each rowsOf(id) as pin (pin)}
                 <span
-                  class={['truncate px-2 font-mono text-fg-muted', outs.includes(pin) ? 'text-right' : 'text-left']}
+                  class={['truncate px-2 text-fg-muted', outs.includes(pin) ? 'text-right' : 'text-left']}
                   style:line-height="{(rect.h - BOX.head - BOX.pad) / Math.max(1, rowsOf(id).length)}px">{pin}</span
                 >
               {/each}
@@ -239,13 +239,13 @@
           <div
             class="grid flex-1 auto-rows-[1fr] grid-cols-[repeat(auto-fit,minmax(min(100%,28rem),1fr))] grid-rows-[auto] gap-3"
           >
-            <div class="max-h-[16rem] min-h-fit min-w-0 frame-tinted">
-              <table class="table-lined table-fixed [&_td:first-child]:w-[10rem]">
+            <div class="table-labels max-h-[16rem] min-h-fit min-w-0 frame-tinted">
+              <table class="table-lined table-fixed">
                 <tbody>
-                  <tr><td>From</td><td class="font-mono">{picked.from.device}/{picked.from.pin}</td></tr>
+                  <tr><td>From</td><td>{picked.from.device}/{picked.from.pin}</td></tr>
                   <tr>
                     <td>To</td>
-                    <td class="font-mono">{picked.to.map((port) => `${port.device}/${port.pin}`).join(', ')}</td>
+                    <td>{picked.to.map((port) => `${port.device}/${port.pin}`).join(', ')}</td>
                   </tr>
                   {#if config.kind === 'analog'}
                     <tr><td>Unit</td><td>{config.unit}</td></tr>
@@ -276,13 +276,18 @@
                   <tr>
                     <td>Played by</td>
                     <td>
-                      {#each played as profile, index (profile.id)}{index > 0 ? ', ' : ''}<a
-                          class="hover:underline"
-                          href={selection.href(instrument?.name ?? '', `profiles/${encodeURIComponent(profile.id)}`)}
-                          >{profile.label}</a
-                        ><span class="ml-1 text-fg-muted">({profile.kind})</span>{:else}<span class="text-fg-muted"
-                          >No profile</span
-                        >{/each}
+                      {#each played as profile (profile.id)}
+                        <div>
+                          <a
+                            class="hover:underline"
+                            href={selection.href(instrument?.name ?? '', `profiles/${encodeURIComponent(profile.id)}`)}
+                            >{profile.label}</a
+                          >
+                          <span class="ml-1 text-fg-muted">{profile.kind}</span>
+                        </div>
+                      {:else}
+                        <span class="text-fg-muted">No profile</span>
+                      {/each}
                     </td>
                   </tr>
                 </tbody>

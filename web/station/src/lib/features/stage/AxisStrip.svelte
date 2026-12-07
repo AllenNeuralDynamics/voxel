@@ -221,7 +221,7 @@
         disabled={stage === undefined}
         onSelect={() => stage !== undefined && (zoomed = limited(stage - (hi - lo) / 2, stage + (hi - lo) / 2))}
       >
-        Pan to current position
+        Pan to stage position
       </ContextMenu.Item>
       <ContextMenu.Item onSelect={() => (zoomed = null)}>Fit to the specimen range</ContextMenu.Item>
       <ContextMenu.Item onSelect={() => (zoomed = [...travel])}>Fit to the stage travel</ContextMenu.Item>

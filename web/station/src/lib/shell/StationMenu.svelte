@@ -4,7 +4,6 @@
   import { Button, DropdownMenu } from '@voxel/kit';
   import { cn } from '@voxel/kit/cn';
   import { reportFailure } from '@voxel/kit/failures';
-  import { displayName } from '@voxel/kit/format';
   import { Check } from '@voxel/kit/icons';
 
   import type { InstrumentSelection } from './selection.svelte';
@@ -31,7 +30,7 @@
   <DropdownMenu.Trigger
     {disabled}
     class="group -ml-2 flex min-w-0 cursor-pointer items-center self-stretch focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-40"
-    aria-label={`Station and instrument menu: ${station.name}, ${selected ? displayName(selected) : 'no instrument'}${selected && selected === openName ? ', open' : ''}`}
+    aria-label={`Station and instrument menu: ${station.name}, ${selected ? selected : 'no instrument'}${selected && selected === openName ? ', open' : ''}`}
   >
     <span
       bind:this={names}
@@ -39,8 +38,7 @@
     >
       <span class="min-w-0 truncate text-fg-muted">{station.name}</span>
       <span class="shrink-0 text-fg-faint" aria-hidden="true">/</span>
-      <span class="min-w-0 truncate font-medium text-fg">{selected ? displayName(selected) : 'Select instrument…'}</span
-      >
+      <span class="min-w-0 truncate font-medium text-fg">{selected ? selected : 'Select instrument…'}</span>
     </span>
   </DropdownMenu.Trigger>
 
@@ -56,10 +54,10 @@
       {@const Icon = LEVEL_ICONS[worst]}
       <DropdownMenu.Item
         class={cn(name === selected && 'bg-element-selected data-highlighted:bg-element-selected')}
-        aria-label={`${displayName(name)}${open ? ', open' : ''}${problems ? `, ${problems} ${problems === 1 ? 'problem' : 'problems'}` : ''}`}
+        aria-label={`${name}${open ? ', open' : ''}${problems ? `, ${problems} ${problems === 1 ? 'problem' : 'problems'}` : ''}`}
         onclick={() => selection.select(name)}
       >
-        <span class="min-w-0 flex-1 truncate">{displayName(name)}</span>
+        <span class="min-w-0 flex-1 truncate">{name}</span>
         {#if open}<span class="shrink-0 text-sm text-fg-muted">Open</span>{/if}
         {#if problems}
           <span
@@ -82,7 +80,7 @@
       <DropdownMenu.Separator />
       {#if selection.asking}
         <div class="grid gap-2 rounded-sm bg-tint p-2">
-          <p class="text-sm">Close {displayName(openName)}?</p>
+          <p class="text-sm">Close {openName}?</p>
           <div class="flex justify-end gap-1">
             <Button size="sm" variant="ghost" disabled={selection.closing} onclick={() => selection.cancel()}
               >Cancel</Button
@@ -105,8 +103,8 @@
           disabled={selection.running}
           onclick={() => selection.askToClose()}
         >
-          <span class="min-w-0 flex-1 truncate">Close {displayName(openName)}</span>
-          {#if selection.running}<span class="shrink-0 text-sm">Stop the acquisition first</span>{/if}
+          <span class="min-w-0 flex-1 truncate">Close {openName}</span>
+          {#if selection.running}<span class="shrink-0 text-sm">Acquisition running</span>{/if}
         </DropdownMenu.Item>
       {/if}
     {/if}

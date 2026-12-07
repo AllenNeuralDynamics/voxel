@@ -11,7 +11,6 @@
   import ProfileBar from '$lib/features/profiles/ProfileBar.svelte';
   import { Prefs } from '$lib/ui/prefs';
   import { wavelengthToColor } from '@voxel/kit/colors';
-  import { displayName } from '@voxel/kit/format';
   import { AutoSplit } from '@voxel/kit/pane';
 
   const selection = getInstrumentSelection();
@@ -157,8 +156,8 @@
               type="button"
               class={[
                 'absolute flex cursor-pointer items-center justify-center truncate px-2 text-sm',
+                lit.nodes.has(id) ? 'frame-floating text-fg' : 'bg-tint text-fg-muted',
                 id === 'specimen' ? 'rounded-full' : 'rounded-md',
-                lit.nodes.has(id) ? 'bg-floating text-fg shadow-sm' : 'bg-tint text-fg-muted',
                 id === node && 'ring-2 ring-fg'
               ]}
               style:left="{rect.x}px"
@@ -171,7 +170,7 @@
               onclick={() => pick(id)}
               onkeydown={(event) => move(event, id)}
             >
-              {displayName(id)}
+              {id}
             </button>
           {/each}
         </div>
@@ -185,7 +184,7 @@
       {:else if node && instrument?.deviceConfigs[node]}
         <DevicePanel id={node} />
       {:else if node}
-        <h1 class="text-lg font-medium">{displayName(node)}</h1>
+        <h1 class="text-lg font-medium">{node}</h1>
       {/if}
     </div>
   {/snippet}

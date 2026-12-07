@@ -75,6 +75,16 @@
   @apply relative overflow-y-auto px-inset pb-5;
 }
 
+/* The box around a table of labels and values: the label column follows the box's width, within bounds. A table
+ * cell ignores a width that mixes a percentage with fixed lengths, so the box is a container and the width is in its
+ * units. */
+@utility table-labels {
+  container-type: inline-size;
+  & > table > tbody > tr > td:first-child {
+    width: clamp(6rem, 20cqi, 10rem);
+  }
+}
+
 /* The dotted strip at the left of a card that drags it. */
 @utility grip {
   background-image: radial-gradient(circle, currentColor 0.5px, transparent 0.6px);

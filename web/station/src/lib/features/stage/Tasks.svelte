@@ -34,6 +34,8 @@
     onoutline
   }: Props = $props();
 
+  /** The height of a task name on the map, in px, with room between 2 names. */
+  const LABEL_HEIGHT = 14;
   const plane = Plane.get();
   const accent = $derived(plane.colors.accent);
   const visible = $derived(Prefs.stageTasks.get());
@@ -137,14 +139,12 @@
     }
     return centers;
   });
-  // A name sits on its task's highest tile, not the box corner, which is empty space for scattered points. It shows
-  // when it fits, and always on the selected or hovered task.
-  const labels = $derived.by(() =>
-    tasks.flatMap((candidate) => {
+  // A name sits on its task's highest tile, not the box corner, which is empty space for scattered points. Every name
+  // shows unless it would cover one already placed: the selected and hovered tasks go first, then the wider tasks.
+  const labels = $derived.by(() => {
+    const candidates = tasks.flatMap((candidate) => {
       const bounds = plan.taskBounds(candidate.id);
       if (!bounds) return [];
-      const wide = (bounds.maxX - bounds.minX) * plane.view.scale;
-      const shown = candidate.id === selected || candidate.id === hovered?.task || wide >= candidate.id.length * 7 + 4;
       const top = plan.tiles
         .filter((tile) => tile.task === candidate.id)
         .reduce((best, tile) =>
@@ -153,9 +153,21 @@
             ? tile
             : best
         );
-      return shown ? [{ id: candidate.id, at: plane.project({ x: top.bounds.minX, y: top.bounds.maxY }) }] : [];
-    })
-  );
+      const first = candidate.id === selected || candidate.id === hovered?.task;
+      const wide = (bounds.maxX - bounds.minX) * plane.view.scale;
+      return [{ id: candidate.id, at: plane.project({ x: top.bounds.minX, y: top.bounds.maxY }), first, wide }];
+    });
+    candidates.sort((p, q) => Number(q.first) - Number(p.first) || q.wide - p.wide);
+    const placed: { id: string; at: { x: number; y: number } }[] = [];
+    const covers = (p: { id: string; at: { x: number; y: number } }, q: typeof p) =>
+      p.at.x < q.at.x + q.id.length * 7 + 4 &&
+      q.at.x < p.at.x + p.id.length * 7 + 4 &&
+      Math.abs(p.at.y - q.at.y) < LABEL_HEIGHT;
+    for (const candidate of candidates) {
+      if (candidate.first || !placed.some((other) => covers(candidate, other))) placed.push(candidate);
+    }
+    return placed;
+  });
 
   function lookOf(tile: Tile): { fill: string; stroke: string; width: number } {
     const now = progress !== null && tile.volumes.includes(progress.visit);

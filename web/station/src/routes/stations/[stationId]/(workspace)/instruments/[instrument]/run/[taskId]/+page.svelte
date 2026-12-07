@@ -7,6 +7,7 @@
     type AxisEnd,
     type AxisPath,
     type Iteration,
+    OUTLINE_LABELS,
     type OutlineKind,
     type Point,
     SpimInstrument,
@@ -38,16 +39,11 @@
   import * as Sortable from '@voxel/kit/sortable';
 
   const AXES: SpecimenAxis[] = ['x', 'y', 'z'];
-  const KINDS: Record<OutlineKind, string> = {
-    bounding_box: 'Bounding box',
-    convex_hull: 'Convex hull',
-    explicit_points: 'Explicit points'
-  };
   const ITERATIONS: Record<Iteration, string> = { position_major: 'Position first', profile_major: 'Profile first' };
   const SCANS: Record<AxisPath, string> = { alternate: 'Back and forth', forward: 'One way' };
-  // The label column holds the grip, the number and the remove button.
-  const POINT_ROW =
-    'col-span-full grid grid-cols-[3.5rem_minmax(0,1fr)_minmax(0,1fr)_var(--spacing-ui-sm)] items-center gap-x-2';
+  // A point row shares the card's label column, which holds its grip, number and remove button.
+  const POINT_ROW = 'col-span-full grid grid-cols-subgrid items-center';
+  const POINT_CELLS = 'grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_var(--spacing-ui-sm)] items-center gap-x-2';
 
   const selection = getInstrumentSelection();
   const focus = getOutlineFocus();
@@ -81,15 +77,6 @@
       AXES.map((axis) => [axis, session.device(config.stage[axis].device, LinearAxis)?.position])
     );
   });
-  const kinds = $derived(
-    (Object.keys(KINDS) as OutlineKind[]).filter(
-      (option) =>
-        option === kind ||
-        option === 'explicit_points' ||
-        (option === 'bounding_box' && extent[a][1] > extent[a][0] && extent[b][1] > extent[b][0]) ||
-        (option === 'convex_hull' && points.length >= 3 && !collinear(points))
-    )
-  );
   const grid = $derived(task?.path.tiles.kind === 'grid' ? task.path.tiles : undefined);
   const fast = $derived((Object.keys(grid?.axes[0] ?? {})[0] as SpecimenAxis | undefined) ?? a);
   const way = $derived(grid?.axes[0]?.[fast] ?? 'alternate');
@@ -123,13 +110,9 @@
     return values.length ? [Math.min(...values), Math.max(...values)] : [0, 0];
   }
 
-  function collinear(given: Point[]): boolean {
-    const [p, q] = given;
-    return given.every(
-      (r) =>
-        ((q[a] ?? 0) - (p[a] ?? 0)) * ((r[b] ?? 0) - (p[b] ?? 0)) ===
-        ((q[b] ?? 0) - (p[b] ?? 0)) * ((r[a] ?? 0) - (p[a] ?? 0))
-    );
+  // A hull and explicit points refuse a repeated point.
+  function distinct(given: Point[]): Point[] {
+    return given.filter((p, i) => given.findIndex((q) => q[a] === p[a] && q[b] === p[b]) === i);
   }
 
   // The task's alerts, the worst first. A metadata field shows its own; the others show at the top of the page.
@@ -187,7 +170,6 @@
     const next = { ...extent, [axis]: [...extent[axis]] as [number, number] };
     next[axis][edge] = value;
     next[axis].sort((p, q) => p - q);
-    if (next[axis][0] === next[axis][1]) return;
     setPoints([
       { [a]: next[a][0], [b]: next[b][0] },
       { [a]: next[a][1], [b]: next[b][1] }
@@ -199,15 +181,26 @@
   }
 
   function setKind(next: OutlineKind): void {
+    const [[a0, a1], [b0, b1]] = [extent[a], extent[b]];
     if (next === 'bounding_box') {
       setPoints(
         [
-          { [a]: extent[a][0], [b]: extent[b][0] },
-          { [a]: extent[a][1], [b]: extent[b][1] }
+          { [a]: a0, [b]: b0 },
+          { [a]: a1, [b]: b1 }
         ],
         next
       );
-    } else setPoints(points, next);
+    } else if (next === 'convex_hull' && kind === 'bounding_box') {
+      setPoints(
+        distinct([
+          { [a]: a0, [b]: b0 },
+          { [a]: a1, [b]: b0 },
+          { [a]: a1, [b]: b1 },
+          { [a]: a0, [b]: b1 }
+        ]),
+        next
+      );
+    } else setPoints(distinct(points), next);
   }
 
   function setBound(end: 0 | 1, value: number): void {
@@ -300,7 +293,6 @@
   {:else}
     <TextBox
       value={String(value ?? '')}
-      class={field.isKey ? 'font-mono' : undefined}
       aria-label={label}
       {disabled}
       onEditStart={() => session?.edits.hold() ?? (() => {})}
@@ -326,14 +318,7 @@
       {#snippet heading()}
         <span class="flex min-w-0 items-center gap-2">
           <span class="text-fg-muted">Task</span>
-          <TextBox
-            size="inline"
-            value={task.id}
-            class="min-w-0 font-mono"
-            aria-label="Task name"
-            {disabled}
-            onChange={rename}
-          />
+          <TextBox size="inline" value={task.id} class="min-w-0" aria-label="Task name" {disabled} onChange={rename} />
         </span>
       {/snippet}
       <Field.Rows>
@@ -368,8 +353,8 @@
           class="w-40"
           size="sm"
           value={kind}
-          options={kinds}
-          formatLabel={(option) => KINDS[option]}
+          options={Object.keys(OUTLINE_LABELS) as OutlineKind[]}
+          formatLabel={(option) => OUTLINE_LABELS[option]}
           {disabled}
           onChange={setKind}
         />
@@ -387,8 +372,9 @@
           <!-- The point rows share 1 header for the axes and the unit. -->
           <div class={[POINT_ROW, 'text-sm text-fg-muted']}>
             <span></span>
-            {#each [a, b] as axis (axis)}<span class="pl-1.5">{axis.toUpperCase()} ({unit.label})</span>{/each}
-            <span></span>
+            <div class={POINT_CELLS}>
+              {#each [a, b] as axis (axis)}<span class="pl-1.5">{axis.toUpperCase()} ({unit.label})</span>{/each}
+            </div>
           </div>
           <Sortable.Root
             items={keyed}
@@ -396,12 +382,14 @@
             onReorder={(items) => setPoints(items.map((item) => item.point))}
             layout="vertical"
             flipDuration={120}
-            containerClass="col-span-full"
-            class="flex flex-col gap-1"
+            scroll={false}
+            containerClass={POINT_ROW}
+            class={[POINT_ROW, 'gap-y-1'].join(' ')}
+            itemClass={POINT_ROW}
           >
             {#snippet item(item: { key: string; point: Point }, i: number)}
               {@const active = focus.hovered === i || focus.picked === i}
-              <Sortable.Item {item}>
+              <Sortable.Item {item} class={POINT_ROW}>
                 <div
                   bind:this={pointRows[i]}
                   class={[POINT_ROW, 'rounded-sm transition-colors', active && 'bg-tint-hover']}
@@ -435,7 +423,7 @@
                       variant="quiet"
                       size="icon-sm"
                       class="text-fg-muted hover:text-danger-fg"
-                      disabled={disabled || points.length <= (ordered ? 1 : 3)}
+                      disabled={disabled || points.length <= 1}
                       aria-label={`Remove point ${i + 1}`}
                       title="Remove the point"
                       onclick={() => setPoints(points.filter((_, j) => j !== i))}
@@ -443,31 +431,33 @@
                       <X class="size-3.5" />
                     </Button>
                   </span>
-                  {#each [a, b] as axis (axis)}
-                    <NumberBox
-                      value={item.point[axis] ?? 0}
-                      step={unit.step * unit.scale}
-                      bigStep={unit.bigStep * unit.scale}
-                      displayScale={unit.scale}
-                      decimals={unit.decimals}
-                      align="right"
-                      {disabled}
-                      aria-label={`Point ${i + 1} ${axis}`}
-                      onEditStart={() => session?.edits.hold() ?? (() => {})}
-                      onChange={(v) => setPoint(i, { ...item.point, [axis]: v })}
-                    />
-                  {/each}
-                  <Button
-                    variant="quiet"
-                    size="icon-sm"
-                    class="text-fg-muted"
-                    disabled={disabled || stageAt[a] === undefined || stageAt[b] === undefined}
-                    aria-label={`Use the stage position for point ${i + 1}`}
-                    title="Use the stage position"
-                    onclick={() => setPoint(i, { [a]: stageAt[a], [b]: stageAt[b] })}
-                  >
-                    <Crosshair class="size-3.5" />
-                  </Button>
+                  <div class={POINT_CELLS}>
+                    {#each [a, b] as axis (axis)}
+                      <NumberBox
+                        value={item.point[axis] ?? 0}
+                        step={unit.step * unit.scale}
+                        bigStep={unit.bigStep * unit.scale}
+                        displayScale={unit.scale}
+                        decimals={unit.decimals}
+                        align="right"
+                        {disabled}
+                        aria-label={`Point ${i + 1} ${axis}`}
+                        onEditStart={() => session?.edits.hold() ?? (() => {})}
+                        onChange={(v) => setPoint(i, { ...item.point, [axis]: v })}
+                      />
+                    {/each}
+                    <Button
+                      variant="secondary"
+                      size="icon-sm"
+                      class="text-fg-muted"
+                      disabled={disabled || stageAt[a] === undefined || stageAt[b] === undefined}
+                      aria-label={`Use the stage position for point ${i + 1}`}
+                      title="Use the stage position"
+                      onclick={() => setPoint(i, { [a]: stageAt[a], [b]: stageAt[b] })}
+                    >
+                      <Crosshair class="size-3.5" />
+                    </Button>
+                  </div>
                 </div>
               </Sortable.Item>
             {/snippet}
@@ -561,7 +551,7 @@
         <Field.Row label="Profiles" controlsClass="items-center gap-1.5 *:grow-0 *:basis-auto">
           {#each task.profiles as profile (profile)}
             <span
-              class="flex h-ui-xs items-center rounded-sm bg-element-bg pl-1.5 font-mono text-sm shadow-[inset_0_0_0_1px_var(--line-faint)]"
+              class="flex h-ui-xs items-center rounded-sm bg-element-bg pl-1.5 text-sm shadow-[inset_0_0_0_1px_var(--line-faint)]"
             >
               {profile}
               <button
@@ -578,18 +568,12 @@
           {/each}
           {#if others.length > 0}
             <DropdownMenu.Root>
-              <DropdownMenu.Trigger
-                class={buttonVariants({ variant: 'ghost', size: 'xs', class: 'text-fg-muted' })}
-                {disabled}
-              >
-                <Plus class="size-3" />Add
+              <DropdownMenu.Trigger class={buttonVariants({ variant: 'dashed', size: 'xs' })} {disabled}>
+                <Plus class="size-3.5" />Add
               </DropdownMenu.Trigger>
               <DropdownMenu.Content align="start" class="min-w-40">
                 {#each others as profile (profile)}
-                  <DropdownMenu.Item
-                    class="font-mono"
-                    onclick={() => update({ profiles: [...task.profiles, profile] })}
-                  >
+                  <DropdownMenu.Item onclick={() => update({ profiles: [...task.profiles, profile] })}>
                     {profile}
                   </DropdownMenu.Item>
                 {/each}
@@ -614,15 +598,15 @@
         <thead>
           <tr>
             <th>Profile</th>
-            <th class="text-right">{a.toUpperCase()}, {unit.label}</th>
-            <th class="text-right">{b.toUpperCase()}, {unit.label}</th>
+            <th class="text-right">{a.toUpperCase()} ({unit.label})</th>
+            <th class="text-right">{b.toUpperCase()} ({unit.label})</th>
             <th class="text-right">#</th>
           </tr>
         </thead>
         <tbody>
           {#each volumes as volume (volume.n)}
             <tr>
-              <td class="font-mono">{volume.profile}</td>
+              <td>{volume.profile}</td>
               <td class="text-right">{fixed(volume.at[a] ?? 0)}</td>
               <td class="text-right">{fixed(volume.at[b] ?? 0)}</td>
               <td class="text-right text-fg-faint">{volume.n}</td>

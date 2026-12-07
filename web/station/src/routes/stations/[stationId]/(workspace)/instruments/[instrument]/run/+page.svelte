@@ -8,12 +8,6 @@
   import { reportFailure } from '@voxel/kit/failures';
   import * as Sortable from '@voxel/kit/sortable';
 
-  const KINDS: Record<OutlineKind, string> = {
-    bounding_box: 'Bounding box',
-    convex_hull: 'Convex hull',
-    explicit_points: 'Points'
-  };
-
   const selection = getInstrumentSelection();
   const name = $derived(page.params.instrument ?? '');
   const spim = $derived(selection.instrument instanceof SpimInstrument ? selection.instrument : undefined);
@@ -93,11 +87,10 @@
                   </Sortable.Handle>
                   <a href={taskHref(task.id)} class="flex min-w-0 flex-1 flex-col gap-0.5 py-2 pr-3">
                     <span class="flex min-w-0 items-baseline gap-2.5">
-                      <span class="min-w-0 flex-1 truncate font-mono">{task.id}</span>
-                      <span class="shrink-0 text-sm text-fg-muted">{KINDS[task.region.outline.kind]}</span>
+                      <span class="min-w-0 flex-1 truncate">{task.id}</span>
                       {@render count(planned)}
                     </span>
-                    <span class="truncate font-mono text-sm text-fg-muted">{task.profiles.join(', ')}</span>
+                    <span class="truncate text-sm text-fg-muted">{task.profiles.join(', ')}</span>
                     {#if alerts[0] && !acquisition}
                       {@const Icon = LEVEL_ICONS[alerts[0].level]}
                       {@const text = alerts[0].msg.startsWith(`${task.id}: `)

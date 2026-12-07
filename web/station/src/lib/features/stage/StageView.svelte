@@ -16,6 +16,7 @@
   import { getInstrumentSelection, getVoxelStation } from '$lib/context.svelte';
   import { LinearAxis } from '$lib/core/device.svelte';
   import {
+    OUTLINE_LABELS,
     type OutlineKind,
     type Point as TaskPoint,
     SpimInstrument,
@@ -41,8 +42,6 @@
   import VolumeTooltip from './VolumeTooltip.svelte';
   import Zones from './Zones.svelte';
 
-  // A new task's depth on the scan axis when no other task gives one.
-  const DEPTH_UM = 100;
   const SCALE_STEPS = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000];
 
   const station = getVoxelStation();
@@ -142,22 +141,17 @@
     reportFailure(session.moveStage(point));
   }
 
-  async function add(kind: OutlineKind, points: TaskPoint[]): Promise<void> {
-    if (!session) return;
-    const last = tasks.at(-1)?.region.bounds;
-    const depth = last ? Math.abs(last[1] - last[0]) : DEPTH_UM;
-    const start = position[axes.scan] ?? 0;
-    const task = session.draftTask(kind, points, [start, start + depth]);
-    if (!task) return;
-    await session.addTask(task);
-    await goto(taskHref(task.id));
+  /** A task of `kind` at a point on the map, with the stage's value on the third axis; `points` replace its outline. */
+  function draft(kind: OutlineKind, point: Point, points?: TaskPoint[]): Omit<SpimTask, 'metadata'> | undefined {
+    const task = session?.draftTask(kind, { ...position, [axes.h]: point.x, [axes.v]: point.y });
+    if (!task || !points) return task;
+    return { ...task, region: { ...task.region, outline: { kind, points } } };
   }
 
-  /** A point on the map with the stage's value on the third axis, as a position on the 2 tiled axes. */
-  function tiledPoint(point: Point): TaskPoint {
-    const at = { ...position, [axes.h]: point.x, [axes.v]: point.y };
-    const tiled = StagePlan.AXES.filter((axis) => axis !== axes.scan);
-    return Object.fromEntries(tiled.map((axis) => [axis, at[axis] ?? 0]));
+  async function add(task: Omit<SpimTask, 'metadata'> | undefined): Promise<void> {
+    if (!session || !task) return;
+    await session.addTask(task);
+    await goto(taskHref(task.id));
   }
 
   function boxPoints(box: Bounds): TaskPoint[] {
@@ -202,32 +196,34 @@
 {/snippet}
 
 {#snippet addAt(target: NavigationTarget, label: string)}
-  {@const size = plan?.outlinesShown ? target.size : undefined}
-  <ContextMenu.Item
-    disabled={running}
-    onSelect={() =>
-      reportFailure(
-        size
-          ? add(
-              'bounding_box',
-              boxPoints({
-                minX: target.point.x - size.width / 2,
-                maxX: target.point.x + size.width / 2,
-                minY: target.point.y - size.height / 2,
-                maxY: target.point.y + size.height / 2
-              })
-            )
-          : add('explicit_points', [tiledPoint(target.point)])
-      )}
-  >
-    {label}
-  </ContextMenu.Item>
+  <ContextMenu.Sub>
+    <ContextMenu.SubTrigger>{label}</ContextMenu.SubTrigger>
+    <ContextMenu.SubContent class="min-w-40">
+      {#each Object.entries(OUTLINE_LABELS) as [kind, name] (kind)}
+        {@const size = kind === 'bounding_box' ? target.size : undefined}
+        {@const task = draft(
+          kind as OutlineKind,
+          target.point,
+          size &&
+            boxPoints({
+              minX: target.point.x - size.width / 2,
+              maxX: target.point.x + size.width / 2,
+              minY: target.point.y - size.height / 2,
+              maxY: target.point.y + size.height / 2
+            })
+        )}
+        <ContextMenu.Item disabled={running || !task} onSelect={() => reportFailure(add(task))}>
+          {name}
+        </ContextMenu.Item>
+      {/each}
+    </ContextMenu.SubContent>
+  </ContextMenu.Sub>
 {/snippet}
 
 {#snippet menu(selection: MenuSelection, targets: MenuTargets, actions: PlaneActions)}
   {@const region = selection.region}
   {@const clicked = { id: 'clicked', label: 'clicked position', point: selection.point }}
-  {@const current = stageAt ? [{ id: 'stage', label: 'current position', point: stageAt }] : []}
+  {@const current = stageAt ? [{ id: 'stage', label: 'stage position', point: stageAt }] : []}
   {#snippet go(target: NavigationTarget, label: string)}
     <ContextMenu.Item
       disabled={running}
@@ -259,14 +255,23 @@
   {#if region && plan?.outlinesShown}
     <ContextMenu.Item
       disabled={running}
-      onSelect={() => reportFailure(add('bounding_box', boxPoints(region)).then(() => (marquee = null)))}
+      onSelect={() =>
+        reportFailure(
+          add(
+            draft(
+              'bounding_box',
+              { x: (region.minX + region.maxX) / 2, y: (region.minY + region.maxY) / 2 },
+              boxPoints(region)
+            )
+          ).then(() => (marquee = null))
+        )}
     >
       Add task from region
     </ContextMenu.Item>
   {/if}
   <ContextMenu.Separator />
   <ContextMenu.Item disabled={!stageAt} onSelect={() => stageAt && actions.center(stageAt)}>
-    Pan to current position
+    Pan to stage position
   </ContextMenu.Item>
   <ContextMenu.Sub>
     <ContextMenu.SubTrigger>Fit</ContextMenu.SubTrigger>
@@ -296,7 +301,7 @@
           <ContextMenu.GroupHeading class="text-fg-muted">{group}</ContextMenu.GroupHeading>
           {#each targets.fit.filter((target) => target.group === group) as target (target.id)}
             <ContextMenu.Item onSelect={() => actions.fit(target.bounds)}>
-              <span class={target.id.startsWith('task:') ? 'font-mono' : ''}>{target.label}</span>
+              <span>{target.label}</span>
             </ContextMenu.Item>
           {/each}
         </ContextMenu.Group>
@@ -355,7 +360,7 @@
                   <button
                     type="button"
                     role="menuitem"
-                    class="flex h-7 w-full items-center px-2 text-left font-mono hover:bg-element-hover"
+                    class="flex h-7 w-full items-center px-2 text-left hover:bg-element-hover"
                     onclick={() => {
                       chooser = null;
                       void goto(taskHref(id));
@@ -426,7 +431,7 @@
     </div>
   {:else}
     <div class="grid flex-1 place-items-center text-sm text-fg-muted">
-      {session ? 'Waiting for the stage limits' : 'Open the instrument to see the stage'}
+      {session ? 'Waiting for the stage limits' : 'Instrument not open'}
     </div>
   {/if}
 </div>

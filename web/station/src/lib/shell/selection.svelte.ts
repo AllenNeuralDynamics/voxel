@@ -4,7 +4,6 @@ import type { Instrument } from '$lib/core/instrument.svelte';
 import type { InstrumentSession } from '$lib/core/session.svelte';
 import type { Station } from '$lib/core/station.svelte';
 import { reportFailure } from '@voxel/kit/failures';
-import { displayName } from '@voxel/kit/format';
 
 /**
  * The instrument the window shows, selected by URL. Selecting only changes what pages show; the station's open
@@ -68,8 +67,8 @@ export class InstrumentSelection {
     if (!instrument) return null;
     const [area, id, field] = loc.map(String);
     const go = (label: string, place: string) => ({ label, href: this.href(instrument.name, place) });
-    const profile = (one: string): string => instrument.state.profile(one)?.label || displayName(one);
-    if (area === 'devices' && id) return go(displayName(id), `devices/${encodeURIComponent(id)}`);
+    const profile = (one: string): string => instrument.state.profile(one)?.label || one;
+    if (area === 'devices' && id) return go(id, `devices/${encodeURIComponent(id)}`);
     if (area === 'profiles' && id && field === 'timelines') {
       return go(`${profile(id)}, Timing`, `timing/${encodeURIComponent(id)}`);
     }

@@ -124,13 +124,13 @@
     />
   {:else}
     <Button
-      variant={action.danger ? 'danger' : action.primary ? 'default' : 'secondary'}
+      variant={action.primary ? 'default' : 'secondary'}
       size="md"
       class="text-base"
       disabled={action.disabled}
       onclick={action.onclick}
     >
-      {#if action.icon}<action.icon class="size-4" aria-hidden="true" />{/if}
+      {#if action.icon}<action.icon class={['size-4', action.danger && 'text-danger-fg']} aria-hidden="true" />{/if}
       {action.label}
     </Button>
   {/if}
@@ -254,8 +254,7 @@
     {@const fatal = found.filter((problem) => problem.level === 'fatal').length}
     {@const warnings = found.length - errors}
     {@const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`}
-    {#if selection.running}<span class="shrink-0 text-sm whitespace-nowrap text-fg-muted"
-        >Stop the acquisition first</span
+    {#if selection.running}<span class="shrink-0 text-sm whitespace-nowrap text-fg-muted">Acquisition running</span
       >{/if}
     <!-- The wrapper holds the tooltip, since a disabled button shows none in some browsers. -->
     {@const faulted = station.status === 'faulted'}
@@ -284,15 +283,13 @@
   {@render start()}
   <div class="relative flex h-full min-w-0 flex-1 items-center gap-2" bind:clientWidth={room}>
     {@render row(step, true)}
-    {#each STEPS as at (at)}
-      <div
-        class="pointer-events-none invisible absolute top-0 left-0 flex h-full w-max items-center gap-2"
-        aria-hidden="true"
-        inert
-        bind:offsetWidth={widths[at]}
-      >
-        {@render row(at, false)}
-      </div>
-    {/each}
+    <!-- Clipped so the wide copies cannot make the page scroll sideways. -->
+    <div class="pointer-events-none invisible absolute inset-0 overflow-hidden" aria-hidden="true" inert>
+      {#each STEPS as at (at)}
+        <div class="absolute top-0 left-0 flex h-full w-max items-center gap-2" bind:offsetWidth={widths[at]}>
+          {@render row(at, false)}
+        </div>
+      {/each}
+    </div>
   </div>
 </div>

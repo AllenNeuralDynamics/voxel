@@ -125,7 +125,7 @@
 
 {#snippet dot(channel: string, camera: string)}
   {#if profileId}
-    <ChannelDisplayMenu {profileId} {channel} {camera} label="{displayName(channel)}, {displayName(camera)}" />
+    <ChannelDisplayMenu {profileId} {channel} {camera} label="{channel}, {camera}" />
   {/if}
 {/snippet}
 
@@ -158,7 +158,7 @@
       <span class="flex min-w-0 items-center gap-1">
         <a
           {...pageLink(`devices/${encodeURIComponent(id)}`)}
-          class="truncate text-fg-muted hover:text-fg hover:underline">{displayName(id)}</a
+          class="truncate text-fg-muted hover:text-fg hover:underline">{id}</a
         >
         {#if wire}
           <Tooltip.Root delayDuration={100}>
@@ -168,12 +168,12 @@
                   {...props}
                   {...pageLink(`wires?wire=${encodeURIComponent(`${wire.from.device}.${wire.name}`)}`)}
                   class="shrink-0 text-fg-faint hover:text-fg"
-                  aria-label="Wires into {displayName(id)}"><Zap class="size-[0.625rem]" /></a
+                  aria-label="Wires into {id}"><Zap class="size-[0.625rem]" /></a
                 >
               {/snippet}
             </Tooltip.Trigger>
             <Tooltip.Content side="top">
-              {#each wiresInto(id) as line (line)}<div class="font-mono">{line}</div>{/each}
+              {#each wiresInto(id) as line (line)}<div>{line}</div>{/each}
             </Tooltip.Content>
           </Tooltip.Root>
         {/if}
@@ -193,7 +193,7 @@
       <span class="truncate text-fg-muted">{MODES[signal]}</span>
     {:else if value !== undefined && light.powerRange}
       <Slider
-        aria-label="{displayName(id)} power"
+        aria-label="{id} power"
         {value}
         min={light.powerRange[0]}
         max={light.powerRange[1]}
@@ -219,7 +219,7 @@
   {#snippet control()}
     {#if axis.limits && axis.position !== undefined}
       <Ruler
-        aria-label="{displayName(id)} position"
+        aria-label="{id} position"
         value={axis.position}
         reading={axis.position}
         min={axis.limits[0]}
@@ -243,7 +243,7 @@
     {#if slots.labels.length > 0}
       {@const expected = session?.expectedPosition(id)}
       <Choice
-        aria-label="{displayName(id)} position"
+        aria-label="{id} position"
         value={slots.position}
         expected={typeof expected === 'string' ? expected : null}
         options={slots.labels}
@@ -313,19 +313,19 @@
 {/snippet}
 
 {#snippet channelSection(channel: ChannelSection)}
-  <section class="flex min-w-0 flex-col frame-raised" aria-label={displayName(channel.name)}>
+  <section class="flex min-w-0 flex-col frame-raised pb-1.5" aria-label={channel.name}>
     <h3 class="flex h-ui-md min-w-0 items-center gap-2 px-2.5">
       {#if channel.cameras.length === 1}{@render dot(channel.name, channel.cameras[0])}{/if}
-      <span class="flex min-w-0 font-medium">{@render name(displayName(channel.name), channel.cameras)}</span>
+      <span class="flex min-w-0 font-medium">{@render name(channel.name, channel.cameras)}</span>
       <span class="flex-1"></span>
-      {@render check(displayName(channel.name), channel.cameras)}
+      {@render check(channel.name, channel.cameras)}
     </h3>
     {@render rows(channel.shared)}
     {#each channel.byCamera as { camera, devices } (camera)}
       <div class="flex h-ui-sm min-w-0 items-center gap-2 border-t border-line-faint px-2.5 text-sm">
         {@render dot(channel.name, camera)}
-        <span class="flex min-w-0 flex-1">{@render name(displayName(camera), [camera])}</span>
-        {@render check(`${displayName(channel.name)}, ${displayName(camera)}`, [camera])}
+        <span class="flex min-w-0 flex-1">{@render name(camera, [camera])}</span>
+        {@render check(`${channel.name}, ${camera}`, [camera])}
       </div>
       {@render rows(devices)}
     {/each}
@@ -381,7 +381,7 @@
               {@render channelSection(channel)}
             {/each}
           {:else if group.key === 'tuning'}
-            <div class="flex flex-col frame-raised">
+            <div class="flex flex-col frame-raised py-1.5">
               {#each session.tuning as knob (`${knob.generator}/${knob.wire}/${knob.field}`)}
                 {@render knobRow(knob)}
               {/each}

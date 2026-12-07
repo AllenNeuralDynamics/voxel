@@ -21,7 +21,7 @@ export const SHORTCUTS = {
   undo: { keys: 'Mod+Z', label: 'Undo', kind: 'edit' },
   redo: { keys: 'Mod+Shift+Z', label: 'Redo', kind: 'edit' },
   redoWithY: { keys: 'Control+Y', label: 'Redo', kind: 'edit', platforms: ['windows', 'linux'] },
-  startLive: { keys: 'Mod+Enter', label: 'Start Live', kind: 'start' },
+  startLive: { keys: 'Mod+Enter', label: 'Start preview', kind: 'start' },
   stop: { keys: 'Mod+.', label: 'Stop', kind: 'stop' }
 } as const satisfies Record<string, Shortcut>;
 

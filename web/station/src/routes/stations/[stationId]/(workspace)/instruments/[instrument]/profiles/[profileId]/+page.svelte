@@ -4,9 +4,10 @@
   import { AreaCamera, Laser } from '$lib/core/device.svelte';
   import { SpimInstrument, SpimSession } from '$lib/core/spim.svelte';
   import ProfileBar from '$lib/features/profiles/ProfileBar.svelte';
-  import { Button, NumberBox, ObjectDiff, Section, TextArea, TextBox } from '@voxel/kit';
+  import { Button, buttonVariants, NumberBox, ObjectDiff, Section, TextArea, TextBox } from '@voxel/kit';
   import { emissionToPreviewColor, wavelengthToColor } from '@voxel/kit/colors';
   import { displayName } from '@voxel/kit/format';
+  import { X } from '@voxel/kit/icons';
 
   const station = getVoxelStation();
   const selection = getInstrumentSelection();
@@ -174,16 +175,16 @@
 </script>
 
 {#snippet cell(now: string | null, was: string | null)}
-  {now ?? '—'}{#if was !== null && was !== now}<span class="ml-2 text-accent-fg">was {was}</span>{/if}
+  {now ?? '–'}{#if was !== null && was !== now}<span class="ml-2 text-accent-fg">was {was}</span>{/if}
 {/snippet}
 
 {#snippet deviceName(device: string)}
   {#if instrument?.deviceConfigs[device]}
     <a class="font-medium hover:underline" href={selection.href(name, `devices/${encodeURIComponent(device)}`)}>
-      {displayName(device)}
+      {device}
     </a>
   {:else}
-    <span class="font-medium">{displayName(device)}</span>
+    <span class="font-medium">{device}</span>
   {/if}
 {/snippet}
 
@@ -200,16 +201,16 @@
 <div class="page-body flex h-full flex-col gap-5 pt-4">
   {#if instrument && profile}
     <div class="flex flex-col gap-1">
-      <div class="flex items-center gap-4">
-        <h1 class="flex min-w-0 flex-1 text-lg font-medium">
+      <div class="flex items-center gap-2">
+        <h1 class="mr-2 flex min-w-0 flex-1 text-lg font-medium">
           {#if locked}
-            <span class={READ}>{profile.label || displayName(profileId)}</span>
+            <span class={READ}>{profile.label || profileId}</span>
           {:else}
             <TextBox
               size="inline"
               class="w-full"
               value={profile.label ?? ''}
-              placeholder={displayName(profileId)}
+              placeholder={profileId}
               aria-label="Label"
               onChange={(text) => session?.updateProfile(profileId, { label: text.trim() || null })}
             />
@@ -217,7 +218,7 @@
         </h1>
         {#if changed !== 0}
           <a
-            class="shrink-0 text-sm text-fg-muted hover:text-fg hover:underline"
+            class={buttonVariants({ variant: 'outline', size: 'xs', class: 'shrink-0' })}
             href={selection.href(name, 'config/changes')}
           >
             {changed === null ? 'Not in defaults' : `${changed} ${changed === 1 ? 'change' : 'changes'} from default`}
@@ -225,7 +226,7 @@
         {/if}
         {#each [['light', 'Open in Light'], ['timing', 'Open in Timing']] as const as [page, text] (page)}
           <a
-            class="shrink-0 text-sm text-fg-muted hover:text-fg hover:underline"
+            class={buttonVariants({ variant: 'outline', size: 'xs', class: 'shrink-0' })}
             href={selection.href(name, `${page}/${encodeURIComponent(profileId)}`)}>{text}</a
           >
         {/each}
@@ -266,8 +267,8 @@
         </div>
         {#each lanes as lane (lane.key)}
           <span class="relative whitespace-nowrap">
-            {displayName(lane.channel)}
-            {#if lane.camera}<span class="text-fg-muted">{displayName(lane.camera)}</span>{/if}
+            {lane.channel}
+            {#if lane.camera}<span class="text-fg-muted">{lane.camera}</span>{/if}
             <span class="sr-only">
               {#if lane.band}{lane.band.low ?? 'below'} to {lane.band.high ?? 'above'} nm at the camera.{/if}
               {#if lane.laser}Laser at {lane.laser.nm} nm.{/if}
@@ -320,7 +321,7 @@
 
     {#if spim && spacing !== undefined}
       <Section heading="Scan">
-        <div class="flex min-h-ui-lg flex-wrap items-center gap-x-8 gap-y-2 frame-raised px-2.5 py-2">
+        <div class="flex min-h-ui-lg flex-wrap items-center gap-x-8 gap-y-2 frame-tinted px-2.5 py-2">
           <span class="flex items-baseline gap-2">
             <span class="text-sm text-fg-muted">Axis</span>
             <span class="text-base">{spim.config?.scan.axis.toUpperCase()}</span>
@@ -435,14 +436,14 @@
               <span class="min-w-34" role="columnheader">Camera</span>
               <div class={ROI_REST}>
                 <span class="w-14" role="columnheader">Sensor</span>
-                <span class={ROI_REGION} role="columnheader">Region, px</span>
+                <span class={ROI_REGION} role="columnheader">Region (px)</span>
                 <span class="w-16" role="columnheader" aria-label="Actions"></span>
               </div>
             </div>
             {#each regionRows as row (row.id)}
               {@const fixed = locked || !active || !spimSession}
               <div class={[ROI_ROW, 'border-t border-line-faint py-1.5']} role="row">
-                <div class="truncate" role="cell" title={displayName(row.id)}>{@render deviceName(row.id)}</div>
+                <div class="truncate" role="cell" title={row.id}>{@render deviceName(row.id)}</div>
                 <div class={ROI_REST}>
                   <div class="w-14" role="cell">
                     {#if row.size && row.region}
@@ -491,7 +492,7 @@
                               min={side === 'x' || side === 'y' ? 0 : steps?.min}
                               max={steps?.max}
                               step={steps?.step}
-                              aria-label="{side.toUpperCase()} of {displayName(row.id)}"
+                              aria-label="{side.toUpperCase()} of {row.id}"
                               onChange={(value) => spimSession?.setCameraRegion(row.id, { ...region, [side]: value })}
                             />
                           {/if}
@@ -557,7 +558,7 @@
         <div class="frame-tinted">
           <table class="table-lined">
             <thead>
-              <tr><th>Device</th><th>Command</th><th>Arguments</th><th></th></tr>
+              <tr><th>Device</th><th>Command</th><th>Arguments</th><th><span class="sr-only">Remove</span></th></tr>
             </thead>
             <tbody>
               {#each Object.entries(profile.setup) as [device, commands] (device)}
@@ -579,13 +580,19 @@
                     </td>
                     <td class="w-0">
                       <Button
-                        variant="secondary"
+                        variant="quiet"
+                        size="icon-sm"
+                        class="text-fg-muted hover:text-danger-fg"
                         disabled={locked}
+                        aria-label="Remove the command"
+                        title="Remove the command"
                         onclick={() =>
                           session?.updateProfileDevice(profileId, device, {
                             setup: commands.filter((_, other) => other !== index)
-                          })}>Remove</Button
+                          })}
                       >
+                        <X class="size-3.5" aria-hidden="true" />
+                      </Button>
                     </td>
                   </tr>
                 {/each}
@@ -601,12 +608,12 @@
         <div class="flex flex-wrap gap-x-5 gap-y-1.5 frame-tinted px-3 py-2 text-sm">
           {#each tasks as task (task.id)}
             <a class="font-medium hover:underline" href={selection.href(name, `run/${encodeURIComponent(task.id)}`)}>
-              {displayName(task.id)}
+              {task.id}
             </a>
           {/each}
         </div>
       {:else}
-        <p class="frame-tinted px-3 py-2 text-sm text-fg-muted">No task</p>
+        <p class="frame-tinted px-3 py-2 text-sm text-fg-muted">No task uses it</p>
       {/if}
     </Section>
   {/if}
