@@ -1,0 +1,35 @@
+"""A failed ACS start must raise its own error, and still switch the axes off and close the connection."""
+
+from unittest.mock import MagicMock
+
+import pytest
+from seqsweep.devices.scan_controller.acs import AcsController
+
+CONFIG = {
+    "communication_option": "simulator",
+    "axis_x": 0,
+    "axis_y": 1,
+    "scan_buffer": 3,
+    "home_buffer": 4,
+    "lci_off_buffer": 5,
+    "d_buffer": 64,
+    "line_pulse_width_ms": 1.0,
+    "scan_accel": 100.0,
+    "scan_decel": 100.0,
+    "home_mm": (0.0, 0.0),
+    "limits_mm": {"x": (0.0, 200.0), "y": (0.0, 200.0)},
+}
+
+
+def test_failed_start_raises_the_original_error_and_still_closes(monkeypatch: pytest.MonkeyPatch):
+    sp = MagicMock()
+    sp.OpenCommSimulator.return_value = 1
+    sp.Enable.side_effect = RuntimeError("enable failed")  # the start breaks after the connection is open
+    sp.RunBuffer.side_effect = RuntimeError("buffer not loaded")  # so close() also fails: the LCI-off buffer is empty
+    monkeypatch.setattr(AcsController, "_import_library", staticmethod(lambda: sp))
+
+    with pytest.raises(RuntimeError, match="enable failed"):  # not the ExceptionGroup from close()
+        AcsController("acs", move_velocity_mm_s=50, motion_timeout_s=1, **CONFIG)
+
+    assert sp.Disable.call_count == 2  # both axes switched off
+    sp.CloseComm.assert_called_once()  # and the connection released
