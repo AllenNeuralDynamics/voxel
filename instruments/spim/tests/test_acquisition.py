@@ -14,9 +14,9 @@ import pytest
 from ome_zarr_writer import ScaleLevel
 from rigup.device.handle import PropView
 from vxl_drivers.metadata import ExaspimMetadata
-from vxl_instruments.spim.instrument import AcquisitionInfo, Microscope
-from vxl_instruments.spim.plan import PlannedTask, Unplanned
-from vxl_instruments.spim.task import SPIMTask
+from vxl_spim.instrument import AcquisitionInfo, Microscope
+from vxl_spim.plan import PlannedTask, Unplanned
+from vxl_spim.task import SPIMTask
 from vxlib.issues import Level
 
 from vxl.devices.camera import handle as camera_handle

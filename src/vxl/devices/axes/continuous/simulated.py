@@ -66,9 +66,13 @@ class SimulatedContinuousAxis(ContinuousAxis):
         self._sweep: Sweep | None = None
         self._wiring = wiring
         self._pulsing: threading.Event | None = None
-        if wiring is not None:
-            wiring.register(self)
-            wiring.listen(self.id, "ttl_in", lambda on: self.pulse_in("ttl_in") if on else None)
+        if wiring is not None:  # the wiring may run on its own thread already, so join it on that thread
+
+            def join() -> None:
+                wiring.register(self)
+                wiring.listen(self.id, "ttl_in", lambda on: self.pulse_in("ttl_in") if on else None)
+
+            wiring.call_soon(join)
 
     def _get_position(self) -> float:
         elapsed = time.monotonic() - self._started

@@ -16,7 +16,8 @@ from vxl.instrument.config import InstrumentConfig, Stage
 from vxl.instrument.state import Profile
 from vxl.optics import SpecimenAxis
 from vxl.wiring import DigitalWire, Wire
-from vxl_instruments.spim.codes import SPIMIssueCode
+
+from .codes import SPIMIssueCode
 
 SOFTWARE = "software"
 """The pacer of a capture that the program runs frame by frame."""

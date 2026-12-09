@@ -44,7 +44,7 @@ interface Kind {
 
 /** Keyed by the config's `target`. */
 const KINDS: Record<string, Kind> = {
-  'vxl_instruments.spim.Microscope': { instrument: SpimInstrument, session: SpimSession }
+  'vxl_spim.Microscope': { instrument: SpimInstrument, session: SpimSession }
 };
 const PLAIN: Kind = { instrument: Instrument, session: InstrumentSession };
 

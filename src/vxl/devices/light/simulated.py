@@ -30,11 +30,16 @@ class SimulatedDimmable(Dimmable):
         self._on = False
         self._control_mode: ControlMode = "software"
         self._gate: bool | None = None
-        if wiring is not None:
-            wiring.register(self)
         if wiring is not None and "ttl_in" in pins:
             self._gate = False
-            wiring.listen(self.id, "ttl_in", self._on_gate)
+        if wiring is not None:  # the wiring may run on its own thread already, so join it on that thread
+
+            def join() -> None:
+                wiring.register(self)
+                if "ttl_in" in pins:
+                    wiring.listen(self.id, "ttl_in", self._on_gate)
+
+            wiring.call_soon(join)
 
     def _on_gate(self, on: bool) -> None:
         self._gate = on

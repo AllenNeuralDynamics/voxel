@@ -63,7 +63,7 @@ build-backend = "uv_build"
 members = [
     "rigup",
     "drivers",
-    "instruments",
+    "instruments/spim",
     "vxlib",
     "omezarr",
     "bench",
@@ -73,7 +73,7 @@ members = [
 ome-zarr-writer = { workspace = true }
 rigup = { workspace = true }
 vxlib = { workspace = true }
-vxl-instruments = { workspace = true }
+vxl-spim = { workspace = true }
 
 [dependency-groups]
 docs = ["griffelib==2.4.1"]
@@ -98,7 +98,7 @@ norecursedirs = ["notes"]
 testpaths = [
     "tests",
     "drivers/tests",
-    "instruments/tests",
+    "instruments/spim/tests",
     "omezarr/tests",
     "rigup/tests",
     "vxlib/tests",

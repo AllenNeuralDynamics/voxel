@@ -15,8 +15,8 @@ from vxlib.vector import Span
 from vxl.instrument.config import Stage
 from vxl.instrument.state import Task, TaskFields
 from vxl.optics import SpecimenAxis
-from vxl_instruments.spim.codes import SPIMIssueCode
 
+from .codes import SPIMIssueCode
 from .config import SPIMConfig
 
 type Point = dict[SpecimenAxis, Annotated[float, Field(allow_inf_nan=False)]]

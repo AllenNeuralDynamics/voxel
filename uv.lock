@@ -17,7 +17,7 @@ members = [
     "rigup",
     "vxl",
     "vxl-drivers",
-    "vxl-instruments",
+    "vxl-spim",
     "vxlib",
 ]
 
@@ -3052,9 +3052,9 @@ requires-dist = [
 provides-extras = ["thorlabs", "opto-icc", "opto-kummenberg", "thorlabs-power-meter", "mpds-calibration", "coherent-laser", "egrabber-camera", "ximea-camera"]
 
 [[package]]
-name = "vxl-instruments"
+name = "vxl-spim"
 version = "0.2.0.dev0"
-source = { editable = "instruments" }
+source = { editable = "instruments/spim" }
 dependencies = [
     { name = "ome-zarr-writer" },
     { name = "vxl" },

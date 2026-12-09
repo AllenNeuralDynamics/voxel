@@ -6,8 +6,8 @@ from typing import Any
 
 import pytest
 from ome_zarr_writer import ScaleLevel
-from vxl_instruments.spim.instrument import Microscope
-from vxl_instruments.spim.task import SPIMTask
+from vxl_spim.instrument import Microscope
+from vxl_spim.task import SPIMTask
 
 from vxl.instrument.folder import InstrumentFolder
 from vxl.records import Records

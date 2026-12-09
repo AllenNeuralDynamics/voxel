@@ -29,8 +29,8 @@ The format follows https://keepachangelog.com/en/1.1.0/, and the versions follow
 
 - A new station app in the browser: instruments, devices, profiles, light paths, timing, stage, run planning, live
   view and acquisition history.
-- vxl-instruments: the SPIM instrument kind, with tiled acquisition planning (zones, overlap, alternating scans) and
-  starter templates, simulated ones included.
+- vxl-spim: the SPIM instrument kind, with tiled acquisition planning (zones, overlap, alternating scans) and
+  starter templates such as `vxl_spim/z-step`. Set `target: vxl_spim.Microscope` in existing SPIM rig files.
 - `vxl station check` checks `station.yaml` and every instrument folder, and reports each problem as fatal, error or
   warning.
 - `vxl devices shell` opens the devices of a rig file to try them without an instrument.
@@ -51,7 +51,7 @@ The format follows https://keepachangelog.com/en/1.1.0/, and the versions follow
 - **Breaking:** an instrument is a folder `<name>.voxel` with `rig.yaml`, `default.yaml` and `state.json`, in place
   of `config.yaml` and `state.json`.
   Write each rig's `rig.yaml` and `default.yaml` again, starting from a template in
-  `instruments/src/vxl_instruments/spim/templates/`.
+  `instruments/spim/src/vxl_spim/templates/`.
 - **Breaking:** each command takes a subcommand: `vxl serve` is `vxl station start`, `vxl check` is
   `vxl station check`, and `vxl node <id>` is `vxl node start <id>`.
 - **Breaking:** profiles name their channels by color, then camera, then light.

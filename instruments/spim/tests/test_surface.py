@@ -2,7 +2,7 @@ import math
 import random
 
 import pytest
-from vxl_instruments.spim.surface import Surface
+from vxl_spim.surface import Surface
 from vxlib.vector import Vec3D
 
 

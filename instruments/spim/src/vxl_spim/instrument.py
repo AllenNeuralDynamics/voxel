@@ -36,8 +36,8 @@ from vxl.records import Acquisition, Image, Records, Visit, VisitRecording
 from vxl.station.errors import RejectedError, StaleError
 from vxl.storage import PathTemplate, StorageSpace, StorageSpec
 from vxl.system import System
-from vxl_instruments.spim.codes import SPIMIssueCode
 
+from .codes import SPIMIssueCode
 from .config import SPIMConfig, SPIMProfile, TriggerChain
 from .plan import Footprint, FootprintId, PlannedTask, Planner, TaskPlans, Unplanned, Volume
 from .state import SPIMProfileFields, SPIMState, WriterFields

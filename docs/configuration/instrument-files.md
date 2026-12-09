@@ -16,7 +16,7 @@ An instrument's name is the name of its folder: `demo.voxel` is the instrument `
 Keep the ID when you rename the folder: the station's records find the instrument by its ID.
 
 `model` is the lab's own label for the kind of microscope, such as `exaSPIM`. The top-level `target` selects the
-instrument kind, such as `vxl_instruments.spim.Microscope`.
+instrument kind, such as `vxl_spim.Microscope`.
 
 ## Devices and parts
 

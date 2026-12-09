@@ -12,7 +12,7 @@ import platform
 import uuid
 from pathlib import PurePosixPath
 
-from vxl_instruments.spim.instrument import Microscope, SPIMView
+from vxl_spim.instrument import Microscope, SPIMView
 from vxlib.issues import Failure
 
 from vxl.records import Acquisition, Image, Visit

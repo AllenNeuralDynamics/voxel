@@ -12,8 +12,8 @@ from vxl.instrument.config import (
     NotDefault,
 )
 from vxl.instrument.state import InstrumentState, ProfileFields, ProfileId, StageFollowRule
-from vxl_instruments.spim.codes import SPIMIssueCode
 
+from .codes import SPIMIssueCode
 from .config import SPIMConfig, SPIMProfile
 from .task import SPIMTask, TaskDefaults
 

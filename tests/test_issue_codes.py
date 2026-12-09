@@ -1,7 +1,7 @@
 """Every issue code of the workspace: declared once, and explained."""
 
 from rigup.codes import BuildIssueCode, ConfigIssueCode
-from vxl_instruments.spim.codes import SPIMIssueCode
+from vxl_spim.codes import SPIMIssueCode
 from vxlib.issues import IssueCode
 
 from vxl.instrument.codes import (

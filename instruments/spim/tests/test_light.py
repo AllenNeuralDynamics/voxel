@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from vxl_instruments.spim.instrument import Microscope
+from vxl_spim.instrument import Microscope
 
 from vxl.instrument.folder import InstrumentFolder
 from vxl.records import Records

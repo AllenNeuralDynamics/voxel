@@ -10,10 +10,10 @@ from typing import Any
 import pytest
 from ome_zarr_writer import WriterSettings
 from pydantic import BaseModel
-from vxl_instruments.spim.config import SPIMProfile
-from vxl_instruments.spim.instrument import Microscope
-from vxl_instruments.spim.state import SPIMProfileFields, WriterFields
-from vxl_instruments.spim.task import SPIMTask, SPIMTaskFields
+from vxl_spim.config import SPIMProfile
+from vxl_spim.instrument import Microscope
+from vxl_spim.state import SPIMProfileFields, WriterFields
+from vxl_spim.task import SPIMTask, SPIMTaskFields
 
 from vxl.devices.camera import AreaROI
 from vxl.instrument.folder import InstrumentFolder

@@ -40,7 +40,7 @@ export const PACKAGE_SECTIONS = [
     label: 'Python packages',
     pages: [
       '/packages/vxl',
-      '/packages/vxl-instruments',
+      '/packages/vxl-spim',
       '/packages/vxl-drivers',
       '/packages/rigup',
       '/packages/ome-zarr-writer',

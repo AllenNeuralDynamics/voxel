@@ -38,7 +38,7 @@ pnpm -C web install --frozen-lockfile
 pnpm -C web/station build
 
 uv run vxl station init my-microscope
-uv run vxl instrument create demo --template spim/z-step
+uv run vxl instrument create demo --template vxl_spim/z-step
 uv run vxl station start
 ```
 
@@ -80,7 +80,7 @@ interfaces; the other distributions have narrower library boundaries.
 | Package | Responsibility |
 | --- | --- |
 | [`vxl`](src/vxl/) | Instrument and station runtimes, records, device abstractions, CLI, and the web server |
-| [`vxl-instruments`](instruments/) | Instrument kinds, such as SPIM, and their starter templates |
+| [`vxl-spim`](instruments/spim/) | SPIM acquisition planning, instrument control, and starter templates |
 | [`rigup`](rigup/) | Typed local and network-transparent device control |
 | [`vxl-drivers`](drivers/) | Implementations for supported cameras, stages, lasers, and related hardware |
 | [`ome-zarr-writer`](omezarr/) | Streaming multiscale OME-Zarr writing |

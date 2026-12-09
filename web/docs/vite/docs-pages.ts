@@ -34,7 +34,7 @@ const DRAFT_MARK = '---\nstate: draft\n---\n';
 function generate(target: 'cli' | 'config' | 'codes' | 'api', packages: Iterable<string> = []) {
   // The CLI, configuration and problem code references import the installed app. Griffe reads package source.
   const env = target === 'api' ? ['--isolated', '--only-group', 'docs'] : ['--quiet'];
-  if (target === 'config' || target === 'codes') env.push('--package', 'vxl-instruments');
+  if (target === 'config' || target === 'codes') env.push('--package', 'vxl-spim');
   return spawnSync('uv', ['run', '--frozen', ...env, 'scripts/generate_docs.py', target, ...packages], {
     cwd: REPOSITORY,
     encoding: 'utf8'
@@ -191,7 +191,7 @@ export function docsPages(): Plugin {
         const file = normalizePath(changed);
         if (
           file === CONTENT + 'reference/config-files/station.yaml' ||
-          file === normalizePath(join(REPOSITORY, 'instruments/src/vxl_instruments/spim/templates/z-step.yaml'))
+          file === normalizePath(join(REPOSITORY, 'instruments/spim/src/vxl_spim/templates/z-step.yaml'))
         ) {
           const config = generate('config');
           if (config.status !== 0) server.config.logger.error(config.error?.message ?? config.stderr);
@@ -204,7 +204,7 @@ export function docsPages(): Plugin {
           pending.add(slug);
           clearTimeout(regenerate);
           regenerate = setTimeout(() => {
-            if (['vxl', 'vxlib', 'rigup', 'vxl-instruments'].some((pkg) => pending.has(pkg))) {
+            if (['vxl', 'vxlib', 'rigup', 'vxl-spim'].some((pkg) => pending.has(pkg))) {
               for (const target of ['config', 'codes'] as const) {
                 const run = generate(target);
                 if (run.status !== 0) server.config.logger.error(run.error?.message ?? run.stderr);

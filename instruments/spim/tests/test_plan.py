@@ -3,9 +3,9 @@ from typing import Any
 
 import numpy as np
 import pytest
-from vxl_instruments.spim.codes import SPIMIssueCode
-from vxl_instruments.spim.plan import PlannedTask, Planner, Unplanned, Volume
-from vxl_instruments.spim.task import SPIMTask
+from vxl_spim.codes import SPIMIssueCode
+from vxl_spim.plan import PlannedTask, Planner, Unplanned, Volume
+from vxl_spim.task import SPIMTask
 from vxlib.vector import IVec2D, Vec2D
 
 from vxl._utils.files import load_yaml

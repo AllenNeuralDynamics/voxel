@@ -19,8 +19,8 @@ from vxl.devices.camera.base import ImageSpec
 from vxl.instrument.geometry import AxisRun, camera_frame
 from vxl.instrument.state import ProfileId, StageFollowRule, TaskId
 from vxl.optics import AxisPosition, SpecimenAxis
-from vxl_instruments.spim.codes import SPIMIssueCode
 
+from .codes import SPIMIssueCode
 from .config import SPIMConfig, SPIMProfile
 from .state import SPIMState
 from .task import ExplicitPoints, Grid, Region, SPIMTask, TaskDefaults

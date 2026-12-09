@@ -2,8 +2,8 @@ from typing import Any
 
 import pytest
 from pydantic import ValidationError
-from vxl_instruments.spim.state import SPIMState
-from vxl_instruments.spim.task import Region, SPIMTask
+from vxl_spim.state import SPIMState
+from vxl_spim.task import Region, SPIMTask
 
 from .support import Example, load, sweep_x
 

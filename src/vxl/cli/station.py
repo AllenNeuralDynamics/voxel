@@ -78,7 +78,7 @@ class StationCommands:
                 "Created station ", (station.name, "bold"), f" in {Terminal.short(StationConfig.station_dir())}"
             )
         )
-        Terminal.next("vxl instrument create demo --template spim/z-step")
+        Terminal.next("vxl instrument create demo --template vxl_spim/z-step")
 
     def check(self, as_json: Annotated[bool, typer.Option("--json", help="Write the report as JSON.")] = False) -> None:
         """Check `station.yaml` and every instrument of the station.

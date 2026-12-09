@@ -1,7 +1,7 @@
 [project]
-name = "vxl-instruments"
+name = "vxl-spim"
 version = "0.2.0.dev0"
-description = "Instrument kinds for Voxel: the classes that run a kind of instrument, such as SPIM"
+description = "SPIM acquisition planning and microscope control for Voxel"
 authors = [
     { name = "Walter Mwaniki", email = "walter.g.mwaniki@gmail.com" }
 ]

@@ -1,7 +1,7 @@
 from pathlib import Path
 
 import pytest
-from vxl_instruments.spim.instrument import Microscope
+from vxl_spim.instrument import Microscope
 
 from vxl._utils.files import load_editable_yaml
 from vxl.instrument.folder import InstrumentFolder

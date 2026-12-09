@@ -16,7 +16,7 @@
 
 rig:
   model: exaSPIM
-  target: vxl_instruments.spim.Microscope
+  target: vxl_spim.Microscope
 
   parts:                                          # things with no driver: their facts, and their class when it is not rigup.Part
     combiner:           {kind: combiner}

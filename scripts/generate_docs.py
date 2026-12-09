@@ -262,15 +262,15 @@ def _yaml_text(value: Any) -> str:
 
 
 def write_config() -> None:
-    from vxl_instruments.spim.config import SPIMConfig  # noqa: PLC0415
-    from vxl_instruments.spim.state import SPIMState  # noqa: PLC0415
+    from vxl_spim.config import SPIMConfig  # noqa: PLC0415
+    from vxl_spim.state import SPIMState  # noqa: PLC0415
 
     from vxl._utils.files import load_editable_yaml, load_yaml  # noqa: PLC0415
     from vxl.station.config import StationConfig  # noqa: PLC0415
 
     reference = Path("reference/config-files")
     station = ROOT / "docs" / reference / "station.yaml"
-    template = ROOT / "instruments/src/vxl_instruments/spim/templates/z-step.yaml"
+    template = ROOT / "instruments/spim/src/vxl_spim/templates/z-step.yaml"
     shipped, editable = load_yaml(template), load_editable_yaml(template)
     pages = (
         (

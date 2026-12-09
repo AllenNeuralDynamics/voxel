@@ -3,8 +3,8 @@ from typing import Any
 
 import pytest
 from pydantic import ValidationError
-from vxl_instruments.spim.config import SWEEP_MARGIN, Scan, SPIMConfig, TriggerChain
-from vxl_instruments.spim.state import SPIMState
+from vxl_spim.config import SWEEP_MARGIN, Scan, SPIMConfig, TriggerChain
+from vxl_spim.state import SPIMState
 
 from .support import Example, codes, load, two_arms
 

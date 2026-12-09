@@ -63,9 +63,9 @@ UI libraries are outside the extracted member lists. From the repository root, `
 The station and rig pages use the Pydantic validation schemas for `StationConfig` and `SPIMConfig`.
 Edit the field description on the model when a setting needs an explanation. The examples supply the snippets
 and field order. The station example lives beside its page in `docs/reference/config-files/station.yaml`.
-The rig example uses the `rig` section of the bundled `spim/z-step` template.
+The rig example uses the `rig` section of the bundled `vxl_spim/z-step` template.
 
-Run `uv run --package vxl-instruments scripts/generate_docs.py config` from the repository root to regenerate both pages.
+Run `uv run --package vxl-spim scripts/generate_docs.py config` from the repository root to regenerate both pages.
 
 ## Problem codes
 
@@ -74,7 +74,7 @@ once with its explanation. A check uses the member itself, never a string. The e
 The [problem code reference](../reference/problem-codes.md) is generated from these enums, one section per enum,
 followed by Pydantic's error types as `validation.<type>`.
 
-Run `uv run --package vxl-instruments scripts/generate_docs.py codes` from the repository root to regenerate it.
+Run `uv run --package vxl-spim scripts/generate_docs.py codes` from the repository root to regenerate it.
 
 ## Changelog entries
 

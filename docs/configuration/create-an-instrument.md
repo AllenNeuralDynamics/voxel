@@ -9,12 +9,13 @@ that come with Voxel, then create an instrument from one:
 
 ```bash
 uv run vxl instrument templates
-uv run vxl instrument create demo --template spim/z-step
+uv run vxl instrument create demo --template vxl_spim/z-step
 ```
 
 The name may use letters, digits, `_` and `-`, and must not be taken. Creation writes the instrument's folder under
 the station's `instruments/` directory, normally `~/.voxel/instruments/demo.voxel/`, and gives the instrument its
-own ID. `--template` also takes the path of your own template file, which holds a `rig` and a `default`.
+own ID. A name such as `vxl_spim/z-step` loads `templates/z-step.yaml` from the installed Python package
+`vxl_spim`. `--template` also takes the path of your own template file, which holds a `rig` and a `default`.
 
 ## Pick a template
 
@@ -23,12 +24,12 @@ hardware, change each device's `target` to its driver.
 
 | Template | What it describes |
 | --- | --- |
-| `spim/z-step` | A light sheet with one camera. Z steps between frames, and the signal generator's clock sets the rhythm. |
-| `spim/z-sweep` | The same bench, with Z moving without stopping and pulsing once per frame spacing. |
-| `spim/x-sweep-oblique` | An open-top light sheet: the objectives sit below a glass plate at 45°, and X sweeps each strip. |
-| `spim/z-step-4-cameras` | Eight lasers and four cameras behind a splitter, all in the station's process. |
-| `spim/z-step-4-nodes` | The four-camera bench with each camera in its own node, as on a rig with one computer per camera. |
-| `spim/exaspim-v1` | A real exaSPIM bench. It names real drivers, so it opens only on the hardware it describes. |
+| `vxl_spim/z-step` | A light sheet with one camera. Z steps between frames, and the signal generator's clock sets the rhythm. |
+| `vxl_spim/z-sweep` | The same bench, with Z moving without stopping and pulsing once per frame spacing. |
+| `vxl_spim/x-sweep-oblique` | An open-top light sheet: the objectives sit below a glass plate at 45°, and X sweeps each strip. |
+| `vxl_spim/z-step-4-cameras` | Eight lasers and four cameras behind a splitter, all in the station's process. |
+| `vxl_spim/z-step-4-nodes` | The four-camera bench with each camera in its own node, as on a rig with one computer per camera. |
+| `vxl_spim/exaspim-v1` | A real exaSPIM bench. It names real drivers, so it opens only on the hardware it describes. |
 
 Each template starts with comments that walk through its parts, which makes it a good place to read a working
 `rig.yaml` from top to bottom.

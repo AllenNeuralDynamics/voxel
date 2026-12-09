@@ -12,7 +12,7 @@ This example uses the shipped `z-step.yaml` template. Its camera, stage, lights,
 Create an instrument named `demo` from the shipped `z-step` template:
 
 ```bash
-uv run vxl instrument create demo --template spim/z-step
+uv run vxl instrument create demo --template vxl_spim/z-step
 ```
 
 ## Open it and save an edit

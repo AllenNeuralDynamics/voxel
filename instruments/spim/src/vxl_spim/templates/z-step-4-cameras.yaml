@@ -1,17 +1,13 @@
-# A Z-step light sheet with 8 lasers and 4 cameras, 1 node per camera, on simulated drivers: it opens on any computer.
+# A Z-step light sheet with 8 lasers and 4 cameras in 1 process, on simulated drivers: it opens on any computer.
 # Each laser has an AOM that the generator gates. Both illumination sides have a focus. Behind the objective, 1 shared
 # filter wheel feeds a splitter to 4 cameras, each with its own focus and filter wheel; 1 focus moves all 4.
 # Each round of profiles images DAPI on camera 1 through the same filters, so the rounds line up.
-# Each camera runs in its own node: a process of its own, with its own writer, as on a rig with 1 computer per camera.
-# The simulated cameras run free: the simulated wires reach only devices in the main process, so a camera in a node
-# does not wait for its trigger. A real camera gets its trigger on a real wire.
-# The 4 nodes run on this computer, so each camera reads 7096 × 5320 px: 1/4 of an exaSPIM frame.
-# To run real hardware, swap each device's target for its driver, and give each node the address of its computer.
+# The 4 cameras run on 1 computer, so each reads 7096 × 5320 px: 1/4 of an exaSPIM frame.
+# To run real hardware, swap each device's target for its driver.
 #
 # What each part of the file says, top to bottom:
 #   parts          things with no driver: kind says what each is. A filter has its band, an objective its magnification.
 #   devices        things with a driver: target names the driver's class, init its settings.
-#   nodes          other processes, each with its own devices. A node with no address starts on this computer.
 #   rig.optics     where the light goes, from the light sources through the specimen to the cameras.
 #   rig.scan       the axis that 1 capture moves, step or sweep, and what sets the rhythm. The rest follows from the wires.
 #   default        what a new instrument starts with: task defaults, positions and profiles.
@@ -19,8 +15,8 @@
 #   a timeline     only the wires it plays. A wire with no signal stays at rest: off for a digital wire, park for an analog wire.
 
 rig:
-  model: z-step light sheet, 4 cameras on 4 nodes
-  target: vxl_instruments.spim.Microscope
+  model: z-step light sheet, 4 cameras
+  target: vxl_spim.Microscope
 
   parts: &parts
     combiner:           {kind: combiner}
@@ -200,6 +196,27 @@ rig:
       init:
         slots: {"0": BP450, "1": BP480, "2": BP525, "3": BP545, "4": BP600, "5": BP630, "6": BP700, "7": BP720}
 
+    cam_1:
+      target: vxl.devices.camera.simulated.SimulatedCamera
+      init:
+        wiring: sim_wiring
+        frame_source: {sensor_size_px: {x: 7096, y: 5320}, pixel_size_um: {x: 3.76, y: 3.76}}
+    cam_2:
+      target: vxl.devices.camera.simulated.SimulatedCamera
+      init:
+        wiring: sim_wiring
+        frame_source: {sensor_size_px: {x: 7096, y: 5320}, pixel_size_um: {x: 3.76, y: 3.76}}
+    cam_3:
+      target: vxl.devices.camera.simulated.SimulatedCamera
+      init:
+        wiring: sim_wiring
+        frame_source: {sensor_size_px: {x: 7096, y: 5320}, pixel_size_um: {x: 3.76, y: 3.76}}
+    cam_4:
+      target: vxl.devices.camera.simulated.SimulatedCamera
+      init:
+        wiring: sim_wiring
+        frame_source: {sensor_size_px: {x: 7096, y: 5320}, pixel_size_um: {x: 3.76, y: 3.76}}
+
     x_axis: &stage
       target: vxl.devices.axes.continuous.simulated.SimulatedLinearAxis
       init:
@@ -223,32 +240,6 @@ rig:
     cam_2_focus: *stage
     cam_3_focus: *stage
     cam_4_focus: *stage
-
-  nodes:                                          # 1 process per camera
-    camera_1:
-      devices:
-        cam_1:
-          target: vxl.devices.camera.simulated.SimulatedCamera
-          init:
-            frame_source: {sensor_size_px: {x: 7096, y: 5320}, pixel_size_um: {x: 3.76, y: 3.76}}
-    camera_2:
-      devices:
-        cam_2:
-          target: vxl.devices.camera.simulated.SimulatedCamera
-          init:
-            frame_source: {sensor_size_px: {x: 7096, y: 5320}, pixel_size_um: {x: 3.76, y: 3.76}}
-    camera_3:
-      devices:
-        cam_3:
-          target: vxl.devices.camera.simulated.SimulatedCamera
-          init:
-            frame_source: {sensor_size_px: {x: 7096, y: 5320}, pixel_size_um: {x: 3.76, y: 3.76}}
-    camera_4:
-      devices:
-        cam_4:
-          target: vxl.devices.camera.simulated.SimulatedCamera
-          init:
-            frame_source: {sensor_size_px: {x: 7096, y: 5320}, pixel_size_um: {x: 3.76, y: 3.76}}
 
   autosave:
     cam_1: [exposure_time_ms]

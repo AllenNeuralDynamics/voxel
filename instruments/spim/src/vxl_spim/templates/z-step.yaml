@@ -13,7 +13,7 @@
 
 rig:
   model: z-step light sheet
-  target: vxl_instruments.spim.Microscope
+  target: vxl_spim.Microscope
 
   parts: &parts                                   # things with no driver: their facts, and their class when it is not rigup.Part
     combiner:           {kind: combiner}
