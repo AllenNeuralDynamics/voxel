@@ -4,11 +4,14 @@ import asyncio
 import logging
 from collections.abc import Mapping
 
-from rigup import DeviceHandle, DeviceInterface, Rig
-from seqsweep.devices.base import SeqSweepDeviceType
-from seqsweep.devices.scan_controller.handle import ScanControllerHandle
-from vxl.hal.errors import HALStartupError, Violation
+from rigup.device import DeviceHandle, DeviceInterface
+from rigup.rig import Rig
+from vxlib.issues import Problems
 
+from seqsweep.devices.scan_controller.handle import ScanControllerHandle
+from vxl.station.errors import StartupError
+
+from .codes import HalIssueCode
 from .topology import SeqSweepHardwareTopology
 
 logger = logging.getLogger(__name__)
@@ -48,80 +51,71 @@ class HAL:
         return handle
 
     async def open(self) -> None:
-        violations: list[Violation] = []
         try:
             await self._rig.open()
-            violations.extend(self._build_violations())
-            interface_violations, interface_unavailable = await self._inspect_and_classify_devices()
-            violations.extend(interface_violations)
+            problems = Problems(self.rig.build_errors.values())
+            inspected, interface_unavailable = await self._inspect_and_classify_devices()
+            problems += inspected
             unavailable = set(self.rig.build_errors) | interface_unavailable
-            violations.extend(self._compatibility_violations(unavailable))
+            problems += self._compatibility_problems(unavailable)
         except BaseException:
             await self.close()
             raise
-        if violations:
+        if errors := problems.errors():
             await self.close()
-            raise HALStartupError(violations)
+            raise StartupError(errors.as_fatal())
 
     async def close(self) -> None:
         self._device_interfaces = {}
         self.scan_controllers.clear()
         await self._rig.close()
 
-    def _build_violations(self) -> list[Violation]:
-        return [
-            Violation(
-                code=f"build.{error.error_type}",
-                msg=f"Device '{uid}' failed to build: {error.message}",
-                loc=("hal", "devices", uid),
-            )
-            for uid, error in self.rig.build_errors.items()
-        ]
-
-    async def _inspect_and_classify_devices(self) -> tuple[list[Violation], set[str]]:
+    async def _inspect_and_classify_devices(self) -> tuple[Problems, set[str]]:
         """Inspect and classify every built device, collecting independent interface failures."""
         devices = list(self.rig.devices.items())
         interfaces = await asyncio.gather(
             *(handle.interface() for _, handle in devices),
             return_exceptions=True,
         )
-        violations = []
+        problems = Problems()
         unavailable = set()
         for (uid, handle), interface in zip(devices, interfaces, strict=True):
             if isinstance(interface, BaseException):
                 if not isinstance(interface, Exception):
                     raise interface
                 unavailable.add(uid)
-                violations.append(
-                    Violation(
-                        code="hal.device.interface",
-                        msg=f"Unable to inspect device '{uid}': {interface}",
-                        loc=("hal", "devices", uid),
-                    )
+                problems.add(
+                    HalIssueCode.DEVICE_INTERFACE,
+                    f"Unable to inspect device '{uid}': {interface}",
+                    "hal",
+                    "devices",
+                    uid,
                 )
                 continue
 
             self._device_interfaces[uid] = interface
 
-            match interface.type:
-                case SeqSweepDeviceType.SCAN_CONTROLLER:
+            match interface.kind:
+                case "scan_controller":
                     self.scan_controllers[uid] = ScanControllerHandle.wrap(handle)
                 case _:
-                    logger.debug("Uncategorized device '%s' of type '%s'", uid, interface.type)
-        return violations, unavailable
+                    logger.debug("Uncategorized device '%s' of kind '%s'", uid, interface.kind)
+        return problems, unavailable
 
-    def _compatibility_violations(self, unavailable: set[str]) -> list[Violation]:
+    def _compatibility_problems(self, unavailable: set[str]) -> Problems:
         """Return all role conflicts detectable from the built device inventory."""
-        return [*self._scan_controller_violations(unavailable)]
+        problems = Problems()
+        problems += self._scan_controller_problems(unavailable)
+        return problems
 
-    def _scan_controller_violations(self, unavailable: set[str]) -> list[Violation]:
+    def _scan_controller_problems(self, unavailable: set[str]) -> Problems:
+        problems = Problems()
         uid = self._topology.scan_controller
         if uid not in self.scan_controllers and uid not in unavailable:
-            return [
-                Violation(
-                    code="hal.scan_controller.not_scan_controller",
-                    msg=f"Scan controller '{uid}' is not a scan_controller device.",
-                    loc=("hal", "scan_controller"),
-                )
-            ]
-        return []
+            problems.add(
+                HalIssueCode.NOT_SCAN_CONTROLLER,
+                f"Scan controller '{uid}' is not a scan_controller device.",
+                "hal",
+                "scan_controller",
+            )
+        return problems
