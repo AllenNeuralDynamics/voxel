@@ -1,6 +1,6 @@
 [project]
 name = "vxl-drivers"
-version = "0.1.0"
+version = "0.2.0.dev0"
 description = "Hardware drivers for Voxel microscopy: cameras, lasers, stages, DAQs"
 readme = "README.md"
 authors = [
@@ -14,37 +14,33 @@ dependencies = [
     "pyserial>=3.5",
     "pydantic>=2.11.9",
     "rich>=15.0.0",
-    "aaopto-aotf>=0.0.11",
     "pyyaml>=6.0",
 ]
 
 [project.scripts]
-vxl-calibrate-mpds = "vxl_drivers.lasers.mpds.cli:main"
+vxl-calibrate-mpds = "vxl_drivers.modulators.mpds.cli:main"
 
 [project.optional-dependencies]
 # Optomechanics drivers
 thorlabs = ["pylablib>=1.4.5"]
 opto-icc = ["optoICC"]
 opto-kummenberg = ["optoKummenberg"]
+# Piezo drivers
+pi-piezo = ["pipython>=2.14.0"]
 # Power meter drivers
 thorlabs-power-meter = ["pyvisa>=1.16.2"]
 # Laser drivers
 mpds-calibration = ["matplotlib>=3.10"]
 coherent-laser = ["coherent-lasers"]
-obis-laser = ["obis-laser"]
-vortran-laser = ["vortran-laser"]
-pycobolt-laser = ["pycobolt"]
 # Camera drivers
 egrabber-camera = ["egrabber"]
 ximea-camera = ["ximea-python"]
 # pco-camera = ["pco"]
-# Note: Hamamatsu DCAM SDK is bundled in vxl_drivers/cameras/dcam/sdk/
+# Note: Hamamatsu DCAM has no extra: its ctypes binding is in vxl_drivers/cameras/dcam/sdk/, and the DCAM-API
+# runtime (dcamapi.dll) comes from the vendor's installer
 
 [tool.uv.sources]
 coherent-lasers = { url = "https://github.com/AllenNeuralDynamics/coherent-lasers/releases/download/v0.1.0/coherent_lasers-0.1.0-py3-none-any.whl" }
-obis-laser = { git = "https://github.com/AllenNeuralDynamics/obis-laser.git" }
-vortran-laser = { git = "https://github.com/AllenNeuralDynamics/vortran_laser.git" }
-pycobolt = { git = "https://github.com/cobolt-lasers/pycobolt.git" }
 egrabber = { url = "https://github.com/waltermwaniki/voxel-wheels/releases/download/v1/egrabber-24.09.0.5-py2.py3-none-any.whl" }
 ximea-python = { url = "https://github.com/adamkglaser/ximea-python/releases/download/v4.29.10/ximea_python-4.29.10-py3-none-any.whl" }
 optoICC = { url = "https://github.com/waltermwaniki/voxel-wheels/releases/download/v1/optoICC-2.0.4922-py3-none-any.whl" }
@@ -53,5 +49,5 @@ vxl = { workspace = true }
 vxlib = { workspace = true }
 
 [build-system]
-requires = ["uv_build>=0.9.26,<0.10.0"]
+requires = ["uv_build>=0.13.10,<0.14"]
 build-backend = "uv_build"

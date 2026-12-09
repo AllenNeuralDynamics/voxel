@@ -15,13 +15,13 @@ class _S3Credentials(FrozenModel):
 class EnvCredentials(_S3Credentials):
     """Resolve credentials from the standard AWS environment variables."""
 
-    type: Literal["environment"] = "environment"
+    kind: Literal["environment"] = "environment"
 
 
 class ProfileCredentials(_S3Credentials):
-    """Resolve credentials from a named AWS profile."""
+    """Use an AWS profile. Set `config_file` or `credentials_file` if the profile lives in a custom location."""
 
-    type: Literal["profile"] = "profile"
+    kind: Literal["profile"] = "profile"
     name: str = "default"
     config_file: Path | None = None
     credentials_file: Path | None = None
@@ -30,24 +30,25 @@ class ProfileCredentials(_S3Credentials):
 class ChainCredentials(_S3Credentials):
     """Resolve credentials through the default AWS provider chain."""
 
-    type: Literal["chain"] = "chain"
+    kind: Literal["chain"] = "chain"
 
 
 class AnonymousCredentials(_S3Credentials):
     """Use unsigned access to a public bucket."""
 
-    type: Literal["anonymous"] = "anonymous"
+    kind: Literal["anonymous"] = "anonymous"
 
 
 S3Credentials = Annotated[
     EnvCredentials | ProfileCredentials | ChainCredentials | AnonymousCredentials,
-    Field(discriminator="type"),
+    Field(discriminator="kind"),
 ]
 """How an S3 connection resolves credentials without carrying their secret values."""
 
 
 class S3Store(FrozenModel):
-    """S3-compatible endpoint, region, and credential-resolution strategy."""
+    """Set `endpoint` to the URL of a custom S3 service. Under `credentials`, choose a `kind` to tell
+    Voxel where to find credentials. Secret keys stay outside the station file."""
 
     endpoint: str | None = None
     region: str | None = None

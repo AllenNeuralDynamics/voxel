@@ -1,0 +1,110 @@
+@import 'tailwindcss';
+@import '@voxel/kit/style.css';
+
+/* The kit is its own package, so Tailwind scans its files too. */
+@source '../../../kit/src';
+
+/* The sizes of the station window's frame, as the Voxel Station Prototype has them. */
+:root {
+  --app-bar-height: 3.25rem;
+  --status-bar-height: 2.4rem;
+  --rail-width: 4.4rem;
+  /* How far a pane's content sits in from its left and right edges. */
+  --inset: 1.15rem;
+  /* The live image is always dark, in both themes. */
+  --image-bg: #060606;
+  --image-line: #ffffff2e;
+  --image-card: #00000073;
+  --on-image: #f2f2f2;
+  --on-image-muted: #f2f2f28c;
+  --image-x: #ff7373;
+  --image-y: #76e3a0;
+  --image-z: #7fb0ff;
+
+  /* The colors of the axes, the stage markers and the stage zones. Each one starts from a color of the theme, and
+  the person can pick another in the settings. X, Y and Z are red, green and blue, as in 3D tools. */
+  --axis-x: var(--danger-fg);
+  --axis-y: var(--success-fg);
+  --axis-z: var(--accent-fg);
+  --axis-x-tint: var(--danger-tint);
+  --axis-y-tint: var(--success-tint);
+  --axis-z-tint: var(--accent-tint);
+  --stage-markers: var(--fg);
+  --stage-zone-1: var(--series-1);
+  --stage-zone-2: var(--series-2);
+  --stage-zone-3: var(--series-3);
+  --stage-zone-4: var(--series-4);
+}
+
+@theme inline {
+  --spacing-app-bar: var(--app-bar-height);
+  --spacing-status-bar: var(--status-bar-height);
+  --spacing-rail: var(--rail-width);
+  --spacing-inset: var(--inset);
+  --color-image: var(--image-bg);
+  --color-image-line: var(--image-line);
+  --color-image-card: var(--image-card);
+  --color-on-image: var(--on-image);
+  --color-on-image-muted: var(--on-image-muted);
+  --color-axis-x: var(--axis-x);
+  --color-axis-y: var(--axis-y);
+  --color-axis-z: var(--axis-z);
+  --color-axis-x-tint: var(--axis-x-tint);
+  --color-axis-y-tint: var(--axis-y-tint);
+  --color-axis-z-tint: var(--axis-z-tint);
+  --color-stage-markers: var(--stage-markers);
+  --color-stage-zone-1: var(--stage-zone-1);
+  --color-stage-zone-2: var(--stage-zone-2);
+  --color-stage-zone-3: var(--stage-zone-3);
+  --color-stage-zone-4: var(--stage-zone-4);
+}
+
+/* One part of the top bar. Each pane has its own part, and the parts line up as 1 bar. */
+@utility app-bar {
+  @apply flex h-app-bar shrink-0 items-center border-b border-line-muted bg-shell;
+}
+
+/* The bar at the foot of a pane: the page's Log and Issues tabs, and the Live profile's status. */
+@utility status-bar {
+  @apply flex h-status-bar shrink-0 items-center border-t border-line-muted bg-shell;
+}
+
+/* The part of a page that scrolls. It is a placed box, so an absolutely placed part inside it with no placed ancestor
+ * of its own, such as `sr-only` text, is placed from it and scrolls with it. */
+@utility page-body {
+  @apply relative overflow-y-auto px-inset pb-5;
+}
+
+/* The box around a table of labels and values: the label column follows the box's width, within bounds. A table
+ * cell ignores a width that mixes a percentage with fixed lengths, so the box is a container and the width is in its
+ * units. */
+@utility table-labels {
+  container-type: inline-size;
+  & > table > tbody > tr > td:first-child {
+    width: clamp(6rem, 20cqi, 10rem);
+  }
+}
+
+/* The dotted strip at the left of a card that drags it. */
+@utility grip {
+  background-image: radial-gradient(circle, currentColor 0.5px, transparent 0.6px);
+  background-size: 2px 2px;
+}
+
+/* The app is a frame as large as the window, and only its panes scroll. The body is as tall as the window, it is the
+ * placed box of every part that has no other, and it cuts what reaches past it. So a part that is placed too far out
+ * is cut, the page never becomes taller than the window, and nothing can scroll the frame out of view. */
+html {
+  overflow: clip;
+}
+
+body {
+  position: relative;
+  height: 100dvh;
+  overflow: clip;
+}
+
+/* What acts on the station while the app is not connected to it: nothing there takes input, and its controls fade. */
+[inert] :is(button, input, select, textarea, [role='slider']) {
+  opacity: 0.5;
+}

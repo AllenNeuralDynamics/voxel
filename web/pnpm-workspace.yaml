@@ -1,0 +1,19 @@
+packages:
+  - docs
+  - kit
+  - station
+
+# Packages that both the kit and an app list. 1 version here means 1 copy, so they share the same Svelte runtime.
+catalog:
+  runed: ^0.37.1
+  svelte: ^5.57.2
+
+allowBuilds:
+  '@tailwindcss/oxide': true
+  esbuild: true
+  msgpackr-extract: true
+
+# `vite` is the Vite+ copy of Vite 8, so its version number is the Vite+ version.
+peerDependencyRules:
+  allowAny:
+    - vite

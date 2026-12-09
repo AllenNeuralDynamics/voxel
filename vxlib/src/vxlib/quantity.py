@@ -38,8 +38,6 @@ _UNIT_FACTORS = {
 
 
 class QuantityValidationError(ValueError):
-    """Custom exception for quantity validation errors."""
-
     def __init__(self, value: float | str, reason: str = "Invalid quantity") -> None:
         self.value = value
         self.message = reason

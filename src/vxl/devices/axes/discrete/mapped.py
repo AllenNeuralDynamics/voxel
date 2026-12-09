@@ -1,14 +1,15 @@
 """Adapt a continuous axis into a set of named discrete positions."""
 
 import math
+import time
 from collections.abc import Mapping
 from contextlib import suppress
 
 from pydantic import BaseModel, ConfigDict
 
 from rigup import BuildConfig, build_objects
-from vxl.devices.axes.continuous import ContinuousAxis
-from vxl.devices.axes.discrete.base import DiscreteAxis, DiscreteAxisState
+from vxl.devices.axes.continuous.base import ContinuousAxis
+from vxl.devices.axes.discrete.base import DiscreteAxis, DiscreteAxisState, SlotName
 
 
 class MappedSlot(BaseModel):
@@ -17,29 +18,35 @@ class MappedSlot(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     position: float
-    label: str | None = None
+    label: SlotName | None = None
+
+
+_POLL_S = 0.01
+"""How often a wait asks the continuous axis whether it still moves."""
 
 
 class MappedDiscreteAxis(DiscreteAxis):
     """Present fixed positions on any injected continuous axis as discrete slots.
 
     The adapter borrows the underlying axis; rigup remains responsible for closing
-    that device. Positions outside every slot's tolerance resolve to ``None``.
+    that device. Positions outside every slot's tolerance resolve to ``None``. ``home`` names the slot, by index or
+    label, that :meth:`home` moves to; without it the axis cannot home.
     """
 
     def __init__(
         self,
-        uid: str,
+        device_id: str,
         *,
         axis: ContinuousAxis,
         slots: Mapping[int | str, MappedSlot | Mapping[str, object]],
         tolerance: float,
+        home: int | str | None = None,
     ) -> None:
         specs = {int(index): MappedSlot.model_validate(spec) for index, spec in slots.items()}
         self._validate_specs(specs, tolerance)
 
         super().__init__(
-            uid=uid,
+            device_id=device_id,
             slots={index: spec.label for index, spec in specs.items()},
             slot_count=len(specs),
         )
@@ -47,16 +54,13 @@ class MappedDiscreteAxis(DiscreteAxis):
         self._specs = specs
         self._tolerance = float(tolerance)
         self._target: int | None = None
+        self._home = None if home is None else self._slot_named(home)
 
     @property
     def state(self) -> DiscreteAxisState:
         is_moving = self._axis.is_moving
         physical_position = self._axis.position
-        return DiscreteAxisState(
-            position=self._slot_at(physical_position),
-            target=self._target,
-            is_moving=is_moving,
-        )
+        return self._state_at(self._slot_at(physical_position), target=self._target, is_moving=is_moving)
 
     def _slot_at(self, physical_position: float) -> int | None:
         candidates = [
@@ -66,29 +70,39 @@ class MappedDiscreteAxis(DiscreteAxis):
         ]
         return min(candidates)[1] if candidates else None
 
-    def move(self, slot: int, *, wait: bool = False, timeout: float | None = None) -> None:
+    def move_to_slot(self, slot: int, *, wait: bool = False, timeout_s: float | None = None) -> None:
         try:
             target = self._specs[slot].position
         except KeyError as exc:
             raise ValueError(f"Invalid slot {slot}; valid slots are {sorted(self._specs)}") from exc
-        self._axis.move_abs(target, wait=False)
+        self._axis.move_to(target)
         self._target = slot
         if wait:
-            self.await_movement(timeout)
+            self.await_movement(timeout_s)
 
-    def home(self, *, wait: bool = False, timeout: float | None = None) -> None:
-        home_position = self._axis.home
-        target = self._slot_at(home_position) if home_position is not None else None
-        self._axis.go_home(wait=False)
-        self._target = target
-        if wait:
-            self.await_movement(timeout)
+    def home(self, *, wait: bool = False, timeout_s: float | None = None) -> None:
+        """Move to the ``home`` slot. Raise when none was given."""
+        if self._home is None:
+            raise RuntimeError(f"{self.id} has no home slot")
+        self.move_to_slot(self._home, wait=wait, timeout_s=timeout_s)
 
     def halt(self) -> None:
         self._axis.halt()
 
-    def await_movement(self, timeout: float | None = None) -> None:
-        self._axis.await_movement(timeout_s=timeout)
+    def await_movement(self, timeout_s: float | None = None) -> None:
+        deadline = None if timeout_s is None else time.monotonic() + timeout_s
+        while self._axis.is_moving:
+            if deadline is not None and time.monotonic() > deadline:
+                raise TimeoutError(f"{self.id} still moves after {timeout_s} s")
+            time.sleep(_POLL_S)
+
+    def _slot_named(self, slot: int | str) -> int:
+        """The index of ``slot``, given by index or by label."""
+        if isinstance(slot, int):
+            if slot not in self._specs:
+                raise ValueError(f"No slot {slot}; valid slots are {sorted(self._specs)}")
+            return slot
+        return self.index_of(slot)
 
     @staticmethod
     def _validate_specs(specs: dict[int, MappedSlot], tolerance: float) -> None:
@@ -127,43 +141,45 @@ class OwnedMappedDiscreteAxis(MappedDiscreteAxis):
 
     def __init__(
         self,
-        uid: str,
+        device_id: str,
         *,
         axis: BuildConfig | Mapping[str, object],
         slots: Mapping[int | str, MappedSlot | Mapping[str, object]],
         tolerance: float,
+        home: int | str | None = None,
     ) -> None:
         axis_config = axis if isinstance(axis, BuildConfig) else BuildConfig.model_validate(axis)
-        axis_uid = f"{uid}_axis"
-        built, errors = build_objects({axis_uid: axis_config}, base_cls=ContinuousAxis)
-        if error := errors.get(axis_uid):
-            raise RuntimeError(f"Unable to build owned axis for '{uid}' ({error.error_type}): {error.message}")
+        axis_id = f"{device_id}_axis"
+        built, errors = build_objects({axis_id: axis_config}, base_cls=ContinuousAxis)
+        if error := errors.get(axis_id):
+            raise RuntimeError(f"Unable to build owned axis for '{device_id}' ({error.code}): {error.msg}")
 
-        child = built.get(axis_uid)
+        child = built.get(axis_id)
         if not isinstance(child, ContinuousAxis):
             if child is not None:
                 with suppress(Exception):
-                    child.close()
+                    child.dispose()
             actual = type(child).__name__ if child is not None else "None"
-            raise TypeError(f"Owned axis for '{uid}' must be a ContinuousAxis, got {actual}")
+            raise TypeError(f"Owned axis for '{device_id}' must be a continuous axis, got {actual}")
 
         try:
             super().__init__(
-                uid=uid,
+                device_id=device_id,
                 axis=child,
                 slots=slots,
                 tolerance=tolerance,
+                home=home,
             )
         except Exception:
             with suppress(Exception):
-                child.close()
+                child.dispose()
             raise
 
         self._owned_axis = child
         self._owned_axis_closed = False
 
-    def close(self) -> None:
+    def dispose(self) -> None:
         if self._owned_axis_closed:
             return
         self._owned_axis_closed = True
-        self._owned_axis.close()
+        self._owned_axis.dispose()

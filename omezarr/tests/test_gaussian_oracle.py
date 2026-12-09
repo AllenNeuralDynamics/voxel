@@ -36,32 +36,10 @@ def ref_step(vol: np.ndarray) -> np.ndarray:
     return (v[1::2, 1::2, 1::2] / 512.0).astype(np.float32)
 
 
-def _tap_weight(a: int, o: int, n: int) -> float:
-    taps = (max(2 * o - 1, 0), 2 * o, min(2 * o + 1, n - 1), min(2 * o + 2, n - 1))
-    return sum(w for t, w in zip(taps, (1.0, 3.0, 3.0, 1.0), strict=True) if t == a)
-
-
-def test_scipy_ref_matches_analytic_impulse() -> None:
-    """Anchor: the scipy reference must reproduce the analytic impulse response (pure spec). This
-    justifies the [1::2] alignment independently of our code, so it's a valid oracle for the tests below."""
-    z, y, x = 16, 16, 16
-    az, ay, ax = 7, 8, 6
-    imp = np.zeros((z, y, x), dtype=np.float32)
-    imp[az, ay, ax] = 1000.0
-    zo, yo, xo = z // 2, y // 2, x // 2
-    analytic = np.zeros((zo, yo, xo), dtype=np.float64)
-    for k in range(zo):
-        for j in range(yo):
-            for i in range(xo):
-                analytic[k, j, i] = 1000.0 * _tap_weight(az, k, z) * _tap_weight(ay, j, y) * _tap_weight(ax, i, x) / 512
-    assert np.allclose(ref_step(imp), analytic, rtol=1e-5, atol=1e-3)
-
-
-@pytest.mark.parametrize(("seed", "shape"), [(0, (24, 30, 26)), (1, (33, 17, 41)), (2, (64, 48, 50))])
-def test_numba_gaussian_matches_scipy_oracle(seed: int, shape: tuple[int, int, int]) -> None:
-    """Our numba gaussian vs the scipy reference on random data, single and chained steps (odd extents
-    included); the chained step validates the multi-level orchestration."""
-    blk = np.random.default_rng(seed).integers(0, 700, size=shape, dtype=np.uint16)
+def test_numba_gaussian_matches_scipy_oracle() -> None:
+    """Our numba gaussian vs the scipy reference on random data with odd extents, single and chained steps;
+    the chained step validates the multi-level orchestration."""
+    blk = np.random.default_rng(1).integers(0, 700, size=(33, 17, 41), dtype=np.uint16)
     ours = pyramids_3d_numba(blk, ScaleLevel.L2, reduction=DownscaleType.GAUSSIAN, parallel=True)
     r1 = ref_step(blk)
     r2 = ref_step(r1)

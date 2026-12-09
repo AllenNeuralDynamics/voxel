@@ -1,6 +1,6 @@
 [project]
 name = "vxlib"
-version = "0.1.0"
+version = "0.2.0.dev0"
 description = "Shared types and utilities for the Voxel microscopy platform"
 readme = "README.md"
 license = "MIT"
@@ -23,6 +23,10 @@ dependencies = [
 Repository = "https://github.com/AllenNeuralDynamics/voxel"
 Issues = "https://github.com/AllenNeuralDynamics/voxel/issues"
 
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+addopts = "--strict-markers"
+
 [build-system]
-requires = ["uv_build>=0.9.26,<0.10.0"]
+requires = ["uv_build>=0.13.10,<0.14"]
 build-backend = "uv_build"

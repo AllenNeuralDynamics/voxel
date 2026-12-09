@@ -1,51 +1,22 @@
-from .build import BuildConfig, BuildError, BuildGroupSpec, build_objects, build_objects_async
+"""Build devices as plain Python objects from config, in this process or on nodes.
+
+Importing the package opens nothing. The device API is in ``rigup.device``, and the runtime that starts nodes is
+``rigup.rig.Rig``.
+"""
+
+from .build import BuildConfig, BuildGroupSpec, build_objects, build_objects_async, import_class
+from .component import Part, RigComponent
 from .config import DeviceConfig, NodeConfig, RigConfig
-from .device import (
-    CommandRequest,
-    Device,
-    DeviceController,
-    DeviceHandle,
-    DeviceInterface,
-    DeviceProperties,
-    DeviceProperty,
-    DeviceProps,
-    PropertyModel,
-    PropResults,
-    Result,
-    Results,
-    StreamCallback,
-    describe,
-    enumerated,
-    numeric,
-    numeric_int,
-)
-from .rig import Rig
 
 __all__ = [
     "BuildConfig",
-    "BuildError",
     "BuildGroupSpec",
-    "CommandRequest",
-    "Device",
     "DeviceConfig",
-    "DeviceController",
-    "DeviceHandle",
-    "DeviceInterface",
-    "DeviceProperties",
-    "DeviceProperty",
-    "DeviceProps",
     "NodeConfig",
-    "PropResults",
-    "PropertyModel",
-    "Result",
-    "Results",
-    "Rig",
+    "Part",
+    "RigComponent",
     "RigConfig",
-    "StreamCallback",
     "build_objects",
     "build_objects_async",
-    "describe",
-    "enumerated",
-    "numeric",
-    "numeric_int",
+    "import_class",
 ]

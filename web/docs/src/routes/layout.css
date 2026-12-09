@@ -1,0 +1,47 @@
+@import 'tailwindcss';
+@import '@voxel/kit/style.css';
+@import './[...path]/markdown.css';
+@import './packages/voxel-kit/kit.css';
+
+/* The kit is its own package, so Tailwind scans its files too. */
+@source '../../../kit/src';
+
+/* `prose` for the written pages. */
+@plugin '@tailwindcss/typography';
+
+:root {
+  /* The type scale: each heading level is 1.25 times the next, from the body size. The title skips a step, as it
+     names the whole page, and shrinks on a narrow window; small text (breadcrumb, outline) is 0.875 times the body. */
+  --docs-body: 1.125rem;
+  --docs-small: calc(var(--docs-body) * 0.875);
+  --docs-title: clamp(calc(var(--docs-body) * 1.5625), calc(var(--docs-body) + 3cqi), calc(var(--docs-body) * 2.4414));
+
+  /* The space around a page: it grows with the docs window, between a phone and a wide screen. */
+  --docs-gutter: clamp(1rem, 0.25rem + 2.5cqi, 3rem);
+  --docs-top-gap: clamp(0.75rem, 0.25rem + 1.25cqi, 2rem);
+  /* How far a wide table may reach past the text's width. */
+  --docs-breakout-width: 25ch;
+
+  --docs-app-bar-height: 3.75rem;
+  /* The sticky title row of a page: space above, 1 line of the title, and space below. */
+  --docs-title-height: calc(var(--spacing) * 6 + var(--docs-title) * 1.15);
+  --docs-sidebar-width: 17rem;
+  --docs-max-width: 110rem;
+}
+
+@theme inline {
+  --container-docs-bar: 40rem;
+  --container-docs-sidebar: 64rem;
+  --container-docs-outline: 60rem;
+  --spacing-app-bar: var(--docs-app-bar-height);
+}
+
+/* The top of the page's own sticky rows: under the top bar, and on a narrow screen under its bar of 2 lists too. */
+.docs-body {
+  --docs-top: calc(var(--docs-app-bar-height) + var(--ui-md));
+}
+@container docs (width >= --theme(--container-docs-sidebar)) {
+  .docs-body {
+    --docs-top: var(--docs-app-bar-height);
+  }
+}

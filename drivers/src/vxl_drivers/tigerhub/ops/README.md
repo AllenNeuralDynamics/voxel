@@ -30,9 +30,13 @@ contract and raise `ASIDecodeError` when the response cannot be interpreted. The
 | `HereOp` | `H` | `Mapping[axis, float]` | `H X=0.000000\r` | `None` |
 | `HomeOp` | `!` | axes | `! X Y\r` | `None` |
 | `HaltOp` | `\` | none | `\\r` | `None` |
+| `CardHaltOp` | `HALT` | card | `31HALT\r` | `None` |
+| `StatusByteOp` | `RS` | axis | `RS X\r` | Decimal status byte as an `int` |
 | `IsAxisBusyOp` | `RS` | axes | `RS X? Y?\r` | `dict[str, bool]` (`B` → moving, `N` → idle) |
 
-Position values are formatted to six decimal places. Each op raises `ASIDecodeError` (with a name such as `"WHERE"`, `"MOVE_ABS"`, `"RDSTAT"`) on an error reply.
+The bare halt stops every card. The axis driver uses the addressed halt, which stops all axes on one card.
+Its decoder accepts `:N-21` when the halt interrupts a move. `RS X` reads the status bits for X, while
+`RS X?` asks whether X is moving.
 
 ## Parameters — [`params.py`](params.py)
 

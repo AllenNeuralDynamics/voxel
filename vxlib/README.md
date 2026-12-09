@@ -1,9 +1,9 @@
 # vxlib
 
-`vxlib` provides the domain-neutral foundations shared by packages in the Voxel workspace. Its scope includes reactive
-state, lifecycle callbacks, immutable schema models, [scalar calibration](src/vxlib/calibration.py), numeric and quantity
-types, vector utilities, S3 connection models, polling, and update coalescing.
+Shared types and small runtime utilities used by Voxel packages: reactive values, image-writer contracts and
+transforms, quantities and units, schemas, problems, and undo history. Import from the module that owns the API.
 
-The package is intentionally small and carries no microscopy or application-level behavior. Public concepts are
-defined by focused modules such as `vxlib.reactivity`, `vxlib.schema`, and `vxlib.quantity`; the package root does not
-serve as a flat re-exported API.
+[vxlib in the Voxel docs](https://github.com/AllenNeuralDynamics/voxel/blob/main/docs/packages/vxlib/index.md) lists
+each module.
+
+vxlib is part of the [Voxel](../) project and is available under its [MIT license](../LICENSE).

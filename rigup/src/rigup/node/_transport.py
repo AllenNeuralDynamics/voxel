@@ -1,94 +1,74 @@
-"""TransportNode — shared base for SubprocessNode and RemoteNode.
-
-Holds a :class:`TransportClient` and implements device operations (build,
-close, RPC) via the protocol layer. Subclasses provide :meth:`open` and
-:meth:`close` for their specific lifecycle (spawn vs connect).
-
-Also contains :class:`TransportAdapter`, which implements :class:`Adapter`
-by routing device calls through the shared transport.
-"""
-
 import logging
+from collections.abc import Mapping
 from contextlib import suppress
 from typing import Any, overload
 
 from pydantic import BaseModel
 from vxlib.lifecycle import Teardown
 
-from rigup.device import (
-    Adapter,
-    CommandRequest,
-    Device,
-    DeviceHandle,
-    DeviceInterface,
-    PropResults,
-    Result,
-    Results,
-    StreamCallback,
-)
-from rigup.protocol import (
+from rigup.component import Part
+from rigup.device import DeviceInterface, OperationRequest, PropResults, Result, Results
+from rigup.device.controller import StreamCallback
+from rigup.device.device import Device
+from rigup.device.handle import Adapter, DeviceHandle
+from rigup.node._broadcast import TopicDispatcher
+from rigup.node._protocol import (
     Action,
     BuildDevicesRequest,
     BuildDevicesResponse,
     CloseDeviceRequest,
     Empty,
+    ExecuteRequest,
     GetInterfaceRequest,
     GetPropsRequest,
-    RunCommandsRequest,
     SetPropsRequest,
     call,
 )
 from rigup.transport import TransportClient
-from rigup.wire import TopicDispatcher
 
-from ._base import DevicesBuildResult, DevicesConfig, Node
+from ._base import DevicesBuildResult, DevicesConfig, Node, first_read
 from ._logs import relay_logs
 
 
 class TransportAdapter[D: Device](Adapter[D]):
-    """Routes device RPC through a shared :class:`TransportClient`.
+    """Call a device on a node through a transport shared by all devices of that node.
 
-    One adapter per device, all sharing one transport. Subscriptions are lazy:
-    the adapter creates a :class:`TopicDispatcher` and a wire ZMQ subscription
-    on first app-level subscribe for a topic; both go away when the last
-    subscriber leaves. Decode happens once per wire message regardless of
-    subscriber count; bytes pass through verbatim for byte subs.
+    A topic is subscribed on the transport while it has at least one subscriber.
     """
 
-    def __init__(self, uid: str, transport: TransportClient) -> None:
+    def __init__(self, device_id: str, transport: TransportClient) -> None:
         super().__init__()
-        self._uid = uid
+        self._id = device_id
         self._transport = transport
-        self._log = logging.getLogger(f"{uid}.TransportAdapter")
+        self._log = logging.getLogger(f"{device_id}.TransportAdapter")
         self._signals: dict[str, TopicDispatcher] = {}
         self._zmq_unsubs: dict[str, Teardown] = {}
 
     async def start(self) -> None:
-        """No-op — wire subscriptions are lazy, established on first subscribe()."""
+        """Do nothing; topics are subscribed on the transport on first ``subscribe``."""
 
     @property
-    def uid(self) -> str:
-        return self._uid
+    def id(self) -> str:
+        return self._id
 
     @property
     def device(self) -> D | None:
         return None
 
     async def interface(self) -> DeviceInterface:
-        return await call(self._transport, Action.GET_INTERFACE, GetInterfaceRequest(uid=self._uid), DeviceInterface)
+        return await call(self._transport, Action.GET_INTERFACE, GetInterfaceRequest(id=self._id), DeviceInterface)
 
-    async def run_command(self, command: str, *args: Any, **kwargs: Any) -> Result:
-        results = await self.run_commands([CommandRequest(attr=command, args=list(args), kwargs=kwargs)])
-        # Rebuild a standalone Result: the member extracted from the batch carries the generic
-        # `Results` type parameter, which mis-serializes when a downstream serializer (e.g. FastAPI's
-        # response model) dumps it against a plain `Result` schema.
-        return Result.model_validate(results[f"0:{command}"].model_dump())
+    async def execute(self, operation: str, *args: Any, **kwargs: Any) -> Result:
+        results = await self.execute_many([OperationRequest(attr=operation, args=list(args), kwargs=kwargs)])
+        # Rebuild a plain Result: the batch member carries the generic `Results` type parameter and
+        # mis-serializes against a plain `Result` schema.
+        return Result.model_validate(results[f"0:{operation}"].model_dump())
 
-    async def run_commands(self, commands: list[CommandRequest]) -> Results:
+    async def execute_many(self, operations: list[OperationRequest]) -> Results:
         return await call(
             self._transport,
-            Action.RUN_COMMANDS,
-            RunCommandsRequest(uid=self._uid, commands=commands),
+            Action.EXECUTE,
+            ExecuteRequest(id=self._id, operations=operations),
             Results,
         )
 
@@ -96,12 +76,12 @@ class TransportAdapter[D: Device](Adapter[D]):
         return await call(
             self._transport,
             Action.GET_PROPS,
-            GetPropsRequest(uid=self._uid, props=list(props)),
+            GetPropsRequest(id=self._id, props=list(props)),
             PropResults,
         )
 
     async def set_props(self, **props: Any) -> PropResults:
-        return await call(self._transport, Action.SET_PROPS, SetPropsRequest(uid=self._uid, props=props), PropResults)
+        return await call(self._transport, Action.SET_PROPS, SetPropsRequest(id=self._id, props=props), PropResults)
 
     @overload
     def subscribe(self, topic: str, cb: StreamCallback[bytes]) -> Teardown: ...
@@ -116,7 +96,7 @@ class TransportAdapter[D: Device](Adapter[D]):
         *,
         schema: type[BaseModel] | None = None,
     ) -> Teardown:
-        full_topic = f"{self._uid}.{topic}"
+        full_topic = f"{self._id}.{topic}"
         sig = self._ensure_signal(full_topic)
         inner_unsub = sig.subscribe(cb, schema=schema) if schema is not None else sig.subscribe(cb)
 
@@ -127,7 +107,6 @@ class TransportAdapter[D: Device](Adapter[D]):
         return unsub
 
     def _ensure_signal(self, full_topic: str) -> TopicDispatcher:
-        """Create the TopicDispatcher and ZMQ subscription for ``full_topic`` if absent."""
         if (sig := self._signals.get(full_topic)) is not None:
             return sig
         sig = TopicDispatcher()
@@ -140,7 +119,6 @@ class TransportAdapter[D: Device](Adapter[D]):
         return sig
 
     def _maybe_release(self, full_topic: str) -> None:
-        """Drop the wire subscription and dispatcher when no app-level subscribers remain."""
         sig = self._signals.get(full_topic)
         if sig is None or sig.subs > 0:
             return
@@ -158,11 +136,7 @@ class TransportAdapter[D: Device](Adapter[D]):
 
 
 class TransportNode(Node):
-    """Base for nodes that communicate over a :class:`TransportClient`.
-
-    Implements device build/close via protocol calls. Subclasses provide
-    ``open`` and ``close`` for their specific lifecycle.
-    """
+    """Base for nodes whose devices are reached over a ``TransportClient``."""
 
     def __init__(self, node_id: str, transport: TransportClient) -> None:
         self._node_id = node_id
@@ -173,13 +147,12 @@ class TransportNode(Node):
         self._log_relay: Teardown | None = None
 
     def _start_log_relay(self) -> None:
-        """Relay this node's forwarded logs into the local logging system. Call once, after the
-        transport connects."""
+        """Relay this node's logs into local logging; call after the transport connects."""
         if self._log_relay is None:
             self._log_relay = relay_logs(self._transport)
 
     def _stop_log_relay(self) -> None:
-        """Drop the log subscription. Call before closing the transport."""
+        """Stop relaying logs; call before closing the transport."""
         if self._log_relay is not None:
             self._log_relay()
             self._log_relay = None
@@ -192,40 +165,51 @@ class TransportNode(Node):
     def transport(self) -> TransportClient:
         return self._transport
 
-    async def build_devices(self, configs: DevicesConfig) -> DevicesBuildResult:
+    async def build_devices(
+        self, devices: DevicesConfig, parts: Mapping[str, Part] | None = None
+    ) -> DevicesBuildResult:
+        await self._drop_devices()  # the daemon closes its own side as part of the build
         response = await call(
             self._transport,
             Action.BUILD_DEVICES,
-            BuildDevicesRequest(devices=dict(configs)),
+            BuildDevicesRequest(devices=dict(devices), parts=dict(parts or {})),
             BuildDevicesResponse,
             timeout_s=120.0,
         )
 
-        for uid, err in response.errors.items():
-            self._log.error("Remote build failed for %s: %s", uid, err.message)
-
+        errors = dict(response.errors)
         handles: dict[str, DeviceHandle] = {}
-        for uid in response.built:
-            adapter: TransportAdapter = TransportAdapter(uid, self._transport)
+        for device_id in response.built:
+            adapter: TransportAdapter = TransportAdapter(device_id, self._transport)
             await adapter.start()
             handle = DeviceHandle(adapter)
-            self._adapters[uid] = adapter
-            self._handles[uid] = handle
-            handles[uid] = handle
+            self._adapters[device_id] = adapter
+            self._handles[device_id] = handle
+            if (problem := await first_read(handle)) is not None:
+                errors[device_id] = problem
+                await self.close_device(device_id)
+                continue
+            handles[device_id] = handle
 
-        return handles, response.errors
+        for device_id, err in errors.items():
+            self._log.error("Remote build failed for %s: %s", device_id, err.msg)
 
-    async def close_device(self, uid: str) -> None:
+        return handles, errors
+
+    async def close_device(self, device_id: str) -> None:
         with suppress(Exception):
-            await call(self._transport, Action.CLOSE_DEVICE, CloseDeviceRequest(uid=uid), Empty)
-        adapter = self._adapters.pop(uid, None)
-        self._handles.pop(uid, None)
+            await call(self._transport, Action.CLOSE_DEVICE, CloseDeviceRequest(id=device_id), Empty)
+        adapter = self._adapters.pop(device_id, None)
+        self._handles.pop(device_id, None)
         if adapter is not None:
             await adapter.close()
 
     async def close_all_devices(self) -> None:
         with suppress(Exception):
             await call(self._transport, Action.CLOSE_ALL_DEVICES, Empty(), Empty)
+        await self._drop_devices()
+
+    async def _drop_devices(self) -> None:
         for adapter in self._adapters.values():
             await adapter.close()
         self._adapters.clear()

@@ -4,9 +4,9 @@ import asyncio
 import time
 
 from pydantic import TypeAdapter
-from rigup.device.handle import Adapter, DeviceProperty
+from rigup.device import DeviceHandle
+from rigup.device.handle import Adapter, PropView
 
-from rigup import DeviceHandle
 from seqsweep.job_model import DerivedScan, ScanDirection, ScanPassConfig
 
 from .base import ScanController, StageStatus, XYPosition
@@ -20,14 +20,10 @@ class ScanControllerHandle(DeviceHandle[ScanController]):
 
     def __init__(self, adapter: Adapter[ScanController]) -> None:
         super().__init__(adapter)
-        self.is_running: DeviceProperty[bool] = self.props.property("is_running", bool)
-        self.position_mm: DeviceProperty[XYPosition] = self.props.property("position_mm", XYPosition.model_validate)
-        self.move_velocity_mm_s: DeviceProperty[float] = self.props.property(
-            "move_velocity_mm_s", _FLOAT_ADAPTER.validate_python
-        )
-        self.motion_timeout_s: DeviceProperty[float] = self.props.property(
-            "motion_timeout_s", _FLOAT_ADAPTER.validate_python
-        )
+        self.is_running: PropView[bool] = self.props.view("is_running", TypeAdapter(bool).validate_python)
+        self.position_mm: PropView[XYPosition] = self.props.view("position_mm", XYPosition.model_validate)
+        self.move_velocity_mm_s: PropView[float] = self.props.view("move_velocity_mm_s", _FLOAT_ADAPTER.validate_python)
+        self.motion_timeout_s: PropView[float] = self.props.view("motion_timeout_s", _FLOAT_ADAPTER.validate_python)
 
     async def configure(self, config: ScanPassConfig, derived: DerivedScan) -> None:
         """Load the pass geometry and gating."""

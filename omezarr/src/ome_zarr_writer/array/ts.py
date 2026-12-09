@@ -21,11 +21,8 @@ from vxlib.s3 import AnonymousCredentials, ChainCredentials, EnvCredentials, Pro
 
 from .base import ArrayWriter
 
-# TensorStore's `data_copy_concurrency` and `file_io_concurrency` each default to the CPU count, and a
-# fresh context per process gets its own pools. With several slot workers flushing at once that badly
-# oversubscribes the machine (measured: at 6 slots the pipeline collapsed, process/flush ballooning ~10x
-# as the pyramid threads starved behind TS's thread storm). Bound it per worker; env-tunable like the
-# numba cap, clamped >= 1. Applied only to the writer — readers run one at a time in the main process.
+# Each worker owns its TensorStore pools. Limit their size so concurrent writes leave CPU time for downsampling.
+
 _TS_CONCURRENCY = max(1, int(os.environ.get("VOXEL_TS_CONCURRENCY", "16")))
 _TS_WRITER_CONTEXT = {
     "data_copy_concurrency": {"limit": _TS_CONCURRENCY},
@@ -51,11 +48,11 @@ class TSArrayWriter(ArrayWriter):
             }
         ).result()
 
-    def write_slice(self, c: int, z_offset: int, arr: np.ndarray) -> int:
+    def write_slice(self, z_offset: int, arr: np.ndarray) -> int:
         if self._handle is None:
             raise RuntimeError("write_slice called before open")
         z_end = z_offset + arr.shape[0]
-        self._handle[c, z_offset:z_end, :, :].write(arr).result()
+        self._handle[z_offset:z_end, :, :].write(arr).result()
         return int(arr.nbytes)
 
     def close(self) -> None:
@@ -89,7 +86,7 @@ class TSArrayReader:
         return tuple(int(x) for x in self._handle.shape)
 
     def read_3d(self, z0: int = 0, n: int | None = None, z1: int | None = None) -> np.ndarray:
-        """Read a 3D (z, y, x) slice; leading axes (e.g. channel) are taken at index 0. `z1`
+        """Read a 3D (z, y, x) slice; any leading axes are taken at index 0. `z1`
         (exclusive) overrides `n`; otherwise the range is [z0, z0 + (n or 128))."""
         if z1 is None:
             z1 = z0 + (n if n is not None else 128)

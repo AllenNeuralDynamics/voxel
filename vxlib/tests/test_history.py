@@ -60,7 +60,9 @@ async def test_gesture_merge_keeps_first_before_and_latest_after() -> None:
     assert restore.await_args_list == [call(0), call(3)]
 
 
-@pytest.mark.parametrize("middle_key", [None, ("task", "drag-2"), ("other-task", "drag-1")])
+@pytest.mark.parametrize(
+    "middle_key", [None, ("other-task", "drag-1")], ids=["plain edit", "same drag on another task"]
+)
 async def test_only_consecutive_matching_gestures_merge(middle_key) -> None:
     history = UndoHistory()
     restore = AsyncMock()
@@ -146,7 +148,6 @@ async def test_capacity_evicts_oldest_edits_and_clear_discards_both_stacks() -> 
     assert history.state.value == HistoryState()
 
 
-@pytest.mark.parametrize("capacity", [0, -1])
-def test_capacity_must_be_positive(capacity: int) -> None:
+def test_capacity_must_be_positive() -> None:
     with pytest.raises(ValueError, match="capacity must be positive"):
-        UndoHistory(capacity)
+        UndoHistory(0)

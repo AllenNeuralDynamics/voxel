@@ -1,24 +1,5 @@
-"""Process-based buffer slot that downsamples AND writes — the whole batch pipeline in one worker.
-
-`BatchSlot`'s worker does both halves of the batch pipeline: it reads the collected L0 frames from
-shared memory, builds the pyramid, and writes every level to the store itself. The main process only
-fills reserved L0 destinations and waits on the result — so the CPU/GIL-heavy compress+write never touches the
-capture event loop. That's the whole point: overlap the flush with capture without starving it.
-
-Self-contained by design: there is no `get_volume` (the main process never reads the pyramid) and no
-separate flush stage — downsample and write are one worker task.
-
-    slot = BatchSlot(name="s0", shape_l0=..., max_level=ScaleLevel.L7, dtype=Dtype.UINT16)
-    slot.bind_output(setup)              # once per dataset: worker opens one ArrayWriter per level
-    slot.assign_batch(0)                 # IDLE → COLLECTING
-    for frame in frames:
-        np.copyto(slot.frame_array(), frame)
-        slot.commit_frame()
-    fut = slot.flush()                   # worker: downsample + write this batch to the store (async)
-    result = fut.result()                # BatchResult(process/flush start+end timestamps, flushed_bytes)
-    ...
-    slot.close()                         # close writers, shut the worker, unlink shared memory
-"""
+"""A slot shares its frame buffer with one worker process. The worker builds and writes the pyramid
+for each collected batch and keeps its array writers open until the next dataset is bound."""
 
 import logging
 import math
@@ -77,11 +58,8 @@ def _prefault_zero(arr: np.ndarray) -> None:
 
 
 class SlotStage(IntEnum):
-    """Lifecycle of a `BatchSlot`. IDLE is the only reusable stage (the buffer is empty).
-
-    IDLE → COLLECTING → PROCESSING → IDLE   (PROCESSING covers both downsample and write, in the worker)
-                                   → ERROR   (worker task failed; terminal)
-    """
+    """Processing includes both downsampling and writing. A failed worker task leaves the slot in ERROR.
+    A successful task returns it to IDLE, but readers can still hold its memory."""
 
     ERROR = -1
     IDLE = 0
@@ -104,10 +82,9 @@ class OutputSetup(BaseModel):
     backend: ArrayWriter.Backend  # which ArrayWriter the worker instantiates (TS, zarrs, …)
     author_root: Path | S3Path  # root the level arrays live under (metadata already authored there)
     store: S3Store | None  # S3 connection for a remote write, else None (local filesystem)
-    channel: int  # leading-axis index this writer owns
     levels: tuple[ScaleLevel, ...]  # pyramid levels to write — one ArrayWriter each
-    batch_z: int  # L0 depth per batch → maps batch_idx to its z-range
-    volume_z: int  # total L0 depth → clamps the final partial batch
+    batch_frames: int  # L0 depth per batch → maps batch_idx to its z-range
+    frame_count: int  # total L0 depth → clamps the final partial batch
     reduction: DownscaleType = DownscaleType.MEAN  # pyramid downsample method (mirrors config.downscale_type)
 
 
@@ -214,12 +191,12 @@ def _worker_process_and_write(max_level_value: int, filled_l0: int, batch_idx: i
         arr[:z, :y, :x] = vol[:z, :y, :x].astype(arr.dtype)
 
     process_ended = datetime.now(UTC)  # also the flush start — the write begins as soon as the pyramid is ready
-    z_start = batch_idx * setup.batch_z
-    z_end = min(z_start + setup.batch_z, setup.volume_z)
+    z_start = batch_idx * setup.batch_frames
+    z_end = min(z_start + setup.batch_frames, setup.frame_count)
     flushed = 0
     for level in setup.levels:
         z0, z1 = z_start // level.factor, z_end // level.factor
-        flushed += _WORKER_WRITERS[level].write_slice(setup.channel, z0, _WORKER_ARRAYS[level][: z1 - z0])
+        flushed += _WORKER_WRITERS[level].write_slice(z0, _WORKER_ARRAYS[level][: z1 - z0])
 
     return BatchResult(
         process_started=process_started,
@@ -372,10 +349,8 @@ class BatchSlot:
             self._condition.wait(timeout=timeout)
 
     def flush(self) -> Future[BatchResult]:
-        """Flush the collected batch to the store: kick off the worker's downsample-and-write and return
-        its future. **Asynchronous** — the work runs in the worker; the returned future resolves (to a
-        `BatchResult`) when the batch is durably written. The slot is not reusable until it settles, so
-        the caller waits on it before reassigning."""
+        """Submit this batch for downsampling and writing. With staged storage the future covers the
+        local write. Upload completion is tracked by the dataset writer."""
         if self.batch_idx is None:
             raise RuntimeError("cannot flush a slot with no batch assigned")
         self._future = self._executor.submit(
@@ -384,7 +359,7 @@ class BatchSlot:
         return self._future
 
     def close(self) -> None:
-        """Close the worker's writers, shut the worker down, then unlink the shared memory."""
+        """Wait for retained readers before shutting down the worker and unlinking shared memory."""
         with self._condition:
             self._condition.wait_for(lambda: self._active_readers == 0)
         try:

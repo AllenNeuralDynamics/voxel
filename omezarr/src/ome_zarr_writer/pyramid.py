@@ -1,72 +1,24 @@
-"""Multi-scale pyramid generation for the buffer package.
+"""Build successive half-resolution volumes. The Gaussian reduction uses a separable binomial filter
+with weights [1, 3, 3, 1] / 8 on each axis. Its center at 2i + 0.5 matches the sample grid of a
+two-voxel mean. Taps extending beyond the reduced block use the nearest edge sample.
 
-Two backends, same result up to floating-point rounding:
-
-- `pyramids_3d_numba`: JIT-compiled kernels, parameterized by `reduction`
-  (a `DownscaleType`: MEAN/MAX/MIN/GAUSSIAN) and `parallel` (whether the kernel
-  uses numba's prange thread pool). Primary path in production.
-- `pyramids_3d_numpy`: pure-numpy reductions. Kept as a reference implementation
-  and fallback when numba is unavailable.
-
-For the numba path the kernel bodies are written once per reduction and
-JIT-specialized twice (serial + parallel) at module import. `prange` on the
-outermost loop degenerates to `range` under `@jit(parallel=False)`, so a single
-source supports both variants without duplication.
-
-`mean`/`max`/`min` reduce each 2x2x2 block independently, in one `(vol, out)` kernel.
-`gaussian` is a genuine anti-aliasing downscale — the rest of this docstring is how it works.
-
-How the gaussian math works
----------------------------
-A *tap* is one filter coefficient — a point where the filter reads an input sample. The filter
-[1,3,3,1] has 4 taps: each output is `1·a + 3·b + 3·c + 1·d` over 4 input samples. Those weights
-are a row of Pascal's triangle (the *binomial* coefficients), and [1,3,3,1] = [1,1]⊛[1,1]⊛[1,1] —
-the 2-box average convolved with itself three times. Repeated averaging tends to a Gaussian (CLT),
-so a binomial filter is a cheap integer approximation of a Gaussian low-pass. That low-pass is the
-whole point: decimation (dropping every other sample) folds frequencies above the new Nyquist back
-in as aliasing; blurring first removes them. `mean` is a 2-tap box [1,1]/2 — a crude low-pass that
-leaks high frequencies, so it aliases more.
-
-One 2x step, in 1-D: for output `i`, centre the 4 taps on the 2-block `(2i, 2i+1)`, reading indices
-{2i-1, 2i, 2i+1, 2i+2} (edge-clamped), weights (1,3,3,1), then divide by 8. Worked example on
-`v = [10,12,40,42,44,46,12,10]`:
-
-    out[1]: idx {1,2,3,4}          → (1·12 + 3·40 + 3·42 + 1·44) / 8 = 302/8 = 37.75
-    out[3]: idx {5,6,7,8}→{5,6,7,7}→ (1·46 + 3·12 + 3·10 + 1·10) / 8 = 122/8 = 15.25   (8 clamped to 7)
-
-The weights sum to 8, so ÷8 makes it a weighted average — a constant field stays constant (DC gain 1).
-The taps are symmetric about `2i+0.5`, the midpoint of the block `mean` averages, so `gaussian` and
-`mean` land on the *same* output grid (no half-pixel shift; the classic 5-tap [1,4,6,4,1] centres on
-`2i` and would shift). Chaining the step across levels widens the effective Gaussian, exactly as a
-Burt-Adelson pyramid does.
-
-3-D via separability: the 3-D kernel is the outer product `w[dz]·w[dy]·w[dx]` (4x4x4 = 64 weights),
-but because it factors, applying the 1-D filter along X then Y then Z gives the identical result for
-only 4+4+4 = 12 taps/voxel instead of 64. `_binom_x`/`_binom_y` do the X/Y passes (sums only, ÷8
-deferred); `_binom_z` combines the four planes and applies the single ÷512 (= ÷8³) that normalises
-all three passes at once.
-
-Cost & memory: the fused 64-tap form was measured ~5.4x `mean` (strided gathers thrash cache) and
-became the pipeline's binding stage, missing capture rate. Separable is 12 taps/voxel but its 1-D
-passes are contiguous and SIMD-friendly, so measured wall-time is *on par with* `mean` (even a touch
-faster). To get that speed *without* separability's usual full-size float32 intermediate (~half of L0
-as f32, materialised per active worker — unsafe next to the ring), `_gaussian_downscale` streams by
-Z-plane: each input plane is X/Y-reduced exactly once into a small rolling cache (≈4-5 planes) and the
-Z pass combines cached planes. Peak scratch is ~1 GB per worker regardless of Z or slot count, and no
-input plane is reduced twice.
-
-`BatchSlot`'s worker is the only caller and passes `parallel=True` (a single Python
-caller per worker process). The serial (`parallel=False`) variant remains JIT-specialized
-so the source stays valid for any in-process caller and for tests.
-"""
+The worker computes the X and Y passes a plane at a time and keeps the planes needed by the Z pass.
+This bounds the filter scratch space independently of batch depth."""
 
 import math
 from collections.abc import Callable
+from typing import TYPE_CHECKING
 
 import numpy as np
-from numba import jit, prange
+from numba import jit
 
 from ome_zarr_writer.dataset import DownscaleType, ScaleLevel
+
+if TYPE_CHECKING:
+    # numba's prange builds a range, but its class does not say so.
+    prange = range
+else:
+    from numba import prange
 
 # ---------------------------------------------------------------------------
 # Kernel bodies — one per reduction, JIT-specialized below. Written with
@@ -249,23 +201,9 @@ def pyramids_3d_numba(
     reduction: DownscaleType = DownscaleType.MEAN,
     parallel: bool = False,
 ) -> dict[ScaleLevel, np.ndarray]:
-    """Compute a 3D multi-scale pyramid via chained 2x2x2 reductions.
-
-    Args:
-        block: L0 input volume with shape (Z, Y, X). Any numeric dtype — internally
-            upcast to float32 for the reduction.
-        max_level: Highest pyramid level to compute. All levels L1..max_level are
-            produced; L0 is not included in the returned dict (it's the input).
-        reduction: DownscaleType — MEAN box-average, MAX/MIN projection, or GAUSSIAN
-            anti-aliased (separable binomial prefilter, decimate by 2).
-        parallel: If True, the inner kernel uses numba's prange thread pool. Safe
-            only when there is a single Python caller (e.g., inside a worker
-            process). Must be False when multiple Python threads may call
-            concurrently.
-
-    Returns:
-        Mapping of each non-L0 level to its reduced float32 volume.
-    """
+    """Reduce a (z, y, x) block from its native dtype and return the requested reduced levels.
+    Each step uses pairs along each axis and drops an unmatched trailing element. The input level is
+    omitted. Workers enable parallel kernels inside their own process."""
     if reduction not in _SUPPORTED_REDUCTIONS:
         raise ValueError(f"Unsupported downscale type: {reduction}")
 
@@ -306,12 +244,6 @@ def pyramids_3d_numba(
     return results
 
 
-# ---------------------------------------------------------------------------
-# Pure-numpy reference implementation. No JIT, no thread pool. Intended as a
-# fallback when numba is unavailable, or as a sanity-check during testing.
-# ---------------------------------------------------------------------------
-
-
 def _binomial_decimate_axis(v: np.ndarray, axis: int) -> np.ndarray:
     """One separable binomial [1,3,3,1]/8 pass with stride-2 decimation along `axis`, edge-clamped —
     the numpy mirror of `_kernel_3d_gaussian`'s per-axis taps (same clamp and weights)."""
@@ -330,24 +262,7 @@ def pyramids_3d_numpy(
     max_level: ScaleLevel,
     reduction: DownscaleType = DownscaleType.MEAN,
 ) -> dict[ScaleLevel, np.ndarray]:
-    """Compute a 3D multi-scale pyramid using pure numpy reductions.
-
-    Same semantics as `pyramids_3d_numba`. `mean`/`max`/`min` use `reshape` plus the
-    matching `ndarray` reduction; `gaussian` uses a separable binomial decimate
-    (`_binomial_decimate_axis`) so it stays bit-comparable (up to fp rounding) with the
-    numba kernel. No `parallel` parameter because numpy has no equivalent knob — internal
-    parallelism depends on the linked BLAS/LAPACK and is not user-controllable here.
-
-    Args:
-        block: L0 input volume with shape (Z, Y, X). Any numeric dtype — internally
-            upcast to float32 for the reduction.
-        max_level: Highest pyramid level to compute. All levels L1..max_level are
-            produced; L0 is not included in the returned dict (it's the input).
-        reduction: DownscaleType — MEAN box-average, MAX/MIN projection, or GAUSSIAN anti-aliased.
-
-    Returns:
-        Mapping of each non-L0 level to its reduced float32 volume.
-    """
+    """NumPy reference for checking pyramid values. Uses the same output grid and Gaussian boundary rule."""
     results: dict[ScaleLevel, np.ndarray] = {}
     levels = [level for level in max_level.levels if level != ScaleLevel.L0]
     sorted_levels = sorted(levels, key=lambda x: x.factor)

@@ -1,4 +1,4 @@
-"""Render a standalone HTML report for the write benchmark.
+"""Render the write benchmark as an HTML report with Plotly loaded from a CDN.
 
 The report starts with cross-run comparisons, then gives every recorded sweep point its own detail
 section with configuration, stage-duration trends, and a batch-pipeline Gantt.
