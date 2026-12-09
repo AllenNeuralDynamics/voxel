@@ -1,34 +1,44 @@
-"""Vector types for 2D and 3D coordinates.
+"""Vectors use named components in constructors and serialized mappings. Iteration follows array
+order, (y, x) or (z, y, x). Transform maps 3D array indices into physical space."""
 
-Provides float, integer, and non-negative-validated variants:
-- Vec2D, Vec3D: Float vectors for physical coordinates (micrometers, etc.)
-- IVec2D, IVec3D: Integer vectors for pixel coordinates, shapes, etc.
-- UVec2D, UVec3D: Non-negative float vectors (all components >= 0)
-- UIVec2D, UIVec3D: Non-negative (unsigned) integer vectors (all components >= 0)
-
-All vectors use y,x (and z,y,x) ordering to match NumPy array indexing.
-"""
-
-from collections.abc import Iterator
+import math
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, Self, final
+from itertools import product
+from typing import Annotated, Any, Literal, NamedTuple, Self, final
 
-from pydantic import GetCoreSchemaHandler
+import numpy as np
+from pydantic import Field, FiniteFloat, GetCoreSchemaHandler
 from pydantic_core import CoreSchema, core_schema
+
+from vxlib.schema import FrozenModel
+
+
+def _finite(value: object) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def _whole(value: object) -> bool:
+    return (isinstance(value, int) and not isinstance(value, bool)) or (isinstance(value, float) and value.is_integer())
+
+
+def _schema(parse: Callable[[Any], Any], axes: str, number: CoreSchema) -> CoreSchema:
+    """Validate with ``parse``, save with ``to_dict``, and describe as a map with 1 ``number`` per letter of
+    ``axes``."""
+    shape = core_schema.typed_dict_schema({axis: core_schema.typed_dict_field(number) for axis in axes})
+    return core_schema.no_info_plain_validator_function(
+        parse,
+        serialization=core_schema.plain_serializer_function_ser_schema(lambda v: v.to_dict()),
+        json_schema_input_schema=shape,
+    )
+
 
 # === 2D Vectors ===
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class Vec2D:
-    """Float 2D vector with y,x components.
-
-    Use for physical coordinates, scales, field of view, pixel sizes (in micrometers), etc.
-
-    Examples:
-        pixel_pitch = Vec2D(y=6.5, x=6.5)  # micrometers
-        fov = Vec2D(y=1000.0, x=1500.0)    # micrometers
-    """
+    """Floating-point coordinates in (y, x) array order."""
 
     y: float
     x: float
@@ -38,75 +48,47 @@ class Vec2D:
         yield self.x
 
     def __add__(self, other: Self) -> Self:
-        return type(self)(self.y + other.y, self.x + other.x)
+        return type(self)(y=self.y + other.y, x=self.x + other.x)
 
     def __sub__(self, other: Self) -> Self:
-        return type(self)(self.y - other.y, self.x - other.x)
+        return type(self)(y=self.y - other.y, x=self.x - other.x)
 
     def __mul__(self, scalar: float) -> Self:
-        return type(self)(self.y * scalar, self.x * scalar)
+        return type(self)(y=self.y * scalar, x=self.x * scalar)
 
     def __truediv__(self, scalar: float) -> Self:
-        return type(self)(self.y / scalar, self.x / scalar)
+        return type(self)(y=self.y / scalar, x=self.x / scalar)
 
     def __floordiv__(self, scalar: float) -> Self:
-        return type(self)(self.y // scalar, self.x // scalar)
+        return type(self)(y=self.y // scalar, x=self.x // scalar)
 
     def __neg__(self) -> Self:
-        return type(self)(-self.y, -self.x)
-
-    def to_str(self) -> str:
-        """Serialize to 'y,x' string."""
-        return f"{self.y},{self.x}"
+        return type(self)(y=-self.y, x=-self.x)
 
     @classmethod
-    def from_str(cls, s: str) -> Self:
-        """Parse from 'y,x' string."""
-        parts = s.split(",")
-        if len(parts) != 2:
-            raise ValueError(f"Expected 'y,x' format, got '{s}'")
-        return cls(float(parts[0]), float(parts[1]))
-
-    @classmethod
-    def parse(cls, v: "list[float] | tuple[float, float] | dict[str, float] | str") -> Self:
-        """Parse from various formats: [y, x], (y, x), {'y': ..., 'x': ...}, or 'y,x' string."""
-        if isinstance(v, str):
-            return cls.from_str(v)
-        if isinstance(v, dict):
+    def parse(cls, v: object) -> Self:
+        """Parse from a map of finite numbers with exactly the keys x, y."""
+        if isinstance(v, cls):
+            return v
+        if isinstance(v, Mapping) and set(v) == {"y", "x"} and all(map(_finite, v.values())):
             return cls(y=float(v["y"]), x=float(v["x"]))
-        if isinstance(v, (list, tuple)) and len(v) == 2:
-            return cls(y=float(v[0]), x=float(v[1]))
-        raise ValueError(f"Cannot parse {type(v).__name__} as {cls.__name__}")
+        raise ValueError(f"Expected a map with keys x, y for {cls.__name__}, got {v!r}")
 
     def to_dict(self) -> dict[str, float]:
-        """Convert to dictionary."""
-        return {"y": self.y, "x": self.x}
+        return {"x": self.x, "y": self.y}
 
     def to_int(self) -> "IVec2D":
         """Convert to integer vector (truncates toward zero)."""
-        return IVec2D(int(self.y), int(self.x))
+        return IVec2D(y=int(self.y), x=int(self.x))
 
     @classmethod
     def __get_pydantic_core_schema__(cls, source_type: Any, handler: GetCoreSchemaHandler) -> CoreSchema:
-        return core_schema.union_schema(
-            [
-                core_schema.is_instance_schema(cls),
-                core_schema.no_info_plain_validator_function(cls.parse),
-            ],
-            serialization=core_schema.plain_serializer_function_ser_schema(lambda v: v.to_str()),
-        )
+        return _schema(cls.parse, "xy", core_schema.float_schema(allow_inf_nan=False))
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class IVec2D:
-    """Integer 2D vector with y,x components.
-
-    Use for pixel coordinates, sensor sizes, ROI dimensions, array shapes, etc.
-
-    Examples:
-        sensor_size = IVec2D(y=10640, x=14192)  # pixels
-        roi_offset = IVec2D(y=100, x=200)       # pixels
-    """
+    """Integer coordinates in (y, x) array order."""
 
     y: int
     x: int
@@ -116,75 +98,46 @@ class IVec2D:
         yield self.x
 
     def __add__(self, other: Self) -> Self:
-        return type(self)(self.y + other.y, self.x + other.x)
+        return type(self)(y=self.y + other.y, x=self.x + other.x)
 
     def __sub__(self, other: Self) -> Self:
-        return type(self)(self.y - other.y, self.x - other.x)
+        return type(self)(y=self.y - other.y, x=self.x - other.x)
 
     def __mul__(self, scalar: int) -> Self:
-        return type(self)(self.y * scalar, self.x * scalar)
+        return type(self)(y=self.y * scalar, x=self.x * scalar)
 
     def __floordiv__(self, scalar: int) -> Self:
-        return type(self)(self.y // scalar, self.x // scalar)
+        return type(self)(y=self.y // scalar, x=self.x // scalar)
 
     def __neg__(self) -> Self:
-        return type(self)(-self.y, -self.x)
-
-    def to_str(self) -> str:
-        """Serialize to 'y,x' string."""
-        return f"{self.y},{self.x}"
+        return type(self)(y=-self.y, x=-self.x)
 
     @classmethod
-    def from_str(cls, s: str) -> Self:
-        """Parse from 'y,x' string."""
-        parts = s.split(",")
-        if len(parts) != 2:
-            raise ValueError(f"Expected 'y,x' format, got '{s}'")
-        return cls(int(parts[0]), int(parts[1]))
-
-    @classmethod
-    def parse(cls, v: "list[int] | tuple[int, int] | dict[str, int] | str") -> Self:
-        """Parse from various formats: [y, x], (y, x), {'y': ..., 'x': ...}, or 'y,x' string."""
-        if isinstance(v, str):
-            return cls.from_str(v)
-        if isinstance(v, dict):
+    def parse(cls, v: object) -> Self:
+        """Parse from a map of whole numbers with exactly the keys x, y."""
+        if isinstance(v, cls):
+            return v
+        if isinstance(v, Mapping) and set(v) == {"y", "x"} and all(map(_whole, v.values())):
             return cls(y=int(v["y"]), x=int(v["x"]))
-        if isinstance(v, (list, tuple)) and len(v) == 2:
-            return cls(y=int(v[0]), x=int(v[1]))
-        raise ValueError(f"Cannot parse {type(v).__name__} as {cls.__name__}")
+        raise ValueError(f"Expected a map with keys x, y for {cls.__name__}, got {v!r}")
 
     def to_dict(self) -> dict[str, int]:
-        """Convert to dictionary."""
-        return {"y": self.y, "x": self.x}
+        return {"x": self.x, "y": self.y}
 
     def to_float(self) -> Vec2D:
-        """Convert to float vector."""
-        return Vec2D(float(self.y), float(self.x))
+        return Vec2D(y=float(self.y), x=float(self.x))
 
     @classmethod
     def __get_pydantic_core_schema__(cls, source_type: Any, handler: GetCoreSchemaHandler) -> CoreSchema:
-        return core_schema.union_schema(
-            [
-                core_schema.is_instance_schema(cls),
-                core_schema.no_info_plain_validator_function(cls.parse),
-            ],
-            serialization=core_schema.plain_serializer_function_ser_schema(lambda v: v.to_str()),
-        )
+        return _schema(cls.parse, "xy", core_schema.int_schema())
 
 
 # === 3D Vectors ===
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class Vec3D:
-    """Float 3D vector with z,y,x components.
-
-    Use for physical positions, volumes, voxel sizes, etc.
-
-    Examples:
-        stage_pos = Vec3D(z=100.0, y=1000.5, x=500.0)  # micrometers
-        voxel_size = Vec3D(z=2.0, y=0.5, x=0.5)        # micrometers
-    """
+    """Floating-point coordinates in (z, y, x) array order."""
 
     z: float
     y: float
@@ -196,83 +149,68 @@ class Vec3D:
         yield self.x
 
     def __add__(self, other: Self) -> Self:
-        return type(self)(self.z + other.z, self.y + other.y, self.x + other.x)
+        return type(self)(z=self.z + other.z, y=self.y + other.y, x=self.x + other.x)
 
     def __sub__(self, other: Self) -> Self:
-        return type(self)(self.z - other.z, self.y - other.y, self.x - other.x)
+        return type(self)(z=self.z - other.z, y=self.y - other.y, x=self.x - other.x)
 
     def __mul__(self, scalar: float) -> Self:
-        return type(self)(self.z * scalar, self.y * scalar, self.x * scalar)
+        return type(self)(z=self.z * scalar, y=self.y * scalar, x=self.x * scalar)
 
     def __truediv__(self, scalar: float) -> Self:
-        return type(self)(self.z / scalar, self.y / scalar, self.x / scalar)
+        return type(self)(z=self.z / scalar, y=self.y / scalar, x=self.x / scalar)
 
     def __floordiv__(self, scalar: float) -> Self:
-        return type(self)(self.z // scalar, self.y // scalar, self.x // scalar)
+        return type(self)(z=self.z // scalar, y=self.y // scalar, x=self.x // scalar)
 
     def __neg__(self) -> Self:
-        return type(self)(-self.z, -self.y, -self.x)
+        return type(self)(z=-self.z, y=-self.y, x=-self.x)
 
     def __repr__(self) -> str:
         return f"{type(self).__name__}(z={self.z}, y={self.y}, x={self.x})"
 
-    def to_str(self) -> str:
-        """Serialize to 'z,y,x' string."""
-        return f"{self.z},{self.y},{self.x}"
+    def dot(self, other: Self) -> float:
+        return self.z * other.z + self.y * other.y + self.x * other.x
+
+    def cross(self, other: Self) -> Self:
+        """The cross product with ``other``, in x, y, z handedness."""
+        return type(self)(
+            x=self.y * other.z - self.z * other.y,
+            y=self.z * other.x - self.x * other.z,
+            z=self.x * other.y - self.y * other.x,
+        )
+
+    def length(self) -> float:
+        return math.sqrt(self.dot(self))
 
     @classmethod
-    def from_str(cls, s: str) -> Self:
-        """Parse from 'z,y,x' string."""
-        parts = s.split(",")
-        if len(parts) != 3:
-            raise ValueError(f"Expected 'z,y,x' format, got '{s}'")
-        return cls(float(parts[0]), float(parts[1]), float(parts[2]))
-
-    @classmethod
-    def parse(cls, v: "list[float] | tuple[float, float, float] | dict[str, float] | str") -> Self:
-        """Parse from various formats: [z, y, x], (z, y, x), {'z': ..., 'y': ..., 'x': ...}, or 'z,y,x' string."""
-        if isinstance(v, str):
-            return cls.from_str(v)
-        if isinstance(v, dict):
+    def parse(cls, v: object) -> Self:
+        """Parse from a map of finite numbers with exactly the keys x, y, z."""
+        if isinstance(v, cls):
+            return v
+        if isinstance(v, Mapping) and set(v) == {"z", "y", "x"} and all(map(_finite, v.values())):
             return cls(z=float(v["z"]), y=float(v["y"]), x=float(v["x"]))
-        if isinstance(v, (list, tuple)) and len(v) == 3:
-            return cls(z=float(v[0]), y=float(v[1]), x=float(v[2]))
-        raise ValueError(f"Cannot parse {type(v).__name__} as {cls.__name__}")
+        raise ValueError(f"Expected a map with keys x, y, z for {cls.__name__}, got {v!r}")
 
     def to_dict(self) -> dict[str, float]:
-        """Convert to dictionary."""
-        return {"z": self.z, "y": self.y, "x": self.x}
+        return {"x": self.x, "y": self.y, "z": self.z}
 
     def to_int(self) -> "IVec3D":
         """Convert to integer vector (truncates toward zero)."""
-        return IVec3D(int(self.z), int(self.y), int(self.x))
+        return IVec3D(z=int(self.z), y=int(self.y), x=int(self.x))
 
     @property
     def xy(self) -> Vec2D:
-        """Get the y,x components as a Vec2D."""
-        return Vec2D(self.y, self.x)
+        return Vec2D(y=self.y, x=self.x)
 
     @classmethod
     def __get_pydantic_core_schema__(cls, source_type: Any, handler: GetCoreSchemaHandler) -> CoreSchema:
-        return core_schema.union_schema(
-            [
-                core_schema.is_instance_schema(cls),
-                core_schema.no_info_plain_validator_function(cls.parse),
-            ],
-            serialization=core_schema.plain_serializer_function_ser_schema(lambda v: v.to_str()),
-        )
+        return _schema(cls.parse, "xyz", core_schema.float_schema(allow_inf_nan=False))
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class IVec3D:
-    """Integer 3D vector with z,y,x components.
-
-    Use for voxel coordinates, stack dimensions, array shapes, etc.
-
-    Examples:
-        stack_shape = IVec3D(z=100, y=2048, x=2048)  # voxels
-        voxel_pos = IVec3D(z=50, y=1024, x=512)      # indices
-    """
+    """Integer coordinates in (z, y, x) array order."""
 
     z: int
     y: int
@@ -284,68 +222,45 @@ class IVec3D:
         yield self.x
 
     def __add__(self, other: Self) -> Self:
-        return type(self)(self.z + other.z, self.y + other.y, self.x + other.x)
+        return type(self)(z=self.z + other.z, y=self.y + other.y, x=self.x + other.x)
 
     def __sub__(self, other: Self) -> Self:
-        return type(self)(self.z - other.z, self.y - other.y, self.x - other.x)
+        return type(self)(z=self.z - other.z, y=self.y - other.y, x=self.x - other.x)
 
     def __mul__(self, scalar: int) -> Self:
-        return type(self)(self.z * scalar, self.y * scalar, self.x * scalar)
+        return type(self)(z=self.z * scalar, y=self.y * scalar, x=self.x * scalar)
 
     def __floordiv__(self, scalar: int) -> Self:
-        return type(self)(self.z // scalar, self.y // scalar, self.x // scalar)
+        return type(self)(z=self.z // scalar, y=self.y // scalar, x=self.x // scalar)
 
     def __neg__(self) -> Self:
-        return type(self)(-self.z, -self.y, -self.x)
+        return type(self)(z=-self.z, y=-self.y, x=-self.x)
 
     def __repr__(self) -> str:
         return f"{type(self).__name__}(z={self.z}, y={self.y}, x={self.x})"
 
-    def to_str(self) -> str:
-        """Serialize to 'z,y,x' string."""
-        return f"{self.z},{self.y},{self.x}"
-
     @classmethod
-    def from_str(cls, s: str) -> Self:
-        """Parse from 'z,y,x' string."""
-        parts = s.split(",")
-        if len(parts) != 3:
-            raise ValueError(f"Expected 'z,y,x' format, got '{s}'")
-        return cls(int(parts[0]), int(parts[1]), int(parts[2]))
-
-    @classmethod
-    def parse(cls, v: "list[int] | tuple[int, int, int] | dict[str, int] | str") -> Self:
-        """Parse from various formats: [z, y, x], (z, y, x), {'z': ..., 'y': ..., 'x': ...}, or 'z,y,x' string."""
-        if isinstance(v, str):
-            return cls.from_str(v)
-        if isinstance(v, dict):
+    def parse(cls, v: object) -> Self:
+        """Parse from a map of whole numbers with exactly the keys x, y, z."""
+        if isinstance(v, cls):
+            return v
+        if isinstance(v, Mapping) and set(v) == {"z", "y", "x"} and all(map(_whole, v.values())):
             return cls(z=int(v["z"]), y=int(v["y"]), x=int(v["x"]))
-        if isinstance(v, (list, tuple)) and len(v) == 3:
-            return cls(z=int(v[0]), y=int(v[1]), x=int(v[2]))
-        raise ValueError(f"Cannot parse {type(v).__name__} as {cls.__name__}")
+        raise ValueError(f"Expected a map with keys x, y, z for {cls.__name__}, got {v!r}")
 
     def to_dict(self) -> dict[str, int]:
-        """Convert to dictionary."""
-        return {"z": self.z, "y": self.y, "x": self.x}
+        return {"x": self.x, "y": self.y, "z": self.z}
 
     def to_float(self) -> Vec3D:
-        """Convert to float vector."""
-        return Vec3D(float(self.z), float(self.y), float(self.x))
+        return Vec3D(z=float(self.z), y=float(self.y), x=float(self.x))
 
     @property
     def xy(self) -> IVec2D:
-        """Get the y,x components as an IVec2D."""
-        return IVec2D(self.y, self.x)
+        return IVec2D(y=self.y, x=self.x)
 
     @classmethod
     def __get_pydantic_core_schema__(cls, source_type: Any, handler: GetCoreSchemaHandler) -> CoreSchema:
-        return core_schema.union_schema(
-            [
-                core_schema.is_instance_schema(cls),
-                core_schema.no_info_plain_validator_function(cls.parse),
-            ],
-            serialization=core_schema.plain_serializer_function_ser_schema(lambda v: v.to_str()),
-        )
+        return _schema(cls.parse, "xyz", core_schema.int_schema())
 
 
 # === Positive-validated variants ===
@@ -362,7 +277,7 @@ def _check_non_negative_3d(name: str, z: float, y: float, x: float) -> None:
 
 
 @final
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class UVec2D(Vec2D):
     """Non-negative float 2D vector. All components must be >= 0."""
 
@@ -371,7 +286,7 @@ class UVec2D(Vec2D):
 
 
 @final
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class UIVec2D(IVec2D):
     """Non-negative (unsigned) integer 2D vector. All components must be >= 0."""
 
@@ -380,7 +295,7 @@ class UIVec2D(IVec2D):
 
 
 @final
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class UVec3D(Vec3D):
     """Non-negative float 3D vector. All components must be >= 0."""
 
@@ -389,9 +304,89 @@ class UVec3D(Vec3D):
 
 
 @final
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class UIVec3D(IVec3D):
     """Non-negative (unsigned) integer 3D vector. All components must be >= 0."""
 
     def __post_init__(self):
         _check_non_negative_3d(type(self).__name__, self.z, self.y, self.x)
+
+
+# === Span ===
+
+
+class Span(NamedTuple):
+    """2 numbers in the order they were given, saved as a pair such as ``[0, 5]``. ``low`` and ``high`` ignore it."""
+
+    a: Annotated[float, Field(allow_inf_nan=False)]
+    b: Annotated[float, Field(allow_inf_nan=False)]
+
+    @property
+    def low(self) -> float:
+        return min(self.a, self.b)
+
+    @property
+    def high(self) -> float:
+        return max(self.a, self.b)
+
+    @property
+    def length(self) -> float:
+        return self.high - self.low
+
+    @property
+    def middle(self) -> float:
+        return (self.a + self.b) / 2
+
+
+class StagePosition(FrozenModel):
+    """Best-known XYZ position in micrometers when a source frame was first observed."""
+
+    x: FiniteFloat
+    y: FiniteFloat
+    z: FiniteFloat
+
+
+@dataclass(frozen=True)
+class Transform:
+    """Map 3D array indices to element centers in physical space.
+
+    ``origin`` is the center of element [0, 0, 0]. Each step vector gives the physical
+    displacement for one index along that array axis. A step can point along any
+    spatial axis or contribute to several, as in a tilted camera frame.
+    """
+
+    origin: Vec3D
+    steps: tuple[Vec3D, Vec3D, Vec3D]
+    shape: tuple[int, int, int]
+
+    @classmethod
+    def grid(cls, shape: tuple[int, int, int], step: Vec3D, origin: Vec3D | None = None) -> Self:
+        """Construct an axis-aligned grid in (z, y, x) array order. Each signed step
+        sets the spacing and direction along its axis.
+        """
+        zero = Vec3D(z=0.0, y=0.0, x=0.0)
+        steps = (Vec3D(z=step.z, y=0.0, x=0.0), Vec3D(z=0.0, y=step.y, x=0.0), Vec3D(z=0.0, y=0.0, x=step.x))
+        return cls(origin if origin is not None else zero, steps, shape)
+
+    def position(self, index: Sequence[float]) -> Vec3D:
+        """Locate an array index in physical space. Fractional indices interpolate between element centers."""
+        position = self.origin
+        for i, step in zip(index, self.steps, strict=True):
+            position = position + step * i
+        return position
+
+    def bounds(self) -> dict[Literal["z", "y", "x"], Span]:
+        """Return axis-aligned physical extents including the half-element margin around the outermost centers."""
+        corners = [self.position(c) for c in product(*((-0.5, size - 0.5) for size in self.shape))]
+        return {
+            axis: Span(min(getattr(c, axis) for c in corners), max(getattr(c, axis) for c in corners))
+            for axis in ("z", "y", "x")
+        }
+
+    @property
+    def matrix(self) -> np.ndarray:
+        """The same as a 4 by 4 affine matrix, the form BigStitcher and OME-Zarr use. Its rows are z, y, x, then
+        [0, 0, 0, 1]; its columns are the 3 steps, then the origin."""
+        matrix = np.eye(4)
+        matrix[:3, :] = np.column_stack([list(v) for v in (*self.steps, self.origin)])
+        return matrix

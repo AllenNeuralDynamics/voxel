@@ -1,36 +1,22 @@
-"""Rig — top-level orchestrator for a set of devices across nodes.
-
-Usage::
-
-    rig = Rig(config)
-    await rig.open()  # connect nodes, build all devices
-    handle = rig.devices["camera_1"]
-    await handle.call("start_preview")
-    await rig.close()  # close devices, disconnect nodes
-"""
-
 import logging
 
-from rigup.build import BuildError
+from vxlib.issues import Problem
+
+from rigup.component import Part
 from rigup.config import NodeConfig, RigConfig
-from rigup.device import DeviceHandle
-from rigup.node import LocalNode, Node, RemoteNode, SubprocessNode
+from rigup.device.handle import DeviceHandle
+from rigup.node import LOCAL, LocalNode, Node, RemoteNode, SubprocessNode
 
 
 class Rig:
-    """Orchestrates devices across local, subprocess, and remote nodes.
-
-    ``open`` creates nodes from config, connects/spawns them, and builds
-    all declared devices. ``close`` tears everything down. No partial
-    operations — the rig is either fully open or fully closed.
-    """
+    """Start the nodes of a rig config and build their devices."""
 
     def __init__(self, config: RigConfig, name: str = "Rig") -> None:
         self._name = name
         self._config = config
         self._log = logging.getLogger(f"rigup.rig.{name}")
         self._nodes: dict[str, Node] = {}
-        self._build_errors: dict[str, BuildError] = {}
+        self._build_errors: dict[str, Problem] = {}
 
     @property
     def name(self) -> str:
@@ -52,11 +38,19 @@ class Rig:
         return result
 
     @property
-    def build_errors(self) -> dict[str, BuildError]:
+    def parts(self) -> dict[str, Part]:
+        return self._config.parts
+
+    @property
+    def build_errors(self) -> dict[str, Problem]:
         return self._build_errors
 
     async def open(self) -> None:
-        """Create nodes, connect/spawn them, and build all declared devices."""
+        """Open all nodes, then build their devices. Inspect ``build_errors`` for per-device failures.
+
+        A node startup exception propagates and earlier nodes can remain open. Include this call
+        in the try block whose finally calls :meth:`close`.
+        """
         self._log.info("Opening rig '%s'", self.name)
         self._build_errors.clear()
 
@@ -77,7 +71,7 @@ class Rig:
         )
 
     async def close(self) -> None:
-        """Close all devices and disconnect/terminate all nodes."""
+        """Close nodes in reverse order, log individual close failures, and clear the build diagnostics."""
         self._log.info("Closing rig '%s'", self.name)
         for node in reversed(list(self._nodes.values())):
             try:
@@ -90,12 +84,11 @@ class Rig:
 
     def _create_nodes(self) -> None:
         if self._config.devices:
-            self._nodes["local"] = LocalNode()
-
+            self._nodes[LOCAL] = LocalNode()
         for node_id, node_cfg in self._config.nodes.items():
-            self._nodes[node_id] = self._create_transport_node(node_id, node_cfg)
+            self._nodes[node_id] = self._create_node(node_id, node_cfg)
 
-    def _create_transport_node(self, node_id: str, config: NodeConfig) -> Node:
+    def _create_node(self, node_id: str, config: NodeConfig) -> Node:
         match config.kind:
             case "subprocess":
                 return SubprocessNode(node_id, config)
@@ -103,14 +96,14 @@ class Rig:
                 return RemoteNode(node_id, config)
 
     async def _build_all_devices(self) -> None:
-        if self._config.devices:
-            local = self._nodes.get("local")
-            if local is not None:
-                _, errors = await local.build_devices(self._config.devices)
-                self._build_errors.update(errors)
-
-        for node_id, node_cfg in self._config.nodes.items():
+        devices = {LOCAL: self._config.devices} | {node_id: cfg.devices for node_id, cfg in self._config.nodes.items()}
+        for node_id, node_devices in devices.items():
             node = self._nodes.get(node_id)
-            if node is not None and node_cfg.devices:
-                _, errors = await node.build_devices(node_cfg.devices)
-                self._build_errors.update(errors)
+            if node is not None and node_devices:
+                _, errors = await node.build_devices(node_devices, self._config.parts)
+                self._build_errors.update(
+                    {
+                        device_id: found.model_copy(update={"loc": self._config.component_location(device_id)})
+                        for device_id, found in errors.items()
+                    }
+                )

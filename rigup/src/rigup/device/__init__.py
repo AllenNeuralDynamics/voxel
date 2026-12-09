@@ -1,27 +1,18 @@
-from .driver import Device, DeviceController, PublishBytesFn, PublishTypedFn, StreamCallback
-from .handle import Adapter, DeviceHandle, DeviceProperties, DeviceProperty, DeviceProps
-from .props import PropertyModel, enumerated, numeric, numeric_int
-from .schema import CommandRequest, DeviceInterface, PropResults, Result, Results, describe
+from ._protocol import DeviceInterface, OperationRequest, PropModel, PropResults, Result, Results
+from .controller import DeviceController, StreamCallback
+from .device import Device
+from .handle import DeviceHandle, NotObservedError
 
 __all__ = [
-    "Adapter",
-    "CommandRequest",
     "Device",
     "DeviceController",
     "DeviceHandle",
     "DeviceInterface",
-    "DeviceProperties",
-    "DeviceProperty",
-    "DeviceProps",
+    "NotObservedError",
+    "OperationRequest",
+    "PropModel",
     "PropResults",
-    "PropertyModel",
-    "PublishBytesFn",
-    "PublishTypedFn",
     "Result",
     "Results",
     "StreamCallback",
-    "describe",
-    "enumerated",
-    "numeric",
-    "numeric_int",
 ]

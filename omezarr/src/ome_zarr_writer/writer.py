@@ -1,31 +1,10 @@
-"""OME-Zarr writer that separates dataset lifetime from buffer-resource lifetime.
-
-The module provides two objects:
-
-- :class:`DatasetWriter` writes one multiscale OME-Zarr dataset (a single stack + channel) from a
-  frame stream, using a ring of buffer slots supplied by the caller. It borrows the ring for its
-  lifetime and never closes it; it owns and releases the remaining per-dataset resources (the
-  per-level array writers, the thread pools, and the batch metrics).
-- :class:`OMEZarrWriter` is a per-camera coordinator that owns a reusable :class:`Ring` and writes a
-  sequence of datasets with it, one :class:`DatasetWriter` per volume. Because the ring — the only
-  resource whose allocation is expensive — is retained across volumes, it is allocated once per frame
-  geometry rather than once per volume.
-
-    writer = OMEZarrWriter(slots=5)
-    for config, storage in volumes:
-        writer.begin_stack(config, storage)
-        for source in frames:
-            with writer.new_frame() as frame:
-                np.copyto(frame, source)
-        writer.end_stack()
-    writer.close()
-"""
+"""A per-camera writer owns the shared-memory ring. Each open dataset borrows it for one image."""
 
 import json
 import logging
 import math
 import threading
-from collections.abc import Callable, Generator, Iterator
+from collections.abc import Generator, Iterator, Mapping, Sequence
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -35,9 +14,12 @@ from pathlib import Path
 from typing import Any, Self, cast
 
 import numpy as np
+import psutil
 from cloudpathlib import S3Path
 from pydantic import BaseModel, ConfigDict, Field
-from vxlib.vector import UIVec3D, UVec3D
+from vxlib.dtype import Dtype as PixelType
+from vxlib.imaging.writer import FrameLease, FrameRange, ImageWriter, WhenFull, WriterProgress, WriterSizing
+from vxlib.vector import IVec2D, Transform, UIVec3D
 
 from ome_zarr_writer.array import ArrayWriter
 from ome_zarr_writer.dataset import (
@@ -50,15 +32,25 @@ from ome_zarr_writer.dataset import (
     Zarr3ArrayMeta,
     Zarr3GroupMeta,
 )
-from ome_zarr_writer.sizing import MIN_SLOTS, RingSizingError
+from ome_zarr_writer.sizing import (
+    MIN_SLOTS,
+    RingBudgetExceededError,
+    RingSizingError,
+    per_slot_bytes,
+    slots_for_budget,
+)
 from ome_zarr_writer.slot import BatchResult, BatchSlot, OutputSetup, SlotStage
-from ome_zarr_writer.storage import Local, S3Store, StagedS3, StagingConfig, Storage
+from ome_zarr_writer.storage import DirectS3, Local, S3Store, StagedS3, StagingConfig, Storage
 from ome_zarr_writer.transfer import TransferJob, run_s5cmd
 
 log = logging.getLogger(__name__)
 
 # Floor for the base (L0) chunk edge: chunks never fall below 64 voxels per axis, regardless of level.
 MIN_CHUNK_EDGE = 64
+
+MIN_LEVEL_EDGE_PX = 16
+"""The fewest pixels a pyramid's last level may keep on its shorter side; a smaller frame gets fewer levels. Whatever
+it is set to, every level keeps at least 1 pixel."""
 
 OME_ZARR_SUFFIX = ".ome.zarr"
 
@@ -70,17 +62,17 @@ def _as_ome_zarr(path: Path | S3Path) -> Path | S3Path:
 
 
 class WriterSettings(BaseModel):
-    """Output-format settings applied during acquisition. Broadcast uniformly to every camera so all
-    channels produce a coherent dataset; the camera conforms or raises. Mutable — it's an editable
-    fragment of the controller's bench state."""
+    """Pyramid, shard, and batch settings shared across images."""
 
     model_config = ConfigDict(extra="forbid")
 
-    # sync-critical (determine batch_z)
     max_level: ScaleLevel = Field(default=ScaleLevel.L7, description="Maximum pyramid downscale level")
-    shard_z_chunks: int = 1
-    batch_z_shards: int = 1
-    # coherence (uniform for a consistent dataset; camera conforms)
+    shard_frame_chunks: int = 1
+    batch_frames: int = Field(
+        default=128,
+        ge=1,
+        description="Frames in 1 batch, rounded up to whole shards: a step scan pauses after each, and a slot holds 1",
+    )
     compression: Compression = Field(default=Compression.BLOSC_LZ4, description="Compression codec for zarr chunks")
     downscale_type: DownscaleType = Field(
         default=DownscaleType.GAUSSIAN,
@@ -90,28 +82,35 @@ class WriterSettings(BaseModel):
 
     @property
     def chunk_shape(self) -> UIVec3D:
-        # Base (L0) chunk is a cube of edge 2^max_level, floored at MIN_CHUNK_EDGE.
+        """The L0 chunk: 2^max_level frames deep, so a batch is always whole shards, and 2^max_level pixels wide and
+        high, floored at ``MIN_CHUNK_EDGE``. Each level halves it, so its deepest level's chunk is 1 frame deep."""
         edge = max(MIN_CHUNK_EDGE, self.max_level.factor)
-        return UIVec3D(z=edge, y=edge, x=edge)
+        return UIVec3D(z=self.max_level.factor, y=edge, x=edge)
 
     @property
-    def batch_z(self) -> int:
-        return self.batch_z_shards * self.shard_z_chunks * self.max_level.factor
+    def rounded_batch_frames(self) -> int:
+        """``batch_frames`` rounded up to whole shards of ``shard_frame_chunks`` chunks, each ``2^max_level``
+        frames deep, so a batch never shares a shard with another."""
+        shard = self.shard_frame_chunks * self.max_level.factor
+        return -(-self.batch_frames // shard) * shard
 
 
 class WriterConfig(WriterSettings):
-    """The dataset spec for a writer run — acquisition geometry plus the output-format knobs
+    """The dataset spec for a writer run — the image's transform plus the output-format knobs
     inherited from :class:`WriterSettings`. Frozen; its ``dataset`` is cached, which immutability
     keeps sound. *Where* the run is written is a separate :class:`Storage` passed to the writer."""
 
     model_config = ConfigDict(frozen=True)
 
-    # acquisition geometry
-    volume_shape: UIVec3D
-    voxel_size: UVec3D
+    transform: Transform
     voxel_unit: SpaceUnit = SpaceUnit.MICROMETER
     dtype: Dtype = Dtype.UINT16
-    channel_index: int = 0
+
+    @property
+    def volume_shape(self) -> UIVec3D:
+        """The image's shape: frames, rows, columns."""
+        frames, rows, columns = self.transform.shape
+        return UIVec3D(z=frames, y=rows, x=columns)
 
     @cached_property
     def shard_shape(self) -> UIVec3D:
@@ -120,7 +119,7 @@ class WriterConfig(WriterSettings):
         target_bytes = int(self.target_shard_gb * (1024**3))
         target_chunks = max(1, round(target_bytes / c_bytes))
 
-        zc = self.shard_z_chunks
+        zc = self.shard_frame_chunks
         per_layer = max(1, target_chunks // zc)
         yc = max(1, round(math.sqrt(per_layer)))
         xc = max(1, per_layer // yc)
@@ -133,15 +132,33 @@ class WriterConfig(WriterSettings):
         )
 
     @cached_property
-    def batch_shape(self) -> UIVec3D:
-        """L0 shape of a single batch: one batch deep (``batch_z``) and the full frame in y/x.
+    def raw_bytes(self) -> int:
+        """The image's bytes without compression: every pyramid level, each padded to whole chunks."""
+        return self._padded_bytes(self.volume_shape)
 
-        Depends only on ``batch_z`` and the frame extent, not on ``volume_shape.z`` (which sets the
+    @cached_property
+    def batch_raw_bytes(self) -> int:
+        """1 batch's bytes without compression, counted as :attr:`raw_bytes` is."""
+        return self._padded_bytes(self.batch_shape)
+
+    def _padded_bytes(self, shape: UIVec3D) -> int:
+        total = 0
+        for level in self.max_level.levels:
+            size, chunk = level.scale(shape), level.scale(self.chunk_shape)
+            chunks = math.ceil(size.z / chunk.z) * math.ceil(size.y / chunk.y) * math.ceil(size.x / chunk.x)
+            total += chunks * self.dtype.calc_nbytes(chunk)
+        return total
+
+    @cached_property
+    def batch_shape(self) -> UIVec3D:
+        """L0 shape of a single batch: one batch deep (``rounded_batch_frames``) and the full frame in y/x.
+
+        Depends only on ``rounded_batch_frames`` and the frame extent, not on ``volume_shape.z`` (which sets the
         number of batches, not their shape). A buffer ring sized to this shape therefore serves any
         volume with the same frame geometry, batch depth, dtype, and ``max_level``, regardless of frame
         count.
         """
-        return UIVec3D(z=self.batch_z, y=self.volume_shape.y, x=self.volume_shape.x)
+        return UIVec3D(z=self.rounded_batch_frames, y=self.volume_shape.y, x=self.volume_shape.x)
 
     @cached_property
     def dataset(self) -> OmeZarrDataset:
@@ -152,17 +169,17 @@ class WriterConfig(WriterSettings):
             ss = level.scale(self.shard_shape)
             sc = level.scale(self.chunk_shape)
             arrays[level] = Zarr3ArrayMeta.sharded(
-                shape=[1, sv.z, sv.y, sv.x],
-                shard_shape=[1, ss.z, ss.y, ss.x],
-                chunk_shape=[1, sc.z, sc.y, sc.x],
+                shape=[sv.z, sv.y, sv.x],
+                shard_shape=[ss.z, ss.y, ss.x],
+                chunk_shape=[sc.z, sc.y, sc.x],
                 dtype=self.dtype,
                 compression=self.compression,
-                dimension_names=["c", "z", "y", "x"],
+                dimension_names=["z", "y", "x"],
             )
 
         group = Zarr3GroupMeta.multiscale(
-            voxel_size=self.voxel_size,
-            voxel_unit=self.voxel_unit,
+            transform=self.transform,
+            unit=self.voxel_unit,
             max_level=self.max_level,
             downscale_type=self.downscale_type,
         )
@@ -221,6 +238,7 @@ class BatchMetrics(BaseModel):
     batch_idx: int
     expected_frames: int
     collected_frames: int = 0
+    dropped: bool = False
     flushed_bytes: int = 0
     transfered_bytes: int = 0
     collecting: Timing = Field(default_factory=Timing)
@@ -230,9 +248,12 @@ class BatchMetrics(BaseModel):
     evicting: Timing = Field(default_factory=Timing)
 
     @classmethod
-    def create_many(cls, total_frames: int, batch_z: int) -> list[Self]:
-        n_batches = total_frames // batch_z + 1
-        return [cls(batch_idx=i, expected_frames=min(batch_z, total_frames - i * batch_z)) for i in range(n_batches)]
+    def create_many(cls, total_frames: int, batch_frames: int) -> list[Self]:
+        n_batches = total_frames // batch_frames + 1
+        return [
+            cls(batch_idx=i, expected_frames=min(batch_frames, total_frames - i * batch_frames))
+            for i in range(n_batches)
+        ]
 
 
 @dataclass(frozen=True)
@@ -291,51 +312,9 @@ class Ring:
         return self.slots[idx]
 
 
-class FrameLease:
-    """Read-only access to one committed frame that prevents its batch slot from being reused."""
-
-    def __init__(self, array: np.ndarray, release: Callable[[], None]) -> None:
-        self._array = array.view()
-        self._array.flags.writeable = False
-        self._release: Callable[[], None] | None = release
-        self._lock = threading.Lock()
-
-    @property
-    def array(self) -> np.ndarray:
-        """The retained read-only frame view."""
-        with self._lock:
-            if self._release is None:
-                raise RuntimeError("frame lease is closed")
-            return self._array
-
-    def close(self) -> None:
-        """Release retained access. Idempotent and safe to call from a consumer thread."""
-        with self._lock:
-            release, self._release = self._release, None
-        if release is not None:
-            release()
-
-    def __enter__(self) -> Self:
-        return self
-
-    def __exit__(self, *_: object) -> None:
-        self.close()
-
-
 class DatasetWriter:
-    """Writes one multiscale OME-Zarr dataset (a single stack + channel) from a frame stream, using a
-    ring of :class:`BatchSlot`s supplied by the caller.
-
-    Frames are ingested via :meth:`new_frame`; each frame fills the current slot until a batch is complete,
-    then the slot's worker downsamples **and** writes that batch to the store — off the main process, so
-    the compress+write never contends with the caller's capture loop. The main process only feeds frames
-    and waits on the per-batch flush futures (for slot reuse and at close). The ring is borrowed: the
-    writer drives the slots but never closes them, leaving every slot IDLE on :meth:`close` for reuse.
-
-    Metadata is authored (main process) before binding; then each slot's worker opens the arrays. For a
-    `StagedS3` storage the worker writes shards to local scratch and the main process uploads them per
-    batch (s5cmd) as each flush completes; `Local`/`DirectS3` write straight to the target.
-    """
+    """Write one image using a borrowed ring. Workers downsample and flush batches. For staged S3 writes,
+    the parent queues uploads as each flush completes. Retained frame leases can delay slot reuse."""
 
     def __init__(
         self,
@@ -344,6 +323,8 @@ class DatasetWriter:
         ring: Ring,
         *,
         backend: ArrayWriter.Backend,
+        when_full: WhenFull = "wait",
+        attributes: Mapping[str, Any] | None = None,
     ) -> None:
         if not ring.matches(config.batch_shape, config.max_level, config.dtype):
             raise ValueError(
@@ -354,15 +335,15 @@ class DatasetWriter:
             raise ValueError(f"ring needs at least 2 slots, got {len(ring)}")
 
         self._config = config
+        self._when_full: WhenFull = when_full
         self._storage = storage
         self._ring = ring  # borrowed for this writer's lifetime; never closed here
         self._slot_count = len(ring)
 
-        self._channel = config.channel_index
-        self._volume_z = config.volume_shape.z
+        self._frame_count = config.volume_shape.z
         self._levels = list(config.dataset.arrays)
         self._shard_z = config.dataset.shard_shape.z
-        self._batch_z = config.batch_z
+        self._batch_frames = config.rounded_batch_frames
         self._staging = storage.tuning if isinstance(storage, StagedS3) else None  # upload tuning, iff staged
         self._store: S3Store | None = None if isinstance(storage, Local) else storage.store  # S3 connection, iff remote
         self._target = _as_ome_zarr(storage.target)  # concrete dataset location: base target + .ome.zarr
@@ -370,9 +351,10 @@ class DatasetWriter:
         # Author metadata (main process) before the workers open the arrays. When staging, arrays are
         # authored at scratch (mirroring the upload); else straight at the dataset target.
         scratch = storage.scratch if isinstance(storage, StagedS3) else None
-        config.dataset.write_metadata(self._target)
+        dataset = config.dataset.with_attributes(attributes) if attributes else config.dataset
+        dataset.write_metadata(self._target)
         if scratch is not None:
-            config.dataset.write_metadata(scratch)
+            dataset.write_metadata(scratch)
         author_root = scratch if scratch is not None else self._target
 
         # Point every slot's worker at this dataset's arrays. The worker does the downsample AND the
@@ -382,10 +364,9 @@ class DatasetWriter:
                 backend=backend,
                 author_root=author_root,
                 store=self._store,
-                channel=self._channel,
                 levels=tuple(self._levels),
-                batch_z=self._batch_z,
-                volume_z=self._volume_z,
+                batch_frames=self._batch_frames,
+                frame_count=self._frame_count,
                 reduction=config.downscale_type,
             )
         )
@@ -410,7 +391,18 @@ class DatasetWriter:
         self._frame_open = False
         self._latest_slot: BatchSlot | None = None
         self._failure: BaseException | None = None
-        self._batches = BatchMetrics.create_many(self._volume_z, self._batch_z)  # one record per batch, by index
+        self._dropping = False
+        self._scratch: np.ndarray | None = None
+        self._dropped: list[FrameRange] = []
+        self._latest_dropped = False
+        self._batches = BatchMetrics.create_many(
+            self._frame_count, self._batch_frames
+        )  # one record per batch, by index
+
+    @property
+    def batch_frames(self) -> int:
+        """The frames in 1 batch."""
+        return self._batch_frames
 
     @property
     def target(self) -> Path | S3Path:
@@ -424,7 +416,7 @@ class DatasetWriter:
             return False
         if self._current_slot is not None:
             slot = self._ring[self._current_slot]
-            if slot.stage == SlotStage.COLLECTING and slot.filled_l0 < self._batch_z:
+            if slot.stage == SlotStage.COLLECTING and slot.filled_l0 < self._batch_frames:
                 return True
         return any(slot.reusable for slot in self._ring)
 
@@ -433,16 +425,27 @@ class DatasetWriter:
         """The per-batch metrics records for this dataset, indexed by batch."""
         return self._batches
 
+    @property
+    def dropped(self) -> list[FrameRange]:
+        """The frames dropped so far, neighbouring batches joined into 1 range."""
+        return list(self._dropped)
+
     @contextmanager
     def new_frame(self) -> Generator[np.ndarray]:
         """Yield the next writable destination, committing on clean exit and aborting if the block raises."""
         self._raise_if_failed()
         if self._frame_open:
             raise RuntimeError("a frame is already open")
-        if self._frames_added >= self._volume_z:
-            raise RuntimeError(f"volume complete: {self._frames_added}/{self._volume_z} frames")
-        if self._current_slot is None:
-            self._assign_collecting_slot()
+        if self._frames_added >= self._frame_count:
+            raise RuntimeError(f"volume complete: {self._frames_added}/{self._frame_count} frames")
+        if self._current_slot is None and not self._dropping:
+            if self._when_full == "wait":
+                self._assign_collecting_slot()
+            elif not self._try_assign_collecting_slot():
+                self._begin_dropping()
+        if self._dropping:
+            yield from self._dropped_frame()
+            return
         if self._current_slot is None:  # pragma: no cover - narrowed by _assign_collecting_slot
             raise RuntimeError("writer did not assign a collecting slot")
         slot = self._ring[self._current_slot]
@@ -458,31 +461,48 @@ class DatasetWriter:
         finally:
             frame.flags.writeable = False
 
-    def latest_frame(self) -> FrameLease:
-        """Retain read-only access to the latest committed frame until the returned lease closes."""
+    def latest_frame(self) -> FrameLease | None:
+        """Retain read-only access to the latest frame until the returned lease closes; ``None`` when it was
+        dropped or none has been committed."""
         self._raise_if_failed()
         if self._frame_open:
             raise RuntimeError("cannot lease the latest frame while a frame is open")
-        if self._latest_slot is None:
-            raise RuntimeError("no frame has been committed")
+        if self._latest_dropped or self._latest_slot is None:
+            return None
         return FrameLease(self._latest_slot.retain_last_frame(), self._latest_slot.release_reader)
+
+    def _dropped_frame(self) -> Generator[np.ndarray]:
+        """Lend scratch memory for 1 frame of the batch being dropped, and count the frame once the block ends."""
+        if self._scratch is None:
+            shape = self._config.batch_shape
+            self._scratch = np.empty((shape.y, shape.x), dtype=self._config.dtype.dtype)
+        self._frame_open = True
+        try:
+            yield self._scratch
+        finally:
+            self._frame_open = False
+        self._frames_added += 1
+        self._latest_dropped = True
+        if self._frames_added % self._batch_frames == 0 or self._frames_added == self._frame_count:
+            self._dropping = False
+
+    def _begin_dropping(self) -> None:
+        """Drop the batch that starts at the next frame, and note its frames."""
+        batch_idx = self._frames_added // self._batch_frames
+        batch = self._batches[batch_idx]
+        batch.dropped = True
+        first, last = self._frames_added, self._frames_added + batch.expected_frames - 1
+        if self._dropped and self._dropped[-1].last + 1 == first:
+            self._dropped[-1] = FrameRange(first=self._dropped[-1].first, last=last)
+        else:
+            self._dropped.append(FrameRange(first=first, last=last))
+        self._dropping = True
+        log.warning("Every slot of %s is busy: dropped frames %d to %d", self._target, first, last)
 
     def _assign_collecting_slot(self) -> None:
         """Choose any reusable ring slot, waiting only when processing or retained reads occupy all slots."""
         while True:
-            self._reap()
-            for offset in range(self._slot_count):
-                slot_idx = (self._next_slot_hint + offset) % self._slot_count
-                slot = self._ring[slot_idx]
-                if not slot.reusable:
-                    continue
-                if slot_idx in self._inflight:
-                    self._harvest(slot_idx)  # completed future: record metrics before reassigning its memory
-                batch_idx = self._frames_added // self._batch_z
-                slot.assign_batch(batch_idx)
-                self._batches[batch_idx].collecting.begin()
-                self._current_slot = slot_idx
-                self._next_slot_hint = (slot_idx + 1) % self._slot_count
+            if self._try_assign_collecting_slot():
                 return
 
             if self._inflight:
@@ -492,6 +512,24 @@ class DatasetWriter:
             # Every worker is finished, so retained readers are the only remaining owners. Wait briefly
             # on one slot and rescan; another slot may be the one whose reader actually released.
             self._ring[self._next_slot_hint].wait_for_reader_change(timeout=0.01)
+
+    def _try_assign_collecting_slot(self) -> bool:
+        """Make a reusable ring slot collect the next batch, without waiting. Give back whether one was free."""
+        self._reap()
+        for offset in range(self._slot_count):
+            slot_idx = (self._next_slot_hint + offset) % self._slot_count
+            slot = self._ring[slot_idx]
+            if not slot.reusable:
+                continue
+            if slot_idx in self._inflight:
+                self._harvest(slot_idx)  # completed future: record metrics before reassigning its memory
+            batch_idx = self._frames_added // self._batch_frames
+            slot.assign_batch(batch_idx)
+            self._batches[batch_idx].collecting.begin()
+            self._current_slot = slot_idx
+            self._next_slot_hint = (slot_idx + 1) % self._slot_count
+            return True
+        return False
 
     def _commit_frame(self) -> None:
         """Commit the open frame."""
@@ -508,9 +546,10 @@ class DatasetWriter:
         self._batches[slot.batch_idx].collected_frames += 1
         self._frames_added += 1
         self._frame_open = False
+        self._latest_dropped = False
 
         try:
-            if slot.filled_l0 == self._batch_z and self._frames_added < self._volume_z:
+            if slot.filled_l0 == self._batch_frames and self._frames_added < self._frame_count:
                 self._flush_current()
                 self._current_slot = None
                 self._reap()
@@ -540,9 +579,8 @@ class DatasetWriter:
             raise RuntimeError("writer cannot continue after a pipeline failure") from self._failure
 
     def close(self) -> None:
-        """Flush the final (often partial) batch, harvest every in-flight flush, finish uploads, then
-        release this writer's own resources (the upload pool). The ring is left untouched — every slot
-        IDLE — for reuse by its owner. Raises if a flush or upload failed."""
+        """Flush the partial batch and wait for pending writes and uploads. Propagate a write or upload failure
+        after draining outstanding work. The owner retains the ring."""
         if self._frame_open:
             raise RuntimeError("cannot close writer while a frame is open")
         flush_error = self._failure
@@ -579,7 +617,7 @@ class DatasetWriter:
         payload = {
             "schema_version": 1,
             "target": str(self._target),
-            "batch_z": self._batch_z,
+            "batch_frames": self._batch_frames,
             "slots": self._slot_count,
             "config": self._config.model_dump(mode="json"),
             "batches": [b.model_dump(mode="json") for b in self._batches],
@@ -632,8 +670,8 @@ class DatasetWriter:
         tuning = self._staging
         if tuning is None:
             return
-        z_start = batch_idx * self._batch_z
-        z_end = min(z_start + self._batch_z, self._volume_z)
+        z_start = batch_idx * self._batch_frames
+        z_end = min(z_start + self._batch_frames, self._frame_count)
         jobs = self._transfer_jobs(z_start, z_end)
         self._upload_slots.acquire()
         batch = self._batches[batch_idx]
@@ -648,7 +686,7 @@ class DatasetWriter:
         dest_root = cast("S3Path", self._target)  # staged ⇒ target is an S3Path (see StagedS3)
         return [
             TransferJob(src=shard.at(self._storage.scratch), dest=shard.at(dest_root))
-            for shard in self._config.dataset.shards(channels=[self._channel], z_range=z_shards)
+            for shard in self._config.dataset.shards(z_range=z_shards)
         ]
 
     def _upload_and_evict(self, jobs: list[TransferJob], batch: BatchMetrics, tuning: StagingConfig) -> None:
@@ -718,30 +756,21 @@ class DatasetWriter:
         )
 
 
-class OMEZarrWriter:
-    """Per-camera coordinator that owns a reusable :class:`Ring` and writes a sequence of datasets.
+def _levels_that_fit(side: int, wanted: ScaleLevel) -> ScaleLevel:
+    """The deepest pyramid level, up to ``wanted``, whose last level keeps ``MIN_LEVEL_EDGE_PX`` pixels on a frame's
+    shorter ``side``, and always at least 1."""
+    by_floor = (side // max(MIN_LEVEL_EDGE_PX, 1)).bit_length() - 1
+    by_pixel = side.bit_length() - 1
+    return ScaleLevel(max(0, min(wanted, by_floor, by_pixel)))
 
-    Each volume is written by a fresh :class:`DatasetWriter` created in :meth:`begin_stack` and closed in
-    :meth:`end_stack`. The ring is retained between volumes and reused whenever the frame geometry is
-    unchanged; a change in batch shape, pyramid depth, or dtype triggers a single reallocation for the
-    new geometry. :meth:`close` releases the ring at the end of the acquisition.
 
-        writer = OMEZarrWriter(slots=5)
-        writer.begin_stack(config, storage)
-        with writer.new_frame() as destination:
-            np.copyto(destination, frame)
-        ...
-        writer.end_stack()
-        ...
-        writer.close()
-    """
+class OMEZarrWriter(ImageWriter[WriterSettings, Storage]):
+    """Write one dataset per image. Retain the ring across images with matching batch shape, pyramid depth,
+    and dtype. A failed image close forces a fresh ring on the next open."""
 
-    def __init__(
-        self,
-        *,
-        backend: ArrayWriter.Backend = ArrayWriter.Backend.TS,
-        slots: int = 4,  # ring depth = max batches in flight (caller sizes from its RAM share)
-    ) -> None:
+    def __init__(self, *, backend: ArrayWriter.Backend = ArrayWriter.Backend.TS, slots: int | None = None) -> None:
+        """``slots`` fixes the ring depth, as a benchmark does; when it is ``None`` each ring is sized from the memory
+        that :meth:`open_image` or :meth:`open_dataset` allows."""
         self._backend = backend
         self._slots = slots
         self._ring: Ring | None = None
@@ -750,46 +779,136 @@ class OMEZarrWriter:
 
     @property
     def ready_for_batch(self) -> bool:
-        """Whether the next batch can be collected without blocking: True when no dataset is open, or the
-        open dataset has at least one IDLE slot."""
+        """Whether a free buffer can take the next batch now: True when no image is open, or the open image has an
+        idle slot."""
         return self._active is None or self._active.ready_for_batch
 
     @property
+    def batch_frames(self) -> int:
+        """The frames in 1 batch of the open image. Raise ``RuntimeError`` when none is open."""
+        if self._active is None:
+            raise RuntimeError("no image open; call open_image() first")
+        return self._active.batch_frames
+
+    @property
     def batches(self) -> list[BatchMetrics]:
-        """The per-batch metrics of the open dataset, or an empty list when none is open."""
+        """The metrics of each batch of the open image, or an empty list when none is open."""
         return self._active.batches if self._active is not None else []
 
     @property
-    def target(self) -> Path | S3Path | None:
-        """The location of the open dataset, or None when none is open."""
-        return self._active.target if self._active is not None else None
+    def progress(self) -> WriterProgress:
+        """Frames collected and flushed in the open image: a batch counts as flushed once its write ended."""
+        batches = self.batches
+        done = [b for b in batches if b.flushing.ended is not None and b.flushing.error is None]
+        flushed = sum(b.expected_frames for b in done)
+        collected = sum(b.collected_frames for b in batches)
+        return WriterProgress(
+            collected=collected,
+            flushed=min(flushed, collected),
+            dropped=sum(b.expected_frames for b in batches if b.dropped),
+            total=sum(b.expected_frames for b in batches),
+        )
 
-    def begin_stack(
+    @property
+    def dropped(self) -> list[FrameRange]:
+        """The frames of the open image dropped so far, or none when no image is open."""
+        return self._active.dropped if self._active is not None else []
+
+    def open_image(
+        self,
+        target: Storage,
+        size: IVec2D,
+        dtype: PixelType,
+        transform: Transform,
+        settings: WriterSettings,
+        ram_bytes: int,
+        when_full: WhenFull = "wait",
+        attributes: Mapping[str, Any] | None = None,
+    ) -> Storage:
+        """Open 1 image as a dataset under ``target`` and give back the dataset's own location. Its metadata says
+        where each pixel sits, from ``transform``, and holds ``attributes`` beside OME-NGFF's. ``when_full`` is what a
+        batch does when every slot is busy. A frame too small for the pyramid of ``settings`` gets fewer levels, with
+        a warning."""
+        _, height, width = transform.shape
+        if (height, width) != (size.y, size.x):
+            raise ValueError(f"frames of {size.x} x {size.y} px do not match the image's {width} x {height}")
+        config = self._config(dtype, transform, settings)
+        if config.max_level < settings.max_level:
+            log.warning(
+                "Frames of %d x %d px allow %d pyramid levels, not %d: %s gets %d",
+                width,
+                height,
+                config.max_level,
+                settings.max_level,
+                target.target,
+                config.max_level,
+            )
+        dataset = self.open_dataset(config, target, ram_bytes=ram_bytes, when_full=when_full, attributes=attributes)
+        return target.model_copy(update={"target": dataset.target})
+
+    def sizing_for(
+        self, target: Storage, images: Sequence[tuple[Transform, PixelType]], settings: WriterSettings, ram_bytes: int
+    ) -> WriterSizing:
+        """Written locally, every image fills the disk; written straight to an object store, none does. Staged, 1
+        image is in scratch at a time, since closing an image waits for its uploads: at most the batches of its ring
+        and the batches that wait for upload. Each image gets its own ring depth, as :meth:`open_dataset` gives it.
+        A writer with fixed ``slots`` uses exactly those, whatever ``ram_bytes`` says, so its budget is their size."""
+        if not images:
+            raise ValueError("no images to size")
+        configs = [self._config(dtype, transform, settings) for transform, dtype in images]
+        slot = max(per_slot_bytes(c.batch_shape, c.max_level, c.dtype) for c in configs)
+        budget = self._slots * slot if self._slots is not None else ram_bytes
+        raw = sum(config.raw_bytes for config in configs)
+        match target:
+            case Local():
+                needed = raw
+            case StagedS3():
+                pending = target.tuning.max_pending
+                needed = max((self._depth(c, ram_bytes) + pending) * c.batch_raw_bytes for c in configs)
+            case DirectS3():
+                needed = 0
+        return WriterSizing(
+            raw_bytes=raw, needed_bytes=needed, buffer_bytes=slot, min_buffers=MIN_SLOTS, ram_budget_bytes=budget
+        )
+
+    def _depth(self, config: WriterConfig, ram_bytes: int) -> int:
+        """The ring depth that an image of ``config`` gets: the fixed ``slots``, else as many as fit in ``ram_bytes``.
+        Too little RAM gives MIN_SLOTS here, as the memory check reports that case."""
+        if self._slots is not None:
+            return self._slots
+        try:
+            return slots_for_budget(config.batch_shape, config.max_level, config.dtype, budget_bytes=ram_bytes)
+        except RingBudgetExceededError:
+            return MIN_SLOTS
+
+    @staticmethod
+    def _config(dtype: PixelType, transform: Transform, settings: WriterSettings) -> WriterConfig:
+        """The config of an image of ``transform``: a frame too small for the pyramid of ``settings`` gets fewer
+        levels."""
+        _, height, width = transform.shape
+        levels = _levels_that_fit(min(height, width), settings.max_level)
+        if levels < settings.max_level:
+            settings = settings.model_copy(update={"max_level": levels})
+        return WriterConfig(**settings.model_dump(), transform=transform, dtype=dtype)
+
+    def open_dataset(
         self,
         config: WriterConfig,
         storage: Storage,
         *,
-        sizer: Callable[[WriterConfig], int] | None = None,
+        ram_bytes: int | None = None,
+        when_full: WhenFull = "wait",
+        attributes: Mapping[str, Any] | None = None,
     ) -> DatasetWriter:
-        """Open a dataset for one volume and return its writer. Reuses the retained ring when its
-        geometry matches `config`; otherwise releases it and allocates a ring for the new geometry.
-
-        `sizer` chooses the depth of a ring about to be allocated, overriding the constructor's `slots`;
-        :func:`~ome_zarr_writer.sizing.slots_for_budget` is the usual implementation. It is called only on
-        the allocating path, and only *after* the previous ring has been released — so a caller sizing
-        against free memory reads a figure that is not depressed by the memory this writer is in the
-        middle of giving back. On the reuse path nothing is allocated, so `sizer` is not called and no
-        budget applies. Note the previous ring is already gone if `sizer` raises.
-        """
+        """Open 1 dataset from a full ``config``, as :meth:`open_image` does from a transform, and give its writer.
+        Reuse the kept ring when its geometry fits; otherwise release it and allocate one: of the fixed ``slots``
+        when the writer has them, else within ``ram_bytes`` and the memory free now."""
         if self._active is not None:
-            raise RuntimeError("stack already open; call end_stack() first")
-        if (
-            self._ring is None
-            or self._ring_failed
-            or not self._ring.matches(config.batch_shape, config.max_level, config.dtype)
-        ):
-            self._drop_ring()
-            slots = sizer(config) if sizer is not None else self._slots
+            raise RuntimeError("an image is already open; call close_image() first")
+        geometry = (config.batch_shape, config.max_level, config.dtype)
+        if self._ring is None or self._ring_failed or not self._ring.matches(*geometry):
+            self._drop_ring()  # first, so the free memory read below is not depressed by the ring being given back
+            slots = self._slots if self._slots is not None else self._slots_within(config, ram_bytes)
             if slots < MIN_SLOTS:  # a ring this shallow cannot overlap collect with flush
                 raise RingSizingError(f"ring depth must be at least {MIN_SLOTS}, got {slots}")
             self._ring = Ring.allocate(
@@ -799,39 +918,67 @@ class OMEZarrWriter:
                 max_level=config.max_level,
                 dtype=config.dtype,
             )
-        self._active = DatasetWriter(config, storage, self._ring, backend=self._backend)
+        self._active = DatasetWriter(
+            config, storage, self._ring, backend=self._backend, when_full=when_full, attributes=attributes
+        )
         return self._active
+
+    @staticmethod
+    def _slots_within(config: WriterConfig, ram_bytes: int | None) -> int:
+        if ram_bytes is None:
+            raise RingSizingError("a ring needs either fixed slots or a memory budget")
+        slots = slots_for_budget(
+            config.batch_shape,
+            config.max_level,
+            config.dtype,
+            budget_bytes=ram_bytes,
+            available_bytes=psutil.virtual_memory().available,
+        )
+        slot_gb = per_slot_bytes(config.batch_shape, config.max_level, config.dtype) / 1e9
+        log.info("Ring of %d slots (%.2f GB each) within %.2f GB", slots, slot_gb, ram_bytes / 1e9)
+        return slots
 
     @contextmanager
     def new_frame(self) -> Generator[np.ndarray]:
-        """Yield the next writable frame destination in the open dataset."""
+        """Fill one frame inside the block. A clean exit advances the frame index, including
+        for a dropped batch. An exception from the caller leaves the same index available
+        to retry. Read a committed frame through :meth:`latest_frame` if needed afterward.
+        """
         if self._active is None:
-            raise RuntimeError("no stack open; call begin_stack() first")
+            raise RuntimeError("no image open; call open_image() first")
         with self._active.new_frame() as frame:
             yield frame
 
-    def latest_frame(self) -> FrameLease:
-        """Retain read-only access to the latest committed frame in the open dataset."""
+    def latest_frame(self) -> FrameLease | None:
+        """Lease the latest collected frame between frame writes. Returns ``None`` before
+        the first frame or after a dropped frame. Holding a lease prevents reuse of its
+        buffer. Calling while a frame block is open or without an open image raises ``RuntimeError``.
+        """
         if self._active is None:
-            raise RuntimeError("no stack open; call begin_stack() first")
+            raise RuntimeError("no image open; call open_image() first")
         return self._active.latest_frame()
 
-    def end_stack(self) -> None:
-        """Drain the open dataset, retaining a healthy ring for the next volume."""
+    def close_image(self) -> None:
+        """Flush the final batch, including a partial batch, and wait for pending writes
+        and uploads. A failure propagates and also ends the active image. A successful
+        close keeps the buffers available for reuse by the next image.
+        """
         if self._active is None:
-            raise RuntimeError("no stack open")
+            raise RuntimeError("no image open")
         try:
             self._active.close()
         except Exception:
             # Do not close the ring here: an external FrameLease may still pin it. Mark it unusable so
-            # begin_stack or close drops it only after the owner has had a chance to release readers.
+            # open_image or release drops it only after the owner has had a chance to release readers.
             self._ring_failed = True
             raise
         finally:
             self._active = None
 
-    def close(self) -> None:
-        """Close any open dataset and release the ring."""
+    def release(self) -> None:
+        """Close any open image and tear down the retained buffers, even if closing raises.
+        Finish using any borrowed frame arrays before releasing the writer.
+        """
         try:
             if self._active is not None:
                 self._active.close()

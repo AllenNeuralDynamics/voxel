@@ -1,268 +1,222 @@
-import asyncio
-import datetime
-from collections.abc import Collection
-from dataclasses import dataclass
-from pathlib import Path
-from typing import Annotated, Any, Literal, Self
+"""Persist instrument edits in ``state.json`` and reusable defaults in ``default.yaml``."""
 
-from pydantic import BaseModel, Field, ValidationError, model_validator
+import asyncio
+import shutil
+from collections.abc import Collection, Mapping
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from enum import Enum
+from pathlib import Path
+from typing import Any
+
+from pydantic import ValidationError
+from vxlib.history import Change
+from vxlib.issues import KeyPath, Problems
 from vxlib.reactivity import Cell, Readable, Subscribable
 
-from vxl._utils.files import atomic_write, load_and_validate_yaml, save_yaml
-
-from .config import InstrumentConfig, InstrumentDefaults, InstrumentPreset, InstrumentState
-from .errors import OperationRejectedError, StartupError, Violation
-
-PROMOTABLE_FIELDS = frozenset(InstrumentDefaults.model_fields)
-"""Baseline fields that can move between the live state and persisted instrument defaults."""
+from vxl._utils.files import atomic_write, update_yaml
+from vxl.instrument.codes import ProfileIssueCode
+from vxl.instrument.config import InstrumentConfig
+from vxl.instrument.state import InstrumentState
+from vxl.station.errors import RejectedError
 
 
-class Loaded[T: BaseModel](BaseModel, frozen=True):
-    """A persisted model that was found, read, and fully validated."""
+class Absent(Enum):
+    """A missing mapping key. Passing :data:`ABSENT` to :meth:`InstrumentStore.update` removes the key."""
 
-    status: Literal["loaded"] = "loaded"
-    value: T
-
-
-class Missing(BaseModel, frozen=True):
-    """A persisted model whose file was not found."""
-
-    status: Literal["missing"] = "missing"
+    ABSENT = "absent"
 
 
-class Invalid[T: BaseModel](BaseModel, frozen=True):
-    """A persisted model that failed structural or semantic validation."""
-
-    status: Literal["invalid"] = "invalid"
-    value: T | None = None
-
-
-type Inspected[T: BaseModel] = Annotated[Loaded[T] | Missing | Invalid[T], Field(discriminator="status")]
-
-
-def _load_model[T: BaseModel](path: Path, model: type[T], source: str) -> tuple[Inspected[T], tuple[Violation, ...]]:
-    """Load one persisted model, returning structured violations instead of raising."""
-    try:
-        return Loaded(value=load_and_validate_yaml(path, model)), ()
-    except FileNotFoundError:
-        return Missing(), ()
-    except ValidationError as exc:
-        return Invalid[T](), tuple(
-            Violation(
-                code=f"{source}.{error['type']}",
-                msg=error["msg"],
-                loc=(source, *error["loc"]),
-            )
-            for error in exc.errors()
-        )
-    except Exception as exc:
-        return Invalid[T](), (Violation(code=f"{source}.load", msg=str(exc), loc=(source,)),)
+ABSENT = Absent.ABSENT
 
 
 @dataclass(frozen=True)
-class InstrumentSetup:
-    """A coherent, statically validated snapshot used to construct a store."""
+class Merge:
+    """Add or replace the named keys in a single mapping. Nested values are replaced whole.
 
-    home: Path
-    config: InstrumentConfig
-    state: InstrumentState
+    The parent path must exist. A missing final key is created with these values.
+    """
 
-
-class InstrumentInspection(BaseModel, frozen=True):
-    """Fault-tolerant static inspection of an instrument's persisted configuration and state."""
-
-    config: Inspected[InstrumentConfig]
-    state: Inspected[InstrumentState] = Field(default_factory=Missing)
-    violations: tuple[Violation, ...] = ()
-
-    @model_validator(mode="after")
-    def check_blocking_status_violations(self) -> Self:
-        """Ensure every unusable artifact status has a corresponding structured violation."""
-        sources = {violation.loc[0] for violation in self.violations if violation.loc}
-        if isinstance(self.config, (Missing, Invalid)) and "config" not in sources:
-            raise ValueError("missing or invalid config must include a config violation")
-        if isinstance(self.state, Invalid) and "state" not in sources:
-            raise ValueError("invalid state must include a state violation")
-        return self
-
-    @property
-    def ok(self) -> bool:
-        """Whether the inspected artifacts can be loaded as an instrument store."""
-        return isinstance(self.config, Loaded) and not self.violations
+    values: Mapping[str, Any]
 
 
-class InstrumentStore(Subscribable[InstrumentState]):
-    """Validating persistence for one :class:`InstrumentState`."""
+type StateValues = Mapping[KeyPath, Any]
 
-    @staticmethod
-    def instantiate(config: InstrumentConfig, name: str, into: Path | str) -> Path:
-        """Create ``<into>/<name>.voxel`` and persist its initial configuration."""
-        directory = Path(into) / f"{name}.voxel"
-        if directory.exists():
-            raise FileExistsError(f"Instrument '{name}' already exists at {directory}")
-        directory.mkdir(parents=True)
-        save_yaml(directory / "config.yaml", config)
-        return directory
+type StateChange = Change[dict[KeyPath, Any]]
 
-    @staticmethod
-    def load_config(path: Path | str) -> InstrumentInspection:
-        """Load and semantically inspect one instrument configuration without raising."""
-        path = Path(path)
-        config, violations = _load_model(path, InstrumentConfig, "config")
-        if isinstance(config, Missing):
-            violations = (
-                Violation(
-                    code="config.missing",
-                    msg=f"No InstrumentConfig found at {path}",
-                    loc=("config",),
-                ),
-            )
-        elif isinstance(config, Loaded):
-            semantic_violations = tuple(config.value.semantic_violations())
-            if semantic_violations:
-                config = Invalid[InstrumentConfig](value=config.value)
-                violations = (*violations, *semantic_violations)
-        return InstrumentInspection(config=config, violations=violations)
 
-    @classmethod
-    def load(cls, home: Path | str) -> Self:
-        """Load valid instrument state, raising one structured startup error on failure."""
-        home = Path(home)
-        inspection = cls.check(home)
-        if inspection.violations:
-            raise StartupError(list(inspection.violations))
-        match inspection.config, inspection.state:
-            case Loaded(value=config), Loaded(value=state):
-                pass
-            case Loaded(value=config), Missing():
-                state = InstrumentState(**config.default.model_dump())
-            case _:
-                raise RuntimeError("Invalid instrument inspection without violations")
-        return cls(InstrumentSetup(home=home, config=config, state=state))
+class InstrumentStore[S: InstrumentState](Subscribable[S]):
+    """Write each accepted state change to ``state.json`` before notifying subscribers.
 
-    @classmethod
-    def check(cls, home: Path | str) -> InstrumentInspection:
-        """Inspect an instrument directory without opening hardware or raising for invalid persisted state."""
-        home = Path(home)
-        config_inspection = cls.load_config(home / "config.yaml")
-        config = config_inspection.config
-        state, state_violations = _load_model(home / "state.json", InstrumentState, "state")
-        violations = [*config_inspection.violations, *state_violations]
-        config_value = config.value if isinstance(config, (Loaded, Invalid)) else None
-        if config_value is not None and isinstance(state, Loaded):
-            semantic_violations = tuple(state.value.semantic_violations(config_value.hal))
-            if semantic_violations:
-                state = Invalid[InstrumentState](value=state.value)
-                violations.extend(semantic_violations)
-        return InstrumentInspection(
-            config=config,
-            state=state,
-            violations=tuple(violations),
-        )
+    Both :meth:`set` and :meth:`update` validate the whole state. A schema violation or a new
+    rig error raises :class:`RejectedError`. An existing rig error at the same location with
+    the same code allows unrelated edits, so a stale plan can be repaired incrementally.
+    If the validated state equals the current state, the store skips the write and notification.
+    """
 
-    def __init__(self, setup: InstrumentSetup) -> None:
+    DEFAULT_BACKUPS = 5
+
+    def __init__(self, home: Path, config: InstrumentConfig, default: S, state: S) -> None:
         super().__init__()
-        self._home = setup.home
-        self._config = setup.config
-        self._path = setup.home / "state.json"
-        self._hal = setup.config.hal
-        self._value = setup.state
-        self._default = Cell(setup.config.default)
+        self._home = home
+        self._config = config
+        self._value = state
+        saved = home / "state.json"
+        self._last_modified = datetime.fromtimestamp(saved.stat().st_mtime, tz=UTC) if saved.is_file() else None
+        self._default: Cell[S] = Cell(default)
         self._lock = asyncio.Lock()
 
     @property
     def home(self) -> Path:
-        """The instrument's on-disk home."""
         return self._home
 
     @property
     def config(self) -> InstrumentConfig:
-        """The statically validated instrument configuration."""
         return self._config
 
     @property
-    def default(self) -> Readable[InstrumentDefaults]:
-        """The persisted instrument defaults as a reactive read-only view."""
+    def default_state(self) -> Readable[S]:
         return self._default
 
     @property
-    def value(self) -> InstrumentState:
-        """The current committed state — frozen, safe to hand out without copying."""
+    def value(self) -> S:
+        """The current state, which can come from defaults before the first save."""
         return self._value
 
-    async def _save(self, state: InstrumentState) -> None:
-        """Persist `state` durably off the event loop. Writes exactly `state`."""
-        await asyncio.to_thread(atomic_write, self._path, state.model_dump_json(indent=2, exclude_none=True))
+    @property
+    def last_modified(self) -> datetime | None:
+        """UTC time of the last ``state.json`` save, or ``None`` before the first save."""
+        return self._last_modified
 
-    async def set(self, candidate: InstrumentState) -> None:
-        """Validate, persist, and adopt `candidate`, notifying subscribers with the new state.
+    async def set(self, candidate: S) -> None:
+        """Replace the entire current state with ``candidate``."""
+        async with self._lock:
+            await self._commit(candidate.model_dump())
 
-        Re-runs the model validators (via a ``model_dump`` round-trip — ``model_copy`` skips them) and the
-        instrument's HAL compatibility check. Raises :class:`OperationRejectedError` and changes nothing if either
-        rejects it. A candidate identical to the current state (a no-op edit) is dropped before stamping: no save,
-        no notify (`last_modified` is excluded from the comparison so an unchanged edit doesn't churn).
+    async def update(self, values: StateValues) -> StateChange:
+        """Apply the paths in mapping order and validate the resulting state once.
+
+        All parent paths must exist. At a mapping key, :data:`ABSENT` requests deletion
+        and :class:`Merge` updates individual entries. Each path records its value just
+        before its edit and its value in the final validated state. A missing key is
+        recorded as :data:`ABSENT`.
         """
         async with self._lock:
-            await self._commit(candidate)
+            data = self._value.model_dump()
+            before: dict[KeyPath, Any] = {}
+            for path, value in values.items():
+                parent, key, before[path] = self._find(data, path)
+                match value, before[path]:
+                    case Absent(), _:
+                        parent.pop(key, None)
+                    case Merge(), Absent():
+                        parent[key] = dict(value.values)
+                    case Merge(), dict() as current:
+                        parent[key] = current | dict(value.values)
+                    case Merge(), _:
+                        problems = Problems()
+                        msg = f"'{'.'.join(map(str, path))}' holds no keys to merge into."
+                        problems.add(ProfileIssueCode.STATE_NOT_A_DICT, msg, *path)
+                        raise RejectedError(str(problems), problems)
+                    case _:
+                        parent[key] = value
+            await self._commit(data)
+            saved = self._value.model_dump()
+            return Change(before=before, after={path: self._find(saved, path)[2] for path in values})
 
-    async def update(self, **updates: Any) -> None:
-        """Atomically read the current state, patch top-level fields, then validate and persist.
+    async def save_as_default_state(self, paths: Collection[KeyPath] | None = None) -> None:
+        """Copy the selected values from the current state into ``default.yaml``.
 
-        The read-modify-write runs under the store lock, so concurrent ``update``/``set`` calls cannot
-        interleave into a lost update or a double notify.
+        Omitting ``paths`` selects every field eligible for defaults. Selecting an ineligible
+        field such as ``plan`` raises :class:`RejectedError`. A selected mapping key missing
+        from the current state is removed from the defaults. Changed defaults must pass all
+        rig error checks. Before replacing an existing file, the store backs it up in
+        ``backups/``, keeping up to ``DEFAULT_BACKUPS`` copies.
         """
+        paths = self._default_paths(paths, "save as default")
         async with self._lock:
-            await self._commit(self._value.model_copy(update=updates))
+            data, state = self._default.value.model_dump(), self._value.model_dump()
+            for path in paths:
+                parent, key, _ = self._find(data, path)
+                value = self._find(state, path)[2]
+                if isinstance(value, Absent):
+                    parent.pop(key, None)
+                else:
+                    parent[key] = value
+            try:
+                default = self._default.value.model_validate(data)
+            except ValidationError as exc:
+                problems = Problems.from_validation(exc)
+                raise RejectedError(f"Cannot save as default: {problems}", problems) from exc
+            if default == self._default.value:
+                return
+            if found := default.problems(self._config).errors():
+                raise RejectedError(f"Cannot save as default: {found}", found)
+            saved = default.model_dump(mode="json", exclude_none=True, include=set(default.default_fields()))
+            await asyncio.to_thread(self._write_default, saved)
+            await self._default.set(default)
 
-    async def save_as_default(self, include: Collection[str] = PROMOTABLE_FIELDS) -> None:
-        """Persist selected fields from the live state into the instrument defaults."""
-        fields = set(include)
-        if unknown := fields - PROMOTABLE_FIELDS:
-            raise OperationRejectedError(f"Cannot promote non-default fields: {sorted(unknown)}")
+    def default_values(self, paths: Collection[KeyPath] | None = None) -> dict[KeyPath, Any]:
+        """Read values for restoring selected paths with :meth:`update`.
 
-        async with self._lock:
-            new_default = self._default.value.model_copy(
-                update={field: getattr(self._value, field) for field in fields}
-            )
-            new_config = self._config.model_copy(update={"default": new_default})
-            await asyncio.to_thread(save_yaml, self._home / "config.yaml", new_config)
-            self._config = new_config
-            await self._default.set(new_default)
+        Omit ``paths`` to restore all eligible fields. A missing final mapping key yields
+        :data:`ABSENT`, so restoring it removes that key from the current state.
+        """
+        default = self._default.value.model_dump()
+        return {path: self._find(default, path)[2] for path in self._default_paths(paths, "restore")}
 
-    async def restore_default(self, include: Collection[str] = PROMOTABLE_FIELDS) -> None:
-        """Restore selected live-state fields from the persisted instrument defaults."""
-        fields = set(include)
-        if unknown := fields - PROMOTABLE_FIELDS:
-            raise OperationRejectedError(f"Cannot restore non-default fields: {sorted(unknown)}")
+    def _default_paths(self, paths: Collection[KeyPath] | None, action: str) -> list[KeyPath]:
+        allowed = self._value.default_fields()
+        if paths is None:
+            return [(field,) for field in sorted(allowed)]
+        found = [tuple(path) for path in paths]
+        if unknown := sorted({str(path[0]) if path else "" for path in found if not path or path[0] not in allowed}):
+            raise RejectedError(f"Cannot {action}: {unknown} cannot be a default")
+        return found
 
-        async with self._lock:
-            default = self._default.value
-            await self._commit(self._value.model_copy(update={field: getattr(default, field) for field in fields}))
+    def _write_default(self, data: Mapping[str, Any]) -> None:
+        current = self._home / "default.yaml"
+        if current.is_file():
+            backups = self._home / "backups"
+            backups.mkdir(exist_ok=True)
+            shutil.copy2(current, backups / self._backup_name())
+            for old in sorted(backups.glob("default-*.yaml"))[: -self.DEFAULT_BACKUPS]:
+                old.unlink()
+        update_yaml(current, data)
 
-    async def apply_preset(self, preset: InstrumentPreset) -> None:
-        """Atomically replace reusable state fields while preserving compatible specimen metadata."""
-        async with self._lock:
-            metadata = self._value.metadata if preset.metadata_cls == self._value.metadata_cls else {}
-            candidate = InstrumentState.model_validate(
-                {
-                    **preset.model_dump(),
-                    "metadata": metadata,
-                    "last_modified": self._value.last_modified,
-                }
-            )
-            await self._commit(candidate)
+    def _backup_name(self) -> str:
+        return f"default-{datetime.now().astimezone():%Y-%m-%dT%H-%M-%S}.yaml"
 
-    async def _commit(self, candidate: InstrumentState) -> None:
-        """Validate, drop no-ops, check HAL compatibility, persist, adopt, and notify."""
+    @staticmethod
+    def _find(data: Any, path: KeyPath) -> tuple[Any, str | int, Any]:
+        """Return the parent, final key and current value. Only a missing final mapping key yields :data:`ABSENT`."""
+        *parents, last = path
         try:
-            validated = InstrumentState.model_validate(candidate.model_dump())
-        except ValidationError as e:
-            raise OperationRejectedError("; ".join(err["msg"] for err in e.errors())) from e
-        if validated.model_copy(update={"last_modified": self._value.last_modified}) == self._value:
-            return  # no-op edit (ignoring the timestamp): no save, no notify
-        if violations := validated.semantic_violations(self._hal):
-            raise OperationRejectedError("; ".join(violation.msg for violation in violations))
-        stamped = validated.model_copy(update={"last_modified": datetime.datetime.now(tz=datetime.UTC)})
-        await self._save(stamped)
-        self._value = stamped
-        await self._notify(stamped)
+            for key in parents:
+                data = data[key]
+            value = data.get(last, ABSENT) if isinstance(data, dict) else data[last]
+        except (KeyError, IndexError, TypeError) as error:
+            problems = Problems()
+            problems.add(ProfileIssueCode.STATE_MISSING, f"Nothing at '{'.'.join(map(str, path))}'.", *path)
+            raise RejectedError(str(problems), problems) from error
+        return data, last, value
+
+    async def _commit(self, data: dict[str, Any]) -> None:
+        try:
+            validated = self._value.model_validate(data)
+        except ValidationError as exc:
+            problems = Problems.from_validation(exc)
+            raise RejectedError(str(problems), problems) from exc
+        if validated == self._value:
+            return
+        # Only an error that the edit adds refuses it: a task gone stale, such as after a change of the rig, must not
+        # block every other edit, nor its own fix.
+        before = {(found.code, found.loc) for found in self._value.problems(self._config).errors()}
+        if found := Problems(p for p in validated.problems(self._config).errors() if (p.code, p.loc) not in before):
+            raise RejectedError(str(found), found)
+        await asyncio.to_thread(
+            atomic_write, self._home / "state.json", validated.model_dump_json(indent=2, exclude_none=True)
+        )
+        self._value = validated
+        self._last_modified = datetime.now(tz=UTC)
+        await self._notify(validated)

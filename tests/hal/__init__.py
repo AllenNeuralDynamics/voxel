@@ -1,1 +1,0 @@
-"""HAL unit tests."""

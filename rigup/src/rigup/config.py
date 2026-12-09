@@ -1,66 +1,96 @@
-"""Rig configuration schema.
-
-Shape::
-
-    RigConfig
-    ├── devices: dict[str, DeviceConfig]            # in-process (no node)
-    └── nodes: dict[str, NodeConfig]
-                ├── kind: "subprocess" | "remote"
-                ├── address: str | None
-                ├── allow_extras: bool
-                └── devices: dict[str, DeviceConfig]
-
-In-process devices live at the top level — they're Python objects in the
-orchestrator's own process, with no address, no supervision, no coordination
-beyond construction. A node, by contrast, is always a separate process.
-
-A *subprocess* node is spawned by the cluster manager on the same host; its
-lifetime is bound to the orchestrator. A *remote* node is externally
-supervised (systemd/launchd/etc.) and connected to by address; the cluster
-manager validates that the node's self-reported ``devices`` config matches
-what the rig declares (strict by default, with ``allow_extras`` to permit the
-node to host devices the rig doesn't care about).
-
-``kind`` is autofilled from ``address`` when not given explicitly; see
-:meth:`NodeConfig._infer_kind`.
-"""
+"""The schema of a rig file."""
 
 from typing import Annotated, Any, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
-from vxlib.schema import duplicate_keys, identifier
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    GetJsonSchemaHandler,
+    PlainSerializer,
+    PlainValidator,
+    PositiveFloat,
+    SerializationInfo,
+    model_validator,
+)
+from pydantic.json_schema import JsonSchemaValue
+from pydantic_core import CoreSchema
+from vxlib.issues import KeyPath, Problems
+from vxlib.schema import identifier
 
-from .build import BuildConfig
+from rigup.codes import ConfigIssueCode
+
+from .build import BuildConfig, dependencies, import_class
+from .component import Part
+from .interface import StreamTier
 
 NodeKind = Literal["subprocess", "remote"]
-DeviceUid = Annotated[str, identifier("Device UID")]
+ComponentId = Annotated[str, identifier("Component UID")]
 NodeId = Annotated[str, identifier("Node id")]
 
 
 class DeviceConfig(BuildConfig):
-    """Device construction and application-owned property persistence policy."""
+    """How 1 device of the rig is built.
 
-    autosave: Literal["*"] | list[str] = Field(default_factory=list)
+    ``streaming`` overrides the seconds between sends for the stream tiers it names. ``details`` holds information for
+    people; the device does not get it.
+    """
+
+    streaming: dict[StreamTier, PositiveFloat] = Field(
+        default_factory=dict,
+        description="Seconds between sends for each stream tier overridden here (`fast`, `normal`, or `slow`).",
+    )
+    details: dict[str, Any] = Field(
+        default_factory=dict, description="Information for people reading the rig. The driver does not receive it."
+    )
+
+
+def _read_part(data: Any) -> Part:
+    if isinstance(data, Part):
+        return data
+    if not isinstance(data, dict):
+        raise ValueError("a part is written as its fields")
+    fields = dict(data)
+    target = fields.pop("target", None)
+    cls = Part if target is None else import_class(str(target), Part)
+    return cls.model_validate(fields)
+
+
+def _write_part(part: Part, info: SerializationInfo) -> dict[str, Any]:
+    data = part.model_dump(mode=info.mode, exclude={"id"}, exclude_defaults=True)
+    if type(part) is Part:
+        return data
+    return {"target": f"{type(part).__module__}.{type(part).__qualname__}", **data}
+
+
+def _with_ids(data: Any) -> Any:
+    if not isinstance(data, dict):
+        return data
+    entries: dict[Any, Any] = {}
+    for device_id, entry in data.items():
+        if isinstance(entry, Part) and entry.id != device_id:
+            raise ValueError(f"the part '{entry.id}' is under the key '{device_id}'")
+        entries[device_id] = {**entry, "id": device_id} if isinstance(entry, dict) else entry
+    return entries
+
+
+Parts = Annotated[
+    dict[ComponentId, Annotated[Part, PlainValidator(_read_part), PlainSerializer(_write_part)]],
+    BeforeValidator(_with_ids),
+]
+"""The parts of a rig by UID; an entry names its class in ``target`` when it is not ``Part``."""
 
 
 _LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1", "*"}
 
 
 def _is_local_address(address: str) -> bool:
-    """True if ``address`` names a local-only ZMQ endpoint.
-
-    Local transports:
-      - ``ipc://...`` — filesystem IPC, always local.
-      - ``inproc://...`` — in-process only.
-      - ``tcp://`` with host in ``{localhost, 127.0.0.1, ::1, *}`` (``*`` is the
-        ZMQ bind-any form, e.g. ``tcp://*:5555``).
-    """
     if address.startswith(("ipc://", "inproc://")):
         return True
     if not address.startswith("tcp://"):
         return False
     body = address[len("tcp://") :]
-    # IPv6 bracket form: tcp://[::1]:port
     if body.startswith("["):
         closing = body.find("]")
         host = body[1:closing] if closing != -1 else body
@@ -71,27 +101,23 @@ def _is_local_address(address: str) -> bool:
     return host in _LOCAL_HOSTS
 
 
-class NodeConfig(BaseModel):
-    """Configuration for a single node in the rig.
+class NodeConfig(BaseModel, frozen=True):
+    """A process of the rig apart from the orchestrator's own, with the devices that run in it.
 
-    A node is always a separate process. In-process devices belong at the rig
-    level, not inside a node.
-
-    ``kind`` is autofilled from ``address`` when omitted:
-      - no address → ``subprocess`` (cluster manager will assign one at spawn)
-      - localhost-shaped address → ``subprocess``
-      - anything else → ``remote``
-
-    Explicit ``kind`` in the source always wins over autofill, so a remote
-    node co-located on localhost is expressible with ``kind: remote`` +
-    ``address: tcp://localhost:5555``.
+    A ``subprocess`` node is started by the rig on this host; a ``remote`` node is started elsewhere and reached at
+    ``address``. When ``kind`` is omitted, a missing or local address means ``subprocess``.
     """
 
     model_config = ConfigDict(extra="forbid")
 
-    kind: NodeKind
-    address: str | None = None
-    devices: dict[DeviceUid, DeviceConfig] = Field(default_factory=dict)
+    kind: NodeKind = Field(
+        description="Inferred from the address when omitted. A missing or local address selects a subprocess."
+    )
+    address: str | None = Field(default=None, description="Connection address. Required for a remote node.")
+    devices: dict[ComponentId, DeviceConfig] = Field(
+        default_factory=dict,
+        description="Drivers in this process. Entries take the same fields as top-level `devices`.",
+    )
 
     @model_validator(mode="before")
     @classmethod
@@ -100,66 +126,94 @@ class NodeConfig(BaseModel):
             return data
         address = data.get("address")
         if address is None or _is_local_address(str(address)):
-            data["kind"] = "subprocess"
-        else:
-            data["kind"] = "remote"
-        return data
+            return {**data, "kind": "subprocess"}
+        return {**data, "kind": "remote"}
+
+    @classmethod
+    def __get_pydantic_json_schema__(cls, schema: CoreSchema, handler: GetJsonSchemaHandler) -> JsonSchemaValue:
+        result = handler.resolve_ref_schema(handler(schema))
+        if handler.mode == "validation":
+            # _infer_kind supplies this key before validation. It is always present in serialized nodes.
+            result["required"] = [key for key in result.get("required", []) if key != "kind"]
+        return result
 
     @model_validator(mode="after")
     def _check_address(self) -> Self:
+        found = Problems()
         if self.kind == "remote" and self.address is None:
-            raise ValueError("remote node requires an address")
-        # subprocess: address optional; cluster manager may assign an ephemeral one
+            found.add(ConfigIssueCode.RIG_REMOTE_NODE_ADDRESS, "remote node requires an address", "address")
+        found.raise_if_any(type(self).__name__)
         return self
 
 
 class RigConfig(BaseModel, frozen=True):
-    """Top-level rig configuration.
-
-    ``devices`` declares in-process devices owned by the orchestrator itself —
-    no IPC, no subprocess. ``nodes`` declares separate processes (subprocess or
-    remote) that each host their own ``devices`` dict.
-    """
+    """The parts of a rig, the devices of the orchestrator's own process, and the other processes."""
 
     model_config = ConfigDict(extra="forbid")
 
-    devices: dict[DeviceUid, DeviceConfig] = Field(default_factory=dict)
-    nodes: dict[NodeId, NodeConfig] = Field(default_factory=dict)
+    parts: Parts = Field(
+        default_factory=dict,
+        description="Components without drivers, keyed by name. Use `kind` for a plain part or `target` for a "
+        "part class and its fields, such as an objective's magnification or a filter's band.",
+    )
+    devices: dict[ComponentId, DeviceConfig] = Field(
+        default_factory=dict, description="Drivers run in the rig's own process, keyed by device ID."
+    )
+    nodes: dict[NodeId, NodeConfig] = Field(
+        default_factory=dict,
+        description="Other processes and the devices they host. Each device ID is unique across the rig.",
+    )
+
+    @property
+    def all_devices(self) -> dict[ComponentId, DeviceConfig]:
+        return {
+            **self.devices,
+            **{device_id: config for node in self.nodes.values() for device_id, config in node.devices.items()},
+        }
+
+    def component_location(self, device_id: ComponentId) -> KeyPath:
+        """Return the key path of ``id`` in the rig file, or raise ``KeyError``."""
+        if device_id in self.parts:
+            return ("parts", device_id)
+        if device_id in self.devices:
+            return ("devices", device_id)
+        for node_id, node in self.nodes.items():
+            if device_id in node.devices:
+                return ("nodes", node_id, "devices", device_id)
+        raise KeyError(device_id)
+
+    def _component_locations(self) -> dict[ComponentId, list[KeyPath]]:
+        found: dict[ComponentId, list[KeyPath]] = {dev_id: [("parts", dev_id)] for dev_id in self.parts}
+        for device_id in self.devices:
+            found.setdefault(device_id, []).append(("devices", device_id))
+        for node_id, node in self.nodes.items():
+            for device_id in node.devices:
+                found.setdefault(device_id, []).append(("nodes", node_id, "devices", device_id))
+        return found
 
     @model_validator(mode="after")
-    def _validate_device_graph(self) -> Self:
-        """Require globally unique UIDs and keep injected object references within one process."""
-        scopes = {"local": self.devices, **{f"node:{node_id}": node.devices for node_id, node in self.nodes.items()}}
-        duplicates = duplicate_keys(scopes)
-        errors = [
-            f"Device UID '{uid}' is duplicated across scopes: {', '.join(device_scopes)}"
-            for uid, device_scopes in duplicates.items()
-        ]
+    def _validate_component_graph(self) -> Self:
+        """Require unique UIDs, and each device that a device names to run in the same process."""
+        found = Problems()
+        places = self._component_locations()
+        for device_id, (first, *others) in places.items():
+            for place in others:
+                msg = f"Component UID '{device_id}' is duplicated: it is also written at {'.'.join(map(str, first))}"
+                found.add(ConfigIssueCode.RIG_DUPLICATE_ID, msg, *place)
 
-        unique_owner = {uid: scope for scope, devices in scopes.items() for uid in devices if uid not in duplicates}
+        process = {dev_id: node_id for node_id, node in self.nodes.items() for dev_id in node.devices}
+        unique = {device_id: config for device_id, config in self.all_devices.items() if len(places[device_id]) == 1}
+        for device_id in unique:
+            for dependency in dependencies(unique, device_id):
+                if process.get(dependency) != process.get(device_id):
+                    msg = (
+                        f"Device '{device_id}' references device '{dependency}', which runs in another process; "
+                        "constructor-injected dependencies must be in the same process"
+                    )
+                    found.add(ConfigIssueCode.RIG_CROSS_NODE_REFERENCE, msg, *places[device_id][0])
 
-        def references(value: Any) -> set[str]:
-            if isinstance(value, str):
-                return {value} if value in unique_owner else set()
-            if isinstance(value, list):
-                return {reference for item in value for reference in references(item)}
-            if isinstance(value, dict):
-                return {reference for item in value.values() for reference in references(item)}
-            return set()
-
-        for scope, devices in scopes.items():
-            for uid, config in devices.items():
-                for dependency in references(config.init) - {uid}:
-                    owner = unique_owner[dependency]
-                    if owner != scope:
-                        errors.append(
-                            f"Device '{uid}' in scope '{scope}' references device '{dependency}' in scope '{owner}'; "
-                            "constructor-injected device dependencies must be on the same node"
-                        )
-
-        if errors:
-            raise ValueError("\n".join(errors))
+        found.raise_if_any(type(self).__name__)
         return self
 
 
-__all__ = ["DeviceConfig", "DeviceUid", "NodeConfig", "NodeKind", "RigConfig"]
+__all__ = ["ComponentId", "DeviceConfig", "NodeConfig", "NodeKind", "Parts", "RigConfig"]

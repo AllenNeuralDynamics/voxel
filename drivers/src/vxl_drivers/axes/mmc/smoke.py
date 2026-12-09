@@ -25,9 +25,8 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Inspect a Micronix MMC-100 axis")
     parser.add_argument("--port", required=True)
     parser.add_argument("--axis", type=int, required=True)
-    parser.add_argument("--units", choices=("nm", "um", "mm"), default="um")
     parser.add_argument("--exercise-motion", action="store_true")
-    parser.add_argument("--distance", type=float, default=1.0, help="Relative test distance in --units")
+    parser.add_argument("--distance", type=float, default=1.0, help="Relative test distance in µm")
     parser.add_argument("--timeout", type=float, default=10.0)
     return parser.parse_args()
 
@@ -49,19 +48,19 @@ def main() -> None:  # noqa: C901, PLR0915 - keep hardware exercise and recovery
     motion_completed = False
     communication_failed = False
     try:
-        axis = MMCLinearAxis(hub=hub, axis_id=args.axis, uid=f"mmc_axis_{args.axis}", units=args.units)
+        axis = MMCLinearAxis(f"mmc_axis_{args.axis}", hub=hub, axis_id=args.axis)
         reading = axis.position_reading
         log.info("Firmware: %s", axis.firmware_version)
         log.info(
             "Position: theoretical=%.9g %s, encoder=%.9g %s",
             reading.theoretical,
-            args.units,
+            "µm",
             reading.encoder,
-            args.units,
+            "µm",
         )
         status = axis.status
         log.info("Status: %s", status.model_dump())
-        log.info("Limits: lower=%s %s, upper=%s %s", axis.lower_limit, args.units, axis.upper_limit, args.units)
+        log.info("Limits: lower=%s %s, upper=%s %s", axis.limits.low, "µm", axis.limits.high, "µm")
         if not status.stopped:
             if not args.exercise_motion:
                 log.warning("Axis %s is moving; skipping diagnostics that may be unavailable during motion", args.axis)
@@ -74,13 +73,13 @@ def main() -> None:  # noqa: C901, PLR0915 - keep hardware exercise and recovery
         log.info(
             "Velocity: %s %s/s (maximum %s)",
             float(axis.speed),
-            args.units,
+            "µm",
             float(axis.maximum_velocity),
         )
         log.info(
             "Acceleration: %s %s/s²; deceleration=%s",
             float(axis.acceleration),
-            args.units,
+            "µm",
             float(axis.deceleration),
         )
         deadband = axis.deadband
@@ -110,17 +109,15 @@ def main() -> None:  # noqa: C901, PLR0915 - keep hardware exercise and recovery
 
         start = float(axis.position)
         target = start + args.distance
-        if not axis.lower_limit <= target <= axis.upper_limit:
-            raise ValueError(
-                f"Requested target {target} {args.units} is outside [{axis.lower_limit}, {axis.upper_limit}]"
-            )
+        if not axis.limits.low <= target <= axis.limits.high:
+            raise ValueError(f"Requested target {target} {'µm'} is outside [{axis.limits.low}, {axis.limits.high}]")
 
-        log.warning("Moving axis %s from %.9g to %.9g %s", args.axis, start, target, args.units)
-        axis.move_abs(target)
+        log.warning("Moving axis %s from %.9g to %.9g %s", args.axis, start, target, "µm")
+        axis.move_to(target)
         motion_attempted = True
         axis.await_movement(timeout_s=args.timeout)
         motion_completed = True
-        log.info("Reached %.9g %s", float(axis.position), args.units)
+        log.info("Reached %.9g %s", float(axis.position), "µm")
     except MMCCommunicationError:
         communication_failed = True
         raise
@@ -144,9 +141,9 @@ def main() -> None:  # noqa: C901, PLR0915 - keep hardware exercise and recovery
                             args.axis,
                             current,
                             start,
-                            args.units,
+                            "µm",
                         )
-                        axis.move_abs(start)
+                        axis.move_to(start)
                         axis.await_movement(timeout_s=args.timeout)
             except MMCCommunicationError:
                 communication_failed = True
@@ -170,8 +167,8 @@ def main() -> None:  # noqa: C901, PLR0915 - keep hardware exercise and recovery
             except Exception:
                 log.exception("Failed to issue CER during cleanup")
         if axis is not None:
-            axis.close()
-        hub.close()
+            axis.dispose()
+        hub.dispose()
 
 
 if __name__ == "__main__":

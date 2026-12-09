@@ -8,10 +8,10 @@ and records every point to the same results/write/<host>.jsonl (shared run_id) a
 pool in analysis. Concurrency caps are fixed for the whole sweep (set `VOXEL_*` env before running); to
 sweep them, run the sweep once per setting.
 
-Geometry constraint: `batch_z = batch_z_shards * shard_z_chunks * max_level.factor` must equal BATCH_SIZE
-(128, the frames pushed per batch). The default geometry (L7 / 1 / 1) satisfies it. To sweep `max_level`
-you must also set `shard_z_chunks`/`batch_z_shards` so the product stays 128 (e.g. L6 with shard_z_chunks=2);
-a bad combination fails loudly in `build_wconfig`.
+Geometry constraint: the writer's batch (`batch_frames` rounded up to whole shards of `shard_frame_chunks *
+max_level.factor` frames) must equal BATCH_SIZE (128, the frames pushed per batch). The default geometry (L7 / 1)
+satisfies it, and so does any level up to L7 whose shard divides 128 (e.g. L6 with shard_frame_chunks=2); a bad
+combination fails loudly in `build_wconfig`.
 """
 
 import argparse
@@ -47,8 +47,8 @@ SWEEP = {
     "downscale": [DownscaleType.GAUSSIAN],
 }
 
-_GEOMETRY = ("max_level", "shard_z_chunks", "batch_z_shards", "target_shard_gb", "compression")  # -> WriterConfig
-_EXPENSIVE = ("backend", "slots", "max_level", "shard_z_chunks", "batch_z_shards")  # force a writer/ring rebuild
+_GEOMETRY = ("max_level", "shard_frame_chunks", "batch_frames", "target_shard_gb", "compression")  # -> WriterConfig
+_EXPENSIVE = ("backend", "slots", "max_level", "shard_frame_chunks", "batch_frames")  # force a writer/ring rebuild
 
 
 def _points(grid: dict) -> list[dict]:
@@ -69,7 +69,7 @@ def sweep(grid: dict, *, batches: int, samples: int, keep: bool) -> None:
     console.rule(f"[bold]write sweep[/]  run_id={run_id}  {len(points)} points  batches={batches} samples={samples}")
 
     writers: dict[tuple, OMEZarrWriter] = {}
-    prev: tuple | None = None  # (mode, bn, tag) of the last point; safe to purge once the next begin_stack runs
+    prev: tuple | None = None  # Previous point's (mode, backend name, tag) for cleanup.
     n = 0
     try:
         for i, p in enumerate(points):
@@ -102,9 +102,9 @@ def sweep(grid: dict, *, batches: int, samples: int, keep: bool) -> None:
                 # A mid-stack failure leaves the writer's stack open; drop it (the close releases its target
                 # handles too) so the next point starts fresh and the failure doesn't cascade.
                 with contextlib.suppress(Exception):
-                    writer.close()
+                    writer.release()
                 writers.pop((be, slots), None)
-            # This point's begin_stack (ring rebind) or the failure close above released the *previous*
+            # This point's open_dataset (ring rebind) or the failure close above released the *previous*
             # point's target -- safe to delete now, which bounds disk to ~2 points' worth.
             if prev is not None:
                 purge_target(*prev)
@@ -112,7 +112,7 @@ def sweep(grid: dict, *, batches: int, samples: int, keep: bool) -> None:
     finally:
         for w in writers.values():
             try:
-                w.close()  # releases the last point's target handles
+                w.release()  # releases the last point's target handles
             except Exception:  # a poisoned writer's close re-raises its failed batch; don't crash cleanup
                 console.print("[dim]  (a writer failed to close cleanly)[/]")
         if prev is not None:
@@ -127,6 +127,10 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(description="sweep the write bench over the SWEEP grid")
     ap.add_argument("--batches", type=int, default=20, help="batches per point (default 20; want rotation)")
     ap.add_argument("--samples", type=int, default=1, help="real-data samples loaded once (default 1)")
-    ap.add_argument("--keep", action="store_true", help="keep artifacts after the sweep (default: clear)")
+    ap.add_argument(
+        "--keep",
+        action="store_true",
+        help="skip final directory and S3 cleanup; individual point targets are still purged",
+    )
     args = ap.parse_args()
     sweep(SWEEP, batches=args.batches, samples=args.samples, keep=args.keep)

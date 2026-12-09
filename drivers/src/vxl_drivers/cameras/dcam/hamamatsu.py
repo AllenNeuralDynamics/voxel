@@ -1,19 +1,20 @@
 """Hamamatsu camera driver using DCAM SDK."""
 
 import time
+from collections.abc import Mapping
 
 import numpy as np
-from rigup.device.props import enumerated, numeric, numeric_int
+from rigup.interface import action, choice, failsafe, integer, number, stream
 from vxl_drivers.utils import thread_safe_singleton
 from vxlib.vector import IVec2D, Vec2D
 
-from rigup import describe
-from vxl.devices.camera.base import (
-    Camera,
+from vxl.devices.camera import (
+    AreaCamera,
+    AreaROI,
+    CameraSensor,
     IntRange,
     PixelFormat,
     ROIGrid,
-    SensorROI,
     StreamInfo,
     TriggerMode,
     TriggerPolarity,
@@ -21,6 +22,8 @@ from vxl.devices.camera.base import (
 
 from .sdk.dcam import DCAM_IDSTR, DCAMERR, DCAMPROP_ATTR, Dcam, Dcamapi
 from .sdk.dcamapi4 import DCAMCAP_TRANSFERINFO
+
+DEFAULT_PIXEL_SIZE_UM = Vec2D(y=6.5, x=6.5)
 
 
 def _unwrap[T](result: T | bool, default: T) -> T:
@@ -34,7 +37,6 @@ _DEFAULT_ATTR.valuemin = 0.0
 _DEFAULT_ATTR.valuemax = 1.0
 _DEFAULT_ATTR.valuestep = 1.0
 
-# Buffer size in MB for frame storage
 BUFFER_SIZE_MB = 2400
 
 # DCAM property IDs
@@ -71,39 +73,28 @@ _PIXEL_FMT_TO_DCAM: dict[PixelFormat, str] = {v: k for k, v in _DCAM_TO_PIXEL_FM
 
 @thread_safe_singleton
 def _get_dcamapi() -> Dcamapi:
-    """Get the singleton Dcamapi instance."""
     return Dcamapi()
 
 
-class HamamatsuCamera(Camera):
-    """Hamamatsu camera driver using DCAM SDK.
-
-    Supports Hamamatsu sCMOS cameras like ORCA-Flash and ORCA-Fusion.
-    """
+class HamamatsuCamera(AreaCamera):
+    """DCAM camera selected by serial number. Capture runs continuously until stopped.
+    Each frame read copies the latest ready buffer."""
 
     def __init__(
         self,
-        uid: str,
+        device_id: str,
         serial: str,
-        pixel_size_um: Vec2D | tuple[float, float] | list[float] | str = (6.5, 6.5),
+        pixel_size_um: Vec2D | Mapping[str, float] = DEFAULT_PIXEL_SIZE_UM,
     ) -> None:
-        """Initialize the Hamamatsu camera.
-
-        Args:
-            uid: Unique identifier for this device.
-            serial: Camera serial number.
-            pixel_size_um: Physical pixel size in microns (y, x). Default is 6.5µm for ORCA.
-        """
-        super().__init__(uid=uid)
+        super().__init__(device_id=device_id)
 
         self._serial = str(serial)
-        self._pixel_size_um = pixel_size_um if isinstance(pixel_size_um, Vec2D) else Vec2D.parse(pixel_size_um)
+        self._pixel_size_um = Vec2D.parse(pixel_size_um)
         self._buffer_size_frames = 0
         self._dropped_frames = 0
         self._pre_frame_time = 0.0
         self._pre_frame_count = 0
 
-        # Initialize DCAM API
         dcamapi = _get_dcamapi()
         if dcamapi.init() is False:
             raise RuntimeError(f"DCAM API init failed: {DCAMERR(dcamapi.lasterr()).name}")
@@ -125,11 +116,9 @@ class HamamatsuCamera(Camera):
         if self._dcam is None:
             raise ValueError(f"No camera found for S/N: {self._serial}")
 
-        # Cache sensor dimensions
         self._sensor_width = int(_unwrap(self._dcam.prop_getattr(_PROPS["image_width"]), _DEFAULT_ATTR).valuemax)
         self._sensor_height = int(_unwrap(self._dcam.prop_getattr(_PROPS["image_height"]), _DEFAULT_ATTR).valuemax)
 
-        # Query available options from driver
         self._binning_options = self._query_binning_options()
         self._pixel_format_options = self._query_pixel_format_options()
         self._sensor_mode_options = self._query_sensor_mode_options()
@@ -149,24 +138,14 @@ class HamamatsuCamera(Camera):
     # ==================== Sensor Properties ====================
 
     @property
-    @describe(label="Sensor Size", units="px", desc="The size of the camera sensor in pixels.")
-    def sensor_size_px(self) -> IVec2D:
-        """Get the size of the camera sensor in pixels."""
-        return IVec2D(y=self._sensor_height, x=self._sensor_width)
-
-    @property
-    @describe(label="Pixel Size", units="µm", desc="The size of the camera pixel in microns.")
-    def pixel_size_um(self) -> Vec2D:
-        """Get the size of the camera pixel in microns."""
-        return self._pixel_size_um
+    def sensor(self) -> CameraSensor:
+        return CameraSensor(pixel_um=self._pixel_size_um, size_px=IVec2D(y=self._sensor_height, x=self._sensor_width))
 
     # ==================== Pixel Format ====================
 
-    @enumerated(options=lambda self: self._pixel_format_options)
+    @choice(options=lambda self: self._pixel_format_options)
     def pixel_format(self) -> PixelFormat:
-        """Get the pixel format of the camera."""
         dcam_type = _unwrap(self._cam.prop_getvalue(_PROPS["pixel_type"]), 0.0)
-        # Find matching format from our queried options
         for dcam_name, pixel_fmt in _DCAM_TO_PIXEL_FMT.items():
             if dcam_name in self._pixel_type_map and self._pixel_type_map[dcam_name] == dcam_type:
                 return pixel_fmt
@@ -174,7 +153,6 @@ class HamamatsuCamera(Camera):
 
     @pixel_format.setter
     def pixel_format(self, pixel_format: str) -> None:
-        """Set the pixel format of the camera."""
         if pixel_format not in self._pixel_format_options:
             raise ValueError(f"Invalid pixel format: {pixel_format}. Valid: {self._pixel_format_options}")
 
@@ -185,14 +163,12 @@ class HamamatsuCamera(Camera):
 
     # ==================== Binning ====================
 
-    @numeric_int(options=lambda self: self._binning_options)
+    @integer(options=lambda self: self._binning_options)
     def binning(self) -> int:
-        """Get the binning mode of the camera."""
         return int(_unwrap(self._cam.prop_getvalue(_PROPS["binning"]), 1.0))
 
     @binning.setter
     def binning(self, binning: int) -> None:
-        """Set the binning mode of the camera."""
         if binning not in self._binning_options:
             raise ValueError(f"Invalid binning: {binning}. Valid: {self._binning_options}")
         self._cam.prop_setvalue(_PROPS["binning"], binning)
@@ -200,35 +176,31 @@ class HamamatsuCamera(Camera):
 
     # ==================== Exposure & Frame Rate ====================
 
-    @numeric(
+    @number(
         minimum=lambda self: _unwrap(self._cam.prop_getattr(_PROPS["exposure_time"]), _DEFAULT_ATTR).valuemin * 1000,
         maximum=lambda self: _unwrap(self._cam.prop_getattr(_PROPS["exposure_time"]), _DEFAULT_ATTR).valuemax * 1000,
         step=0.001,
     )
     def exposure_time_ms(self) -> float:
-        """Get the exposure time of the camera in ms."""
         return _unwrap(self._cam.prop_getvalue(_PROPS["exposure_time"]), 0.01) * 1000  # s to ms
 
     @exposure_time_ms.setter
     def exposure_time_ms(self, exposure_time_ms: float) -> None:
-        """Set the exposure time of the camera in ms."""
         self._cam.prop_setvalue(_PROPS["exposure_time"], exposure_time_ms / 1000)  # ms to s
         self.log.debug(f"Exposure time set to {exposure_time_ms} ms")
 
-    @numeric(minimum=0.1, maximum=1000.0, step=0.1)
+    @number(minimum=0.1, maximum=1000.0, step=0.1)
     def frame_rate_hz(self) -> float:
-        """Get the frame rate of the camera in Hz."""
+        """Estimated from exposure, line interval, frame height, and sensor mode. Direct writes are ignored."""
         frame_time_ms = self._get_frame_time_ms()
         return 1000 / frame_time_ms if frame_time_ms > 0 else 0
 
     @frame_rate_hz.setter
     def frame_rate_hz(self, value: float) -> None:
-        """Set the frame rate of the camera in Hz."""
-        del value  # unused - frame rate controlled via line interval
+        del value
         self.log.warning("Frame rate is controlled via line interval on Hamamatsu cameras")
 
     def _get_frame_time_ms(self) -> float:
-        """Calculate frame time based on sensor mode."""
         line_interval_us = _unwrap(self._cam.prop_getvalue(_PROPS["line_interval"]), 0.0) * 1e6
         frame_size = self.frame_size_px
         exposure_ms = self.exposure_time_ms
@@ -240,16 +212,16 @@ class HamamatsuCamera(Camera):
 
     # ==================== Sensor ROI ====================
 
-    def _get_roi(self) -> SensorROI:
+    def _get_roi(self) -> AreaROI:
         # DCAM subarray properties are in sensor pixel coordinates
-        return SensorROI(
+        return AreaROI(
             x=int(_unwrap(self._cam.prop_getvalue(_PROPS["subarray_hpos"]), 0.0)),
             y=int(_unwrap(self._cam.prop_getvalue(_PROPS["subarray_vpos"]), 0.0)),
             w=int(_unwrap(self._cam.prop_getvalue(_PROPS["subarray_hsize"]), float(self._sensor_width))),
             h=int(_unwrap(self._cam.prop_getvalue(_PROPS["subarray_vsize"]), float(self._sensor_height))),
         )
 
-    def _set_roi(self, roi: SensorROI) -> None:
+    def _set_roi(self, roi: AreaROI) -> None:
         # Reset offsets first to allow full size adjustment
         self._cam.prop_setvalue(_PROPS["subarray_hpos"], 0)
         self._cam.prop_setvalue(_PROPS["subarray_vpos"], 0)
@@ -277,22 +249,19 @@ class HamamatsuCamera(Camera):
 
     # ==================== Sensor Mode ====================
 
-    @enumerated(options=lambda self: list(self._sensor_mode_options.keys()))
-    @describe(label="Sensor Mode", desc="Camera sensor readout mode.")
+    @choice(options=lambda self: list(self._sensor_mode_options.keys()))
+    @stream(label="Sensor Mode", desc="Camera sensor readout mode.")
     def sensor_mode(self) -> str:
-        """Get the sensor mode."""
         return self._get_sensor_mode_name() or "area"
 
     @sensor_mode.setter
     def sensor_mode(self, mode: str) -> None:
-        """Set the sensor mode."""
         if mode not in self._sensor_mode_options:
             raise ValueError(f"Invalid sensor mode: {mode}. Valid: {list(self._sensor_mode_options.keys())}")
         self._cam.prop_setvalue(_PROPS["sensor_mode"], self._sensor_mode_options[mode])
         self.log.debug(f"Sensor mode set to {mode}")
 
     def _get_sensor_mode_name(self) -> str | None:
-        """Get current sensor mode name."""
         mode_val = _unwrap(self._cam.prop_getvalue(_PROPS["sensor_mode"]), 0.0)
         for name, val in self._sensor_mode_options.items():
             if val == mode_val:
@@ -302,9 +271,8 @@ class HamamatsuCamera(Camera):
     # ==================== Stream Info ====================
 
     @property
-    @describe(label="Stream Info", desc="Acquisition state info or None if not streaming.", stream=True)
+    @stream("fast", label="Stream Info", desc="Acquisition state info or None if not streaming.")
     def stream_info(self) -> StreamInfo | None:
-        """Return acquisition state or None if not acquiring."""
         try:
             cap_info = self._cam.cap_transferinfo()
             if cap_info is False or not isinstance(cap_info, DCAMCAP_TRANSFERINFO):
@@ -339,17 +307,13 @@ class HamamatsuCamera(Camera):
     # ==================== Trigger Configuration ====================
 
     def _configure_trigger_mode(self, mode: TriggerMode) -> None:
-        """Configure the trigger mode of the camera."""
         if mode == TriggerMode.ON:
-            # External trigger
             self._cam.prop_setvalue(_PROPS["trigger_source"], 2)  # EXTERNAL
         else:
-            # Internal trigger
             self._cam.prop_setvalue(_PROPS["trigger_source"], 1)  # INTERNAL
         self.log.debug(f"Trigger mode set to {mode}")
 
     def _configure_trigger_polarity(self, polarity: TriggerPolarity) -> None:
-        """Configure the trigger polarity of the camera."""
         if polarity == TriggerPolarity.RISING_EDGE:
             self._cam.prop_setvalue(_PROPS["trigger_polarity"], 2)  # POSITIVE
         else:
@@ -359,16 +323,14 @@ class HamamatsuCamera(Camera):
     # ==================== Acquisition ====================
 
     def _allocate_buffer(self) -> None:
-        """Prepare the camera to acquire images."""
         bit_to_byte = 1 if self.pixel_format == "MONO8" else 2
         frame_size_mb = self.frame_size_px.x * self.frame_size_px.y * bit_to_byte / (1024**2)
         self._buffer_size_frames = round(BUFFER_SIZE_MB / frame_size_mb)
         self._cam.buf_alloc(self._buffer_size_frames)
         self.log.debug(f"Buffer set to {self._buffer_size_frames} frames")
 
-    @describe(label="Start", desc="Start acquiring frames from the camera.")
+    @action(label="Start", desc="Start acquiring frames from the camera.")
     def _start(self, frame_count: int | None = None) -> None:
-        """Start the camera to acquire frames."""
         del frame_count  # unused - continuous acquisition
         self.log.info("Starting camera acquisition")
         self._dropped_frames = 0
@@ -377,7 +339,6 @@ class HamamatsuCamera(Camera):
         self._cam.cap_start()
 
     def _grab_frame(self, out: np.ndarray) -> None:
-        """Copy one acquired SDK frame into the caller-owned destination."""
         timeout_ms = 1000
 
         try:
@@ -390,47 +351,41 @@ class HamamatsuCamera(Camera):
             raise RuntimeError("Failed to grab Hamamatsu frame") from exc
         raise RuntimeError("Timed out waiting for a Hamamatsu frame")
 
-    @describe(label="Stop", desc="Stop the camera acquisition.")
+    @failsafe(label="Stop", desc="Stop the camera acquisition.")
     def stop(self) -> None:
-        """Stop the camera acquisition."""
         self.log.info("Stopping camera acquisition")
         self._cam.cap_stop()
 
     def _free_buffer(self) -> None:
-        """Release camera capture buffers."""
         self._cam.buf_release()
         self.log.info("Camera buffers released")
 
     # ==================== Temperature ====================
 
     @property
-    @describe(label="Sensor Temperature", units="°C", desc="Temperature of the sensor.")
+    @stream("slow", label="Sensor Temperature", units="°C", desc="Temperature of the sensor.")
     def sensor_temperature_c(self) -> float:
-        """Get the sensor temperature in Celsius."""
         return _unwrap(self._cam.prop_getvalue(_PROPS["sensor_temperature"]), 0.0)
 
     # ==================== Line Interval ====================
 
-    @numeric(
+    @number(
         minimum=lambda self: _unwrap(self._cam.prop_getattr(_PROPS["line_interval"]), _DEFAULT_ATTR).valuemin * 1e6,
         maximum=lambda self: _unwrap(self._cam.prop_getattr(_PROPS["line_interval"]), _DEFAULT_ATTR).valuemax * 1e6,
         step=0.01,
     )
-    @describe(label="Line Interval", units="µs", desc="Internal line interval for rolling shutter.")
+    @stream(label="Line Interval", units="µs", desc="Internal line interval for rolling shutter.")
     def line_interval_us(self) -> float:
-        """Get the line interval in microseconds."""
         return _unwrap(self._cam.prop_getvalue(_PROPS["line_interval"]), 0.0) * 1e6
 
     @line_interval_us.setter
     def line_interval_us(self, line_interval_us: float) -> None:
-        """Set the line interval in microseconds."""
         self._cam.prop_setvalue(_PROPS["line_interval"], line_interval_us / 1e6)
         self.log.debug(f"Line interval set to {line_interval_us} µs")
 
     # ==================== Lifecycle ====================
 
-    def close(self) -> None:
-        """Close the camera connection."""
+    def dispose(self) -> None:
         self.log.info("Closing Hamamatsu camera")
         if self._dcam and self._dcam.is_opened():
             self._dcam.dev_close()
@@ -439,7 +394,6 @@ class HamamatsuCamera(Camera):
     # ==================== Internal Methods ====================
 
     def _query_binning_options(self) -> list[int]:
-        """Query available binning options from the camera."""
         available: list[int] = []
 
         try:
@@ -457,7 +411,6 @@ class HamamatsuCamera(Camera):
         return available or [1]
 
     def _query_pixel_format_options(self) -> list[PixelFormat]:
-        """Query available pixel format options from the camera."""
         available: list[PixelFormat] = []
         self._pixel_type_map: dict[str, int] = {}
 
@@ -479,7 +432,6 @@ class HamamatsuCamera(Camera):
         return available or ["MONO16"]
 
     def _query_sensor_mode_options(self) -> dict[str, int]:
-        """Query available sensor mode options from the camera."""
         options: dict[str, int] = {}
 
         try:
@@ -497,7 +449,6 @@ class HamamatsuCamera(Camera):
         return options or {"area": 1}
 
     def _query_readout_direction_options(self) -> dict[str, int]:
-        """Query available readout direction options from the camera."""
         options: dict[str, int] = {}
 
         try:

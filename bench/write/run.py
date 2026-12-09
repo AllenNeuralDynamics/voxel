@@ -26,9 +26,9 @@ import time
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import boto3
-from botocore.client import BaseClient
 from botocore.config import Config
 from cloudpathlib import S3Path
 from ome_zarr_writer import (
@@ -38,8 +38,6 @@ from ome_zarr_writer import (
     OMEZarrWriter,
     StagedS3,
     Storage,
-    UIVec3D,
-    UVec3D,
     WriterConfig,
 )
 from ome_zarr_writer.array import ArrayWriter
@@ -47,6 +45,7 @@ from pydantic import BaseModel
 from rich import box
 from rich.console import Console
 from rich.table import Table
+from vxlib.vector import Transform, Vec3D
 
 from bench.data import BATCH_SIZE, CATALOG, load_real_block
 from bench.harness import Results, new_run_id
@@ -61,6 +60,10 @@ from bench.write.constants import (
     VAST,
 )
 from vxl.system import load_voxel_env
+
+if TYPE_CHECKING:
+    from mypy_boto3_s3 import S3Client
+    from mypy_boto3_s3.type_defs import ObjectIdentifierTypeDef
 
 MODE_KEYS = ("local", "direct", "staged")
 BACKEND_KEYS = {"ts": ArrayWriter.Backend.TS, "zarrs": ArrayWriter.Backend.ZARRS}
@@ -87,9 +90,8 @@ class WriteRun(BaseModel):
     compression: str
     max_level: str
     target_shard_gb: float
-    shard_z_chunks: int
-    batch_z_shards: int
-    batch_z: int
+    shard_frame_chunks: int
+    batch_frames: int
     frame_y: int
     frame_x: int
     dtype: str
@@ -100,7 +102,7 @@ class WriteRun(BaseModel):
 
 
 class BatchTiming(BaseModel):
-    """One batch's stage offsets in seconds from the run's first collect start; [start, end] per stage,
+    """One batch's stage offsets in seconds from the earliest recorded stage timestamp. Each pair is [start, end],
     [null, null] for a stage that did not run (transfer only runs for StagedS3)."""
 
     batch: int
@@ -112,7 +114,7 @@ class BatchTiming(BaseModel):
 
 class WriteResult(BaseModel):
     collect_s: float  # wall time of the paced add loop
-    wall_s: float  # add loop + end_stack drain
+    wall_s: float  # collection start through close_image(), including drain time
     stored_bytes: int  # compressed bytes actually on the store
     raw_bytes: int  # uncompressed bytes the codec ingested (writer's flushed_bytes)
     batches: list[BatchTiming]
@@ -150,7 +152,7 @@ def _storage(mode: str, bn: str, tag: str = "") -> tuple[str, Storage]:
     raise ValueError(f"unknown mode {mode!r}")
 
 
-def _s3() -> BaseClient:
+def _s3() -> "S3Client":
     return boto3.client(
         "s3", endpoint_url=VAST.endpoint, config=Config(region_name=VAST.region, s3={"addressing_style": "path"})
     )
@@ -174,7 +176,7 @@ def stored_bytes(target: Path | S3Path | None) -> int:
         for page in (
             _s3().get_paginator("list_objects_v2").paginate(Bucket=target.bucket, Prefix=target.key.rstrip("/") + "/")
         ):
-            total += sum(o["Size"] for o in page.get("Contents", []))
+            total += sum(o.get("Size", 0) for o in page.get("Contents", []))
         return total
     return sum(f.stat().st_size for f in Path(target).rglob("*") if f.is_file())
 
@@ -280,7 +282,7 @@ def _print_combo(run: WriteRun, result: WriteResult) -> None:
     d = _derived(run.batches, result)
     console.print(
         f"\n[bold cyan]{run.backend}/{run.mode}[/]  {run.compression} · shard {run.target_shard_gb}GB · "
-        f"{run.max_level} · {run.downscale} · slots {run.slots} · batch_z {run.batch_z} · "
+        f"{run.max_level} · {run.downscale} · slots {run.slots} · batch_frames {run.batch_frames} · "
         f"{run.frame_y}x{run.frame_x} {run.dtype} · "
         f"caps {run.numba_threads}/{run.ts_concurrency}/{run.zarrs_shard_workers}"
     )
@@ -299,7 +301,8 @@ def _print_header(cfg: BenchConfig, wconfig: WriterConfig, blocks: list, run_id:
     gb = sum(b.nbytes for b in blocks) / 1e9
     console.rule(f"[bold]write bench[/]  run_id={run_id}")
     console.print(
-        f"frame={y}x{x} | batch_z={wconfig.batch_z} x {cfg.batches} batches = {BATCH_SIZE * cfg.batches} frames "
+        f"frame={y}x{x} | batch_frames={wconfig.rounded_batch_frames} x {cfg.batches} batches = "
+        f"{BATCH_SIZE * cfg.batches} frames "
         f"@ {cfg.fps:.0f}fps | slots={cfg.slots} | {wconfig.compression} | downscale={wconfig.downscale_type} | "
         f"samples={len(blocks)} ({gb:.0f}GB)"
     )
@@ -332,7 +335,7 @@ def clear_artifacts(label: str) -> None:
         s3 = _s3()
         errors = 0
         for page in s3.get_paginator("list_objects_v2").paginate(Bucket=S3_BUCKET, Prefix=S3_PREFIX + "/"):
-            objs = [{"Key": o["Key"]} for o in page.get("Contents", [])]
+            objs: list[ObjectIdentifierTypeDef] = [{"Key": o["Key"]} for o in page.get("Contents", []) if "Key" in o]
             if objs:
                 errors += len(s3.delete_objects(Bucket=S3_BUCKET, Delete={"Objects": objs}).get("Errors", []))
         remaining = sum(
@@ -350,7 +353,7 @@ def clear_artifacts(label: str) -> None:
 def purge_target(mode: str, bn: str, tag: str = "") -> None:
     """Delete one sweep point's written data (local dataset, staged scratch, S3 prefix) so successive
     points don't accumulate on disk. Only call it once the point's writer has released the target -- i.e.
-    after the *next* point's begin_stack rebinds the ring, or after the writer's close. Best-effort; the
+    after the *next* point's open_dataset rebinds the ring, or after the writer's close. Best-effort; the
     sweep's final clear_artifacts backstops anything left."""
     sub = mode if not tag else f"{mode}-{tag}"
     shutil.rmtree(LOCAL_ROOT / bn / f"{sub}.ome.zarr", ignore_errors=True)  # local dataset (writer adds .ome.zarr)
@@ -360,7 +363,9 @@ def purge_target(mode: str, bn: str, tag: str = "") -> None:
         with contextlib.suppress(Exception):  # best-effort per-point purge; final cleanup covers residue
             s3 = _s3()
             for page in s3.get_paginator("list_objects_v2").paginate(Bucket=S3_BUCKET, Prefix=prefix):
-                objs = [{"Key": o["Key"]} for o in page.get("Contents", [])]
+                objs: list[ObjectIdentifierTypeDef] = [
+                    {"Key": o["Key"]} for o in page.get("Contents", []) if "Key" in o
+                ]
                 if objs:
                     s3.delete_objects(Bucket=S3_BUCKET, Delete={"Objects": objs})
 
@@ -387,7 +392,7 @@ def run_combo(
 ) -> WriteResult:
     """Write `batches` batches through `writer` at `fps`, measure, record a JSONL row, print. All the
     varying inputs are explicit args so the sweep can drive it without a BenchConfig."""
-    dw = writer.begin_stack(wconfig, storage)  # DatasetWriter; its .target + metrics.json survive end_stack
+    dw = writer.open_dataset(wconfig, storage)
     interval = 1.0 / fps
     t0 = next_t = time.perf_counter()
     for batch_idx in range(batches):
@@ -400,7 +405,7 @@ def run_combo(
             if delay > 0:
                 time.sleep(delay)
     t_add = time.perf_counter()
-    writer.end_stack()
+    writer.close_image()
     t_end = time.perf_counter()
 
     stored = stored_bytes(dw.target)
@@ -423,9 +428,8 @@ def run_combo(
         compression=str(wconfig.compression),
         max_level=wconfig.max_level.name,
         target_shard_gb=wconfig.target_shard_gb,
-        shard_z_chunks=wconfig.shard_z_chunks,
-        batch_z_shards=wconfig.batch_z_shards,
-        batch_z=wconfig.batch_z,
+        shard_frame_chunks=wconfig.shard_frame_chunks,
+        batch_frames=wconfig.rounded_batch_frames,
         frame_y=int(wconfig.volume_shape.y),
         frame_x=int(wconfig.volume_shape.x),
         dtype=str(blocks[0].dtype),
@@ -446,17 +450,17 @@ def run_combo(
 
 def build_wconfig(blocks: list, batches: int, downscale: DownscaleType, **geometry) -> WriterConfig:
     """A WriterConfig for `batches` batches of the loaded frame shape. `geometry` overrides the writer's
-    geometry defaults (max_level, shard_z_chunks, batch_z_shards, target_shard_gb) -- the sweep uses this."""
+    geometry defaults (max_level, shard_frame_chunks, batch_frames, target_shard_gb) -- the sweep uses this."""
     y, x = blocks[0].shape[1], blocks[0].shape[2]
     wconfig = WriterConfig(
-        volume_shape=UIVec3D(z=BATCH_SIZE * batches, y=y, x=x),
-        voxel_size=UVec3D(z=1.0, y=0.5, x=0.5),
+        transform=Transform.grid((BATCH_SIZE * batches, y, x), Vec3D(z=1.0, y=0.5, x=0.5)),
         downscale_type=downscale,
-        **geometry,
+        **{"batch_frames": BATCH_SIZE, **geometry},
     )
-    if wconfig.batch_z != BATCH_SIZE:
+    if wconfig.rounded_batch_frames != BATCH_SIZE:
         raise SystemExit(
-            f"batch_z={wconfig.batch_z} != BATCH_SIZE={BATCH_SIZE}; fix max_level/shard_z_chunks/batch_z_shards"
+            f"the writer's batch of {wconfig.rounded_batch_frames} frames != BATCH_SIZE={BATCH_SIZE}; "
+            "fix max_level/shard_frame_chunks/batch_frames"
         )
     return wconfig
 
@@ -511,7 +515,7 @@ def main(cfg: BenchConfig) -> None:
                             f"[red]  {bn}/{label} FAILED {type(e).__name__}: {str(e).splitlines()[0][:120]}[/]"
                         )
             finally:
-                writer.close()
+                writer.release()
     finally:
         if cfg.keep:
             console.print(
@@ -535,7 +539,9 @@ def _parse_args() -> BenchConfig:
     )
     p.add_argument("--backends", default="ts", help="comma-separated backends: ts,zarrs (default ts)")
     p.add_argument("--modes", default=",".join(MODE_KEYS), help="storage modes: local,direct,staged (default all)")
-    p.add_argument("--slots", type=int, default=4, help="ring depth / batches in flight (default 4; ~batch_z RAM each)")
+    p.add_argument(
+        "--slots", type=int, default=4, help="ring depth / batches in flight (default 4; ~batch_frames RAM each)"
+    )
     p.add_argument("--batches", type=int, default=5, help="batches written back-to-back (default 5)")
     p.add_argument("--samples", type=int, default=2, help=f"samples to rotate through, 1..{len(CATALOG)} (default 2)")
     p.add_argument("--keep", action="store_true", help="keep local + VAST artifacts after the run (default: clear)")

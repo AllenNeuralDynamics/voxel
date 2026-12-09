@@ -1,12 +1,5 @@
-"""Pandas loaders for the write benchmark JSONL results. Depends only on pandas + the stdlib-only
-`bench.config` (no writer/tensorstore, no creds), so these work in any REPL/script/notebook, even on a
-machine without the writer installed. The stored records hold only raw observations; the derived columns
-(fps, MB/s, ratio, drain, per-batch stage durations) are computed here -- one place, so they never drift.
-
-    from bench.write.loaders import load, batch_timeline
-    df = load()               # one row per backend x mode run, flattened + derived columns
-    bt = batch_timeline()     # one row per (record, batch): stage start/end offsets + durations
-"""
+"""Read local write-benchmark JSONL files with pandas. Join point summaries and batch timings on
+``record_id``, derived from the host filename and line number. A sweep's points share a ``run_id``."""
 
 import pandas as pd
 
@@ -17,17 +10,12 @@ _STAGES = ("collect", "process", "flush", "transfer")
 
 
 def _read() -> pd.DataFrame:
-    """Concatenate every per-machine file under `results/write/` (one JSONL per host; `bench.sync pull`
-    brings in other machines' files). Records are self-describing, so mixing hosts is correct."""
     files = sorted((RESULTS_DIR / BENCH).glob("*.jsonl"))
     if not files:
         raise FileNotFoundError(f"no results under {RESULTS_DIR / BENCH} (run the bench, then `bench.sync pull`)")
     frames = []
     for f in files:
         frame = pd.read_json(f, lines=True)
-        # run_id identifies one benchmark invocation (and therefore an entire sweep), not one
-        # measured point.  Keep a source-stable identity for each JSONL record so plots never merge
-        # distinct sweep points that happen to share the same configuration or run_id.
         frame["record_id"] = [f"{f.name}:{i + 1}" for i in range(len(frame))]
         frames.append(frame)
     return pd.concat(frames, ignore_index=True)
@@ -42,8 +30,13 @@ def _drain(batches: list) -> float | None:
 def load() -> pd.DataFrame:
     """All `results/write/*.jsonl` as a flat DataFrame (nested git/machine/versions/run/result columns
     become dotted, e.g. `run.slots`, `result.wall_s`) with derived metric columns appended."""
-    flat = pd.json_normalize(_read().to_dict(orient="records"))
-    flat["frames"] = flat["run.batch_z"] * flat["run.batches"]
+    records = _read().to_dict(orient="records")
+    for record in records:
+        run = record["run"]
+        if "batch_frames" not in run:
+            run["batch_frames"] = run["batch_z"]
+    flat = pd.json_normalize(records)
+    flat["frames"] = flat["run.batch_frames"] * flat["run.batches"]
     flat["eff_fps"] = flat["frames"] / flat["result.collect_s"]
     flat["mb_s"] = flat["result.stored_bytes"] / 1e6 / flat["result.wall_s"]
     flat["ratio"] = flat["result.raw_bytes"] / flat["result.stored_bytes"]
@@ -52,8 +45,8 @@ def load() -> pd.DataFrame:
 
 
 def batch_timeline() -> pd.DataFrame:
-    """One row per (record_id, batch) with each stage's [start, end] offset (seconds from the run's first
-    collect) and its duration -- the shape for the per-batch Gantt and the flush-growth plot."""
+    """One row per (record_id, batch) with each stage's [start, end] offset (seconds from the earliest
+    recorded stage timestamp) and its duration -- the shape for the per-batch Gantt and the flush-growth plot."""
     df = _read()
     rows = []
     for rec in df.to_dict(orient="records"):

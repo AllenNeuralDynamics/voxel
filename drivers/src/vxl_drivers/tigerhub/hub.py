@@ -1,9 +1,9 @@
 from collections.abc import Iterable
 from threading import RLock
 
+from rigup.device import Device
 from vxlib.poller import Poller
 
-from rigup import Device
 from vxl_drivers.tigerhub.box import TigerBox
 from vxl_drivers.tigerhub.model.models import ASIAxisInfo
 from vxl_drivers.tigerhub.ops.params import TigerParam, TigerParams
@@ -21,28 +21,24 @@ class AxisAlreadyReservedError(ValueError):
         super().__init__(f"Axis {axis} is already reserved.")
 
 
-class TigerHub(Device):
-    """Hub wrapper around a single TigerBox. Manages axis reservations."""
+class TigerHub(Device, kind="generic"):
+    """Own the Tiger connection and poll reserved axes. An axis reservation uses its controller letter."""
 
-    def __init__(self, box: TigerBox | str, uid: str = "tiger_controller") -> None:
-        super().__init__(uid=uid)
+    def __init__(self, box: TigerBox | str, device_id: str = "tiger_controller") -> None:
+        super().__init__(device_id=device_id)
         if isinstance(box, str):
             box = TigerBox(box)
         self._box = box
         self._lock = RLock()  # for reserving/releasing axes
-        self._reserved: set[str] = set()  # UIDs like 'X', 'Y', 'T' based on TigerBox axis names
+        self._reserved: set[str] = set()
 
-        # Polling state
         self._state_cache: dict[str, dict] = {}
         self._cache_lock = RLock()
 
-        # Fast poller for real-time state (position, moving)
         self._fast_poller = Poller(callback=self._update_fast_state, poll_interval_s=0.1)
         self._fast_poller.start()
 
-        # Slow poller for configuration properties (speed, limits, etc.). These only change when
-        # this driver writes them, so it mostly guards against out-of-band edits. Runs once
-        # immediately at startup, so the cache is warm before any property is read.
+        # Refresh configuration periodically to pick up changes made outside this driver.
         self._slow_poller = Poller(callback=self._update_slow_state, poll_interval_s=5.0)
         self._slow_poller.start()
 
@@ -77,7 +73,6 @@ class TigerHub(Device):
                     self._state_cache.setdefault(axis, {})["is_moving"] = busy
 
     def _update_slow_state(self) -> None:
-        """Slow polling callback for configuration properties (speed, limits, home, etc.)."""
         with self._lock:
             reserved_axes = list(self._reserved)
 
@@ -96,7 +91,6 @@ class TigerHub(Device):
         self._refresh_param("home", TigerParams.HOME_POS, reserved_axes)
 
     def _refresh_param[T: (int | float | str | bool)](self, key: str, param: TigerParam[T], axes: list[str]) -> None:
-        """Read one parameter for `axes` and store it in the cache under `key`."""
         try:
             values = self._box.get_param(param, axes)
         except Exception:
@@ -107,7 +101,7 @@ class TigerHub(Device):
                 self._state_cache.setdefault(axis, {})[key] = value
 
     def get_axis_state_cached(self, axis_label: str) -> dict:
-        """Get the cached state for a given axis."""
+        """Return a snapshot of the fields polled so far. An axis may have no cached fields yet."""
         with self._cache_lock:
             return self._state_cache.get(axis_label, {}).copy()
 
@@ -115,7 +109,7 @@ class TigerHub(Device):
     def box(self) -> TigerBox:
         return self._box
 
-    def close(self) -> None:
+    def dispose(self) -> None:
         for cleanup in (self._fast_poller.stop, self._slow_poller.stop, self._box.close):
             try:
                 cleanup()
@@ -134,9 +128,9 @@ class TigerHub(Device):
         with self._lock:
             return [a for a in axes if a.upper() not in self._reserved]
 
-    def reserve_axis(self, uid: str) -> ASIAxisInfo:
-        self.log.info("Reserving axis %s", uid)
-        u = uid.upper()
+    def reserve_axis(self, device_id: str) -> ASIAxisInfo:
+        self.log.info("Reserving axis %s", device_id)
+        u = device_id.upper()
         info = self._box.info()
         axis_info = info.axes.get(u)
         if not axis_info:
@@ -147,9 +141,9 @@ class TigerHub(Device):
             self._reserved.add(u)
             return axis_info
 
-    def release_axis(self, uid: str) -> None:
-        self.log.info("Releasing axis %s", uid)
-        u = uid.upper()
+    def release_axis(self, device_id: str) -> None:
+        self.log.info("Releasing axis %s", device_id)
+        u = device_id.upper()
         with self._lock:
             self._reserved.discard(u)
         # Drop the cache too, or a later reservation of the same axis reads values polled before it

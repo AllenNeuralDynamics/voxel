@@ -1,20 +1,13 @@
-"""Measure the S3 write ceiling via s5cmd -- the production StagedS3 uploader (`run_s5cmd`, Go, many
-workers), far more concurrent than boto3. Stages incompressible files to local scratch once, then uploads
-them at a sweep of s5cmd worker counts, recording sustained GB/s per level. Tells us how much of the wire
-(~3.1 GB/s on 25 GbE) is reachable -- i.e. the ceiling the writer's StagedS3 flush runs against.
-
-    uv run -m bench.storage.transfer_speed [--total-gb 16] [--obj-mb 256] [--numworkers 64,128,256]
-
-Uploads to the VAST scratch prefix (cleaned after). Needs VAST creds from ~/.voxel/.env via load_voxel_env.
-Records one row per worker count to results/transfer_speed/<host>.jsonl; analyse with `bench.storage.loaders`.
-"""
+"""Measure upload time for the staged writer's s5cmd transfer helper at different worker counts.
+The files are generated once before timing. Each point records the source byte count and elapsed upload time,
+including retries. The report expresses the rate in decimal GB/s."""
 
 import argparse
 import shutil
 import time
+from typing import TYPE_CHECKING
 
 import boto3
-from botocore.client import BaseClient
 from botocore.config import Config
 from numpy.random import default_rng
 from ome_zarr_writer.transfer import TransferJob, run_s5cmd
@@ -27,6 +20,10 @@ from bench.config import HOST, RESULTS_DIR
 from bench.harness import Results, new_run_id
 from bench.storage.constants import S3_BUCKET, S3_PREFIX, S3_ROOT, SCRATCH, VAST
 from vxl.system import load_voxel_env
+
+if TYPE_CHECKING:
+    from mypy_boto3_s3 import S3Client
+    from mypy_boto3_s3.type_defs import ObjectIdentifierTypeDef
 
 console = Console()
 
@@ -45,11 +42,11 @@ class TransferRun(BaseModel):
 
 
 class TransferResult(BaseModel):
-    moved_bytes: int  # bytes s5cmd reported moving (throughput = moved_bytes / time_s)
+    moved_bytes: int  # Sum of source file sizes for the successful command.
     time_s: float
 
 
-def _s3() -> BaseClient:
+def _s3() -> "S3Client":
     return boto3.client(
         "s3", endpoint_url=VAST.endpoint, config=Config(region_name=VAST.region, s3={"addressing_style": "path"})
     )
@@ -61,7 +58,7 @@ def cleanup() -> None:
         s3 = _s3()
         deleted = 0
         for page in s3.get_paginator("list_objects_v2").paginate(Bucket=S3_BUCKET, Prefix=S3_PREFIX + "/"):
-            objs = [{"Key": o["Key"]} for o in page.get("Contents", [])]
+            objs: list[ObjectIdentifierTypeDef] = [{"Key": o["Key"]} for o in page.get("Contents", []) if "Key" in o]
             if objs:
                 s3.delete_objects(Bucket=S3_BUCKET, Delete={"Objects": objs})
                 deleted += len(objs)
@@ -74,8 +71,7 @@ def run(*, total_gb: float, obj_mb: int, numworkers: tuple[int, ...], retry_coun
     load_voxel_env()
     n = max(1, round(total_gb * 1024 / obj_mb))
     SCRATCH.mkdir(parents=True, exist_ok=True)
-    # Stage incompressible files once. Reusing the same random bytes per file is fine -- distinct keys, so
-    # s5cmd still moves n * obj_mb over the wire (VAST doesn't dedup across keys).
+    # Reuse the same payload at each worker count so only the upload is timed.
     payload = default_rng(0).integers(0, 256, obj_mb * 1024 * 1024, dtype="uint8").tobytes()
     files = []
     for i in range(n):

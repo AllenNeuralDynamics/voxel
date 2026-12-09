@@ -1,0 +1,9 @@
+{
+  "rigup": { "source": "rigup/src/rigup", "draft": true },
+  "vxl": { "source": "src/vxl", "draft": true },
+  "vxl-drivers": { "source": "drivers/src/vxl_drivers", "draft": true },
+  "vxl-instruments": { "source": "instruments/src/vxl_instruments", "draft": true },
+  "vxlib": { "source": "vxlib/src/vxlib", "draft": true },
+  "ome-zarr-writer": { "source": "omezarr/src/ome_zarr_writer", "draft": true },
+  "voxel-kit": { "source": "web/kit/src", "draft": true }
+}

@@ -1,62 +1,53 @@
-import io
-from importlib import import_module
-from typing import TextIO
-from uuid import UUID
+"""The ``vxl`` command: its help, its version, station init, and a missing web extra."""
+
+from pathlib import Path
 
 import pytest
+from typer.testing import CliRunner
 
-main_module = import_module("vxl.cli.main")
+from vxl.cli import station
+from vxl.cli.main import app
 
 
-def test_bare_and_legacy_server_arguments_select_serve() -> None:
-    assert main_module._normalized_argv([]) == ["serve"]
-    assert main_module._normalized_argv(["--port", "9000"]) == ["serve", "--port", "9000"]
-    assert main_module._normalized_argv(["check"]) == ["check"]
+def test_a_bare_vxl_prints_its_commands() -> None:
+    result = CliRunner().invoke(app, [])
+
+    assert result.exit_code == 2
+    for command in ("station", "instrument", "node", "devices"):
+        assert command in result.stdout
+
+
+def test_version_prints_the_installed_version() -> None:
+    result = CliRunner().invoke(app, ["--version"])
+
+    assert result.exit_code == 0
+    assert result.stdout.startswith("vxl ")
 
 
 def test_missing_optional_web_extra_has_an_actionable_error(monkeypatch: pytest.MonkeyPatch) -> None:
     def missing_dependency(_module: str) -> None:
         raise ModuleNotFoundError("No module named 'fastapi'", name="fastapi")
 
-    monkeypatch.setattr(main_module, "import_module", missing_dependency)
-    errors = io.StringIO()
+    monkeypatch.setattr(station, "import_module", missing_dependency)
 
-    status = main_module.run(["serve"], stderr=errors)
+    result = CliRunner().invoke(app, ["station", "start"])
 
-    assert status == 2
-    assert "fastapi" in errors.getvalue()
-    assert "vxl[web]" in errors.getvalue()
-
-
-def test_node_command_uses_the_cli_node_launcher(monkeypatch: pytest.MonkeyPatch) -> None:
-    called: list[tuple[str, str, bool]] = []
-    monkeypatch.setattr(
-        main_module,
-        "serve_node",
-        lambda node_id, address, *, debug: called.append((node_id, address, debug)),
-    )
-
-    status = main_module.run(["node", "cameras", "--address", "tcp://127.0.0.1:5555", "--debug"])
-
-    assert status == 0
-    assert called == [("cameras", "tcp://127.0.0.1:5555", True)]
+    assert result.exit_code == 2
+    assert "fastapi" in result.stderr
+    assert "vxl[web]" in result.stderr
 
 
-def test_station_init_dispatches_to_station_initializer(monkeypatch: pytest.MonkeyPatch) -> None:
-    called: list[tuple[str, object]] = []
+def test_a_mistyped_subcommand_gets_a_suggestion() -> None:
+    result = CliRunner().invoke(app, ["instrument", "lst"])
 
-    def initialize(name: str, *, station_id: UUID | None, output: TextIO, errors: TextIO) -> int:
-        del output, errors
-        called.append((name, station_id))
-        return 0
+    assert result.exit_code == 2
+    assert "Did you mean 'list'?" in result.stderr
 
-    monkeypatch.setattr(main_module, "initialize_station", initialize)
 
-    status = main_module.run(
-        ["station", "init", "--name", "scope", "--id", "12345678-1234-5678-1234-567812345678"],
-        stdout=io.StringIO(),
-        stderr=io.StringIO(),
-    )
+def test_station_init_writes_station_yaml_with_the_name(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("VOXEL_HOME", str(tmp_path))
 
-    assert status == 0
-    assert called == [("scope", main_module.UUID("12345678-1234-5678-1234-567812345678"))]
+    result = CliRunner().invoke(app, ["station", "init", "My station"])
+
+    assert result.exit_code == 0
+    assert "name: My station" in (tmp_path / "station.yaml").read_text()
