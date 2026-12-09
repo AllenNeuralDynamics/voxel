@@ -45,10 +45,10 @@ The format follows https://keepachangelog.com/en/1.1.0/, and the versions follow
   station's records.
 - `VOXEL_HOME` moves the whole Voxel folder; a machine-wide RAM budget is shared by the processes on 1 computer.
 - ome-zarr-writer: a writer can drop whole batches when every slot is busy, and reports the dropped frames.
-- vxl-drivers: a TOPTICA iBeam smart laser driver, with software or digital (TTL) control.
 
 ### Drivers
 
+- **TOPTICA iBeam smart laser:** Added serial power and emission control, with TTL gating on heads fitted with the pulse option.
 - **Hamamatsu Camera:** Rewrote the driver with a new DCAM-API 4 binding, expanded readout and trigger controls,
   and dropped-frame reporting. Tested full-frame 8-, 12-, and 16-bit acquisition on an ORCA-Flash4.0 V3
   (C13440-20CU) over USB 3.

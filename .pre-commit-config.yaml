@@ -66,8 +66,8 @@ repos:
         stages: [pre-push]
 
       - id: pytest
-        name: pytest (excluding @pytest.mark.slow)
-        entry: uv run pytest -m "not slow"
+        name: pytest (excluding slow and hardware tests)
+        entry: uv run pytest -m "not slow and not hardware"
         language: system
         types_or: [python, pyi]
         pass_filenames: false

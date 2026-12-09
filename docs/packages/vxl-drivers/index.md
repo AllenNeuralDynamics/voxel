@@ -28,10 +28,6 @@ operating-system drivers, and vendor runtimes.
 
 ### Lasers and AOTFs
 
-A laser implements `vxl.devices.light.laser.Laser`. A line of an AOTF, or an AOM, implements
-`vxl.devices.light.modulator.Modulator`. A box that several of them share is a hub, and each of them takes it as
-`hub` in its `init`.
-
 | Hardware                         | Target                                                | Python support                                             |
 | -------------------------------- | ----------------------------------------------------- | ---------------------------------------------------------- |
 | Coherent Genesis MX laser        | `vxl_drivers.lasers.genesis_mx.GenesisMXLaser`        | `coherent-laser` extra                                     |
@@ -40,7 +36,7 @@ A laser implements `vxl.devices.light.laser.Laser`. A line of an AOTF, or an AOM
 | Coherent OBIS LaserBox or Remote | `vxl_drivers.lasers.obis.hub.ObisHub`                 | Serial support included                                    |
 | Cobolt Skyra line laser          | `vxl_drivers.lasers.skyra.laser.SkyraLaser`           | Serial support included; one line of a hub                 |
 | Cobolt Skyra                     | `vxl_drivers.lasers.skyra.hub.SkyraHub`               | Serial support included                                    |
-| TOPTICA iBeam smart laser        | `vxl_drivers.lasers.ibeam_smart.IBeamSmartLaser`      | Serial support included                                    |
+| [TOPTICA iBeam smart laser]      | `vxl_drivers.lasers.ibeam.IBeamSmartLaser`            | Serial support included                                    |
 | Vortran Stradus laser            | `vxl_drivers.lasers.stradus.StradusLaser`             | Serial support included                                    |
 | Oxxius combiner                  | `vxl_drivers.lasers.oxxius.hub.OxxiusHub`             | Serial support included                                    |
 | Oxxius LBX laser                 | `vxl_drivers.lasers.oxxius.lbx.OxxiusLBXLaser`        | Serial support included                                    |
@@ -49,10 +45,7 @@ A laser implements `vxl.devices.light.laser.Laser`. A line of an AOTF, or an AOM
 | MPDS controller                  | `vxl_drivers.modulators.mpds.hub.MPDSHub`             | Serial support included                                    |
 | MPDS line, as a modulator        | `vxl_drivers.modulators.mpds.modulator.MPDSModulator` | One RF line of an `MPDSHub`                                |
 
-The MPDS calibration command is `vxl-calibrate-mpds`; install the `mpds-calibration` extra for its plots.
-
-The iBeam smart driver module, `drivers/src/vxl_drivers/lasers/ibeam_smart.py`, has its serial command set, a
-configuration example and what is still unverified on hardware.
+[TOPTICA iBeam smart laser]: ../../../drivers/src/vxl_drivers/lasers/ibeam/README.md
 
 ### Power meters
 

@@ -17,15 +17,16 @@ To build the frontend and Python distributions together, run `uv run scripts/bui
 ## Checks and hooks
 
 The [Git hooks](.pre-commit-config.yaml) run formatting and lint checks on commit. On push, Python changes trigger
-both type checkers and the non-slow tests. Frontend changes trigger the web workspace checks and tests.
+both type checkers and the hardware-free tests that run without the `slow` marker. Frontend changes trigger the web
+workspace checks and tests.
 
 ### Run tests
 
 | Suite | Command |
 | --- | --- |
 | One Python package, e.g. rigup | `uv run pytest rigup/tests` |
-| Python, excluding slow tests | `uv run pytest -m "not slow"` |
-| Full Python suite | `uv run pytest` |
+| Python pre-push suite | `uv run pytest -m "not slow and not hardware"` |
+| Full hardware-free Python suite | `uv run pytest -m "not hardware"` |
 | Web workspace | `vp -C web run -r test` |
 
 The S3 tests run against MinIO in Docker and skip when Docker is unavailable.
