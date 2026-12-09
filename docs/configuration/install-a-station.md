@@ -9,8 +9,8 @@ instruments, and its acquisition records in one folder, `~/.voxel`.
 
 ## Requirements
 
-Voxel requires Python 3.13 or later, [uv](https://docs.astral.sh/uv/), and [Vite+](https://viteplus.dev/) to build
-the web interface.
+Install Python 3.13 or later and [uv](https://docs.astral.sh/uv/). The web build commands below use
+[Vite+](https://viteplus.dev/). You can also run them with the pnpm version pinned in `web/package.json`.
 
 ## Install Voxel
 

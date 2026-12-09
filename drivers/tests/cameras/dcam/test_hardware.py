@@ -3,7 +3,7 @@
 Skipped unless ``HAMAMATSU_SERIAL`` is set. Needs the DCAM-API runtime (``dcamapi.dll``) and the camera's
 DCAM module installed; close HCImage and every other DCAM application first::
 
-    HAMAMATSU_SERIAL=303083 pytest -m hardware drivers/tests/test_hamamatsu_hardware.py -v
+    HAMAMATSU_SERIAL=303083 uv run pytest -m hardware drivers/tests/cameras/dcam/test_hardware.py -v
 
 Written against an ORCA-Flash4.0 V3 (C13440-20CU) on USB3: 2048x2048, 40 fps at full frame in 16 bit.
 """

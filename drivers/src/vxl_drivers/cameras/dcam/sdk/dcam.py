@@ -304,10 +304,16 @@ class Dcam:
     def stop(self, settle_s: float = 1.0) -> None:
         """Stop capturing and wait (up to ``settle_s``) until DCAM leaves BUSY: ``dcamcap_stop`` returns
         before the capture has wound down, and buffer calls made in between fail with BUSY (measured)."""
-        self._call("dcamcap_stop", self.handle)
+        code = self.lib.dcamcap_stop(self.handle)
+        if code != A.DCAMERR.NOTBUSY:  # a previous stop can settle before its retry
+            self.sdk.ok("dcamcap_stop", code)
         deadline = time.perf_counter() + settle_s
-        while self.status() == A.CAPSTATUS.BUSY and time.perf_counter() < deadline:
+        while (status := self.status()) == A.CAPSTATUS.BUSY:
+            if time.perf_counter() >= deadline:
+                raise TimeoutError(f"DCAM capture still BUSY {settle_s:g} s after stop")
             time.sleep(0.001)
+        if status == A.CAPSTATUS.ERROR:
+            raise RuntimeError("DCAM reported a capture error after stop")
 
     def fire_trigger(self) -> None:
         self._call("dcamcap_firetrigger", self.handle, 0)

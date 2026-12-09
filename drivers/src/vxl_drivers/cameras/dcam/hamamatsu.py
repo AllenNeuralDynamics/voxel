@@ -400,8 +400,7 @@ class HamamatsuCamera(AreaCamera, DcamFeatures):
         """Start the camera to acquire a certain number of frames.
 
         If frame number is not specified, acquires infinitely until stopped.
-        Initializes the camera buffer. DCAM has no frame-count capture, so the driver stops the capture
-        once ``frame_count`` frames have been read (or counted lost).
+        DCAM has no frame-count capture. The driver stops after the requested frames or at the first detected gap.
         """
         if self._ring is None or not self._ring.allocated:
             self.allocate_buffer()  # a setting released the buffer since allocation
@@ -428,28 +427,31 @@ class HamamatsuCamera(AreaCamera, DcamFeatures):
         timeout_ms = max(2000, timeout_ms)
 
         ring.pop(out, timeout_ms / 1000, lambda: self._capturing)
-        if self._frame_count and ring.r >= self._frame_count:
-            self.stop()
+        if self._frame_count:
+            if ring.overflow or ring.missed:
+                # A failed grab aborts the writer's current plane.
+                self.stop()
+                raise RuntimeError(
+                    f"Incomplete Hamamatsu capture: {ring.overflow} overwritten, {ring.missed} missed before host"
+                )
+            if ring.r >= self._frame_count:
+                self.stop()
 
     @failsafe(label="Stop", desc="Stop the camera acquisition.")
     def stop(self) -> None:
         """Stop the camera from acquiring frames."""
-        try:
-            if self._capturing:
-                self._capturing = False
-                self._dev.cam.abort_wait()
-                self._dev.cam.stop()
-            ring = self._ring
+        if not self._capturing:
+            return
+        self._dev.cam.abort_wait()
+        self._dev.cam.stop()
+        self._capturing = False
+        if self._ring is not None:
             self.log.info(
-                "Camera stopped successfully. %s frames grabbed, %s ring overflow, %s missed before host.",
-                ring.r if ring else 0,
-                ring.overflow if ring else 0,
-                ring.missed if ring else 0,
+                "Camera stopped after %s frames. %s overwritten, %s missed before host.",
+                self._ring.r,
+                self._ring.overflow,
+                self._ring.missed,
             )
-        except DCAMError as e:
-            self.log.warning("DCAM error when attempting to stop camera. Error: %s", e)
-        except Exception:
-            self.log.exception("Failed to stop camera")
 
     def _free_buffer(self) -> None:
         """Release camera capture buffers."""
@@ -522,7 +524,11 @@ class HamamatsuCamera(AreaCamera, DcamFeatures):
         return self._dev.fetch_remote("@ee BINNING", list) or ["1x1"]
 
     def dispose(self) -> None:
-        self.stop()
-        self.free_buffer()
-        self._ring = None
-        self._dev.cam.close()
+        try:
+            self.stop()
+            self.free_buffer()
+        finally:
+            self._dev.cam.close()
+            self._capturing = False
+            self._buffer_allocated = False
+            self._ring = None

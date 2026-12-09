@@ -5,10 +5,10 @@ is full; there is no queue to hand slots back. ``pop()`` therefore tracks the ol
 (``r``) against DCAM's count of captured frames (``nFrameCount``) and copies that frame straight into the
 caller's array (``dcambuf_copyframe``, one copy; MONO12 is unpacked from ``dcambuf_lockframe``).
 
-Drops are counted exactly:
+The ring tracks two kinds of frame loss:
 
 * ``overflow``: frames DCAM overwrote before ``pop()`` reached them (the consumer fell behind). A frame
-  whose slot the camera started refilling while it was being copied is discarded and counted here too.
+  whose slot DCAM reused by the end of the copy is discarded and counted here too.
 * ``missed``: frames lost before DCAM. Each frame carries the camera's frame counter (``framestamp``,
   produced by the imaging device on the ORCA-Flash4.0 V3); a counter that runs ahead of DCAM's own frame
   index means the camera produced frames DCAM never received. The counter does not always start at 0: on
@@ -128,28 +128,28 @@ class FrameRing:
         while True:
             n = self.poll()
             if self.r < n:
-                if n - self.r >= self.slots:  # overwritten, or being overwritten now
-                    lost = n - self.slots + 1 - self.r
-                    self.overflow += lost
-                    self.r += lost
-                index = self.r
+                # Once the ring fills, n - slots is the oldest frame DCAM still holds.
+                index = max(self.r, n - self.slots)
+                self.overflow += index - self.r
+                self.r = index
                 stamp, ts = self._copy(index % self.slots, out)
-                if self.poll() - index >= self.slots:  # the camera began refilling the slot during the copy
-                    self.overflow += 1
-                    self.r = max(self.r, index + 1)
-                    continue
+                captured = self.poll()
                 self.r = index + 1
-                if self.stamp0 is None:
-                    self.stamp0 = stamp - index
-                self.missed = max(self.missed, stamp - self.stamp0 - index)
-                self.last_framestamp = stamp
-                self.last_timestamp = ts
-                return stamp
+                if index >= captured - self.slots:
+                    if self.stamp0 is None:
+                        self.stamp0 = stamp - index
+                    self.missed = max(self.missed, stamp - self.stamp0 - index)
+                    self.last_framestamp = stamp
+                    self.last_timestamp = ts
+                    return stamp
+                self.overflow += 1  # DCAM reused the slot during the copy.
             if not is_running():
                 raise RuntimeError("Hamamatsu capture stopped")
             left = deadline - time.perf_counter()
             if left <= 0:
                 raise TimeoutError(f"No frame from Hamamatsu camera within {timeout_s * 1000:.0f} ms")
+            if self.r < self.captured:
+                continue
             try:
                 self._cam.wait(WAITEVENT.FRAMEREADY | WAITEVENT.STOPPED, max(1, int(min(left, WAIT_SLICE_S) * 1000)))
             except DCAMError as e:
@@ -159,6 +159,7 @@ class FrameRing:
     def _copy(self, slot: int, out: np.ndarray) -> tuple[int, float]:
         h, w = out.shape
         if self.pixel_type == "MONO12":
+            # On the ORCA-Flash4.0 V3, lockframe requires a DCAM-allocated ring and reuses one staging buffer.
             f = self._cam.lockframe(slot)
             if (f.height, f.width) != (h, w):
                 raise RuntimeError(f"camera frame {f.width}x{f.height} does not match destination {w}x{h}")

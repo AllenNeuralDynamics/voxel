@@ -20,12 +20,11 @@ operating-system drivers, and vendor runtimes.
 | Hardware                          | Target                                               | Python support                                       |
 | --------------------------------- | ---------------------------------------------------- | ---------------------------------------------------- |
 | Vieworks through Euresys eGrabber | `vxl_drivers.cameras.egrabber.VieworksCamera`        | `egrabber-camera` extra                              |
-| Hamamatsu DCAM cameras            | `vxl_drivers.cameras.dcam.hamamatsu.HamamatsuCamera` | Bundled DCAM-API 4 binding; DCAM runtime required    |
+| [Hamamatsu DCAM cameras]          | `vxl_drivers.cameras.dcam.HamamatsuCamera`           | Bundled DCAM-API 4 binding; DCAM runtime required    |
 | PCO sCMOS cameras                 | `vxl_drivers.cameras.pco.PCOCamera`                  | `pco` package installed separately                   |
 | Ximea cameras                     | `vxl_drivers.cameras.ximea.XimeaCamera`              | `ximea-camera` extra                                 |
 
-The Hamamatsu driver's README, `drivers/src/vxl_drivers/cameras/dcam/README.md`, has its configuration, the DCAM
-properties it exposes and notes measured on an ORCA-Flash4.0 V3.
+[Hamamatsu DCAM cameras]: ../../../drivers/src/vxl_drivers/cameras/dcam/README.md
 
 ### Lasers and AOTFs
 
@@ -63,15 +62,14 @@ The driver module, `drivers/src/vxl_drivers/power_meters/thorlabs.py`, has setup
 
 | Hardware                     | Target                                 | Python support                                                         |
 | ---------------------------- | -------------------------------------- | ---------------------------------------------------------------------- |
-| ASI Tiger controller         | `vxl_drivers.tigerhub.TigerHub`        | Serial support included                                                |
-| ASI Tiger linear axis        | `vxl_drivers.axes.asi.TigerLinearAxis` | Configured with a `TigerHub`                                           |
+| [ASI Tiger controller]       | `vxl_drivers.tigerhub.TigerHub`        | Serial support included                                                |
+| [ASI Tiger linear axis]      | `vxl_drivers.axes.asi.TigerLinearAxis` | Configured with a `TigerHub`                                           |
 | Micronix MMC-100 controller  | `vxl_drivers.axes.mmc.MMCHub`          | Serial support included                                                |
 | Micronix MMC-100 linear axis | `vxl_drivers.axes.mmc.MMCLinearAxis`   | Moves to positions only (no steps or sweeps); `go_home` after power-on |
 | Thorlabs MFF101 flip mount   | `vxl_drivers.axes.thorlabs.MFF101`     | `thorlabs` extra                                                       |
 
-In Python, `TigerXYZStage` groups three constructed axes. Its `raster_scan()` returns a `TigerRasterScan` with X as
-the fast axis and Y as the slow axis; X and Y must share a controller card. To watch a Tiger stage's position live,
-run `uv run python -m vxl_drivers.axes.tiger_stage --port COM3`.
+[ASI Tiger controller]: ../../../drivers/src/vxl_drivers/tigerhub/ops/README.md
+[ASI Tiger linear axis]: ../../../drivers/src/vxl_drivers/axes/README.md
 
 ## Vendor extras
 

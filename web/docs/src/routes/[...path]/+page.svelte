@@ -2,12 +2,16 @@
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
   import DocsHeader from '$lib/DocsHeader.svelte';
-  import { DocsNav } from '$lib/nav';
+  import { DocsNav, type DocsPage } from '$lib/nav';
+  import { KIT_GUIDE } from '$lib/sidebar';
 
   let { data } = $props();
 
   const place = $derived(DocsNav.current.places.get(page.url.pathname));
   const folder = $derived(DocsNav.current.folders.get(page.url.pathname));
+  const kitGuide: DocsPage | undefined = $derived(
+    page.params.path === 'packages/voxel-kit' ? DocsNav.current.start(KIT_GUIDE) : undefined
+  );
   const outline = $derived(data.headings.filter((heading) => heading.depth >= 2));
 
   /** Copies a code block's text when its copy button is pressed, and shows "Copied" for a moment. Where the browser
@@ -43,6 +47,9 @@
     <div class="@container flex min-w-0 flex-col gap-10 pb-10">
       <article {@attach copyCode} class="markdown prose prose-lg">
         {@html data.html}
+        {#if kitGuide}
+          <p><a href={resolve(kitGuide.route)}>Component guide</a></p>
+        {/if}
         {#if folder && !data.html}
           <ul>
             {#each folder.entries as entry (entry.route)}

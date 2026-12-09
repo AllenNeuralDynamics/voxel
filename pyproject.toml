@@ -90,7 +90,7 @@ dev = [
 ]
 
 [tool.pytest.ini_options]
-pythonpath = ["rigup/tests", "drivers/tests"]
+pythonpath = ["rigup/tests"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 addopts = "--strict-markers --import-mode=importlib"
@@ -109,8 +109,8 @@ markers = [
 ]
 
 [tool.pyrefly]
-# The folders pytest adds to the import path, so test helpers such as rigup_fakes and dcam_fake resolve.
-search-path = ["src", ".", "rigup/tests", "drivers/tests"]
+# The folders pytest adds to the import path, so test helpers such as rigup_fakes resolve.
+search-path = ["src", ".", "rigup/tests"]
 project-excludes = [
     "**/sdk/**",
     "**/vendor/**",

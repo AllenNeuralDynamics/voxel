@@ -9,7 +9,7 @@ How to write this changelog
   that do not change what users install.
 - 1 entry for each feature, even when it took many commits: update the entry, do not add another.
 - 1 line for each entry. Add a second line only when the user must do something, such as change a config file.
-- Group entries under Added, Changed, Deprecated, Removed, Fixed and Security. Start a breaking change with
+- Group entries under Added, Drivers, Changed, Deprecated, Removed, Fixed and Security. Start a breaking change with
   **Breaking:**.
 - Name the package when it is not vxl, for example "vxl-drivers: ...".
 - Write the entry in the same commit or pull request as the change, under Unreleased.
@@ -45,8 +45,12 @@ The format follows https://keepachangelog.com/en/1.1.0/, and the versions follow
   station's records.
 - `VOXEL_HOME` moves the whole Voxel folder; a machine-wide RAM budget is shared by the processes on 1 computer.
 - ome-zarr-writer: a writer can drop whole batches when every slot is busy, and reports the dropped frames.
-- vxl-drivers: the Hamamatsu DCAM camera (tested on an ORCA-Flash4.0 V3) exposes every DCAM property, a hardware
-  trigger source and a software trigger, and counts every dropped frame exactly.
+
+### Drivers
+
+- **Hamamatsu Camera:** Rewrote the driver with a new DCAM-API 4 binding, expanded readout and trigger controls,
+  and dropped-frame reporting. Tested full-frame 8-, 12-, and 16-bit acquisition on an ORCA-Flash4.0 V3
+  (C13440-20CU) over USB 3.
 
 ### Changed
 
