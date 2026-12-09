@@ -72,8 +72,8 @@ runtime separately so a rig maintainer knows what to install on the machine conn
 
 ## Test the driver without hardware
 
-In `drivers/tests/test_mmc_axis.py`, the real axis driver sends commands to a fake hub. The test inspects the
-absolute position the driver requested.
+The [MMC axis test](../../drivers/tests/axes/test_mmc_axis.py) runs the real driver against a fake hub and checks
+the absolute position the driver requested.
 
 ```python
 axis.move_to(250.0)

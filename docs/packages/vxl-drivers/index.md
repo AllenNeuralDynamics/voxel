@@ -52,11 +52,11 @@ The MPDS calibration command is `vxl-calibrate-mpds`; install the `mpds-calibrat
 
 ### Power meters
 
-| Hardware                          | Target                                                 | Python support                                      |
-| --------------------------------- | ------------------------------------------------------ | --------------------------------------------------- |
-| Thorlabs PM100-series (SCPI/VISA) | `vxl_drivers.power_meters.thorlabs.ThorlabsPowerMeter` | `thorlabs-power-meter` extra; VISA backend required |
+| Hardware                            | Target                                                 | Python support                                      |
+| ----------------------------------- | ------------------------------------------------------ | --------------------------------------------------- |
+| [Thorlabs PM100-series (SCPI/VISA)] | `vxl_drivers.power_meters.thorlabs.ThorlabsPowerMeter` | `thorlabs-power-meter` extra; VISA backend required |
 
-The driver module, `drivers/src/vxl_drivers/power_meters/thorlabs.py`, has setup notes and a configuration example.
+[Thorlabs PM100-series (SCPI/VISA)]: ../../../drivers/src/vxl_drivers/power_meters/README.md
 
 ### Motion control
 
@@ -66,11 +66,12 @@ The driver module, `drivers/src/vxl_drivers/power_meters/thorlabs.py`, has setup
 | [ASI Tiger linear axis]      | `vxl_drivers.axes.asi.TigerLinearAxis` | Configured with a `TigerHub`                                           |
 | Micronix MMC-100 controller  | `vxl_drivers.axes.mmc.MMCHub`          | Serial support included                                                |
 | Micronix MMC-100 linear axis | `vxl_drivers.axes.mmc.MMCLinearAxis`   | Moves to positions only (no steps or sweeps); `go_home` after power-on |
+| [PI E-665 piezo (E-816)]     | `vxl_drivers.axes.pi.PIE665Axis`       | `pi-piezo` extra and PI’s E-816 DLL for Windows                         |
 | Thorlabs MFF101 flip mount   | `vxl_drivers.axes.thorlabs.MFF101`     | `thorlabs` extra                                                       |
-| PI E-665 piezo (E-816)       | `vxl_drivers.axes.pi.PIE665Axis`       | `pi-piezo` extra; moves to positions only, with software limits        |
 
 [ASI Tiger controller]: ../../../drivers/src/vxl_drivers/tigerhub/ops/README.md
 [ASI Tiger linear axis]: ../../../drivers/src/vxl_drivers/axes/README.md
+[PI E-665 piezo (E-816)]: ../../../drivers/src/vxl_drivers/axes/pi/README.md
 
 ## Vendor extras
 
