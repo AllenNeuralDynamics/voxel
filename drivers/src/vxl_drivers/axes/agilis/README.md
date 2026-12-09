@@ -1,33 +1,38 @@
-# Newport Agilis linear stage: checks on the real stage
+# Newport Agilis linear stage
 
-These notes cover `AgilisHub` and `AgilisLinearAxis` in this folder: an AG-LS25 or AG-LS25-27 linear stage on an
-AG-UC8 or AG-UC2 piezo controller.
+Connect the AG-UC2 or AG-UC8 by USB and set `port` to its serial port. Each stage on the controller shares one
+`AgilisHub`. On the AG-UC8, `channel` selects a pair of actuators and `axis` selects 1 or 2 within the pair.
+Use channel 1 on the AG-UC2. Opening an axis applies the configured amplitude to both directions and
+resets its step delay to zero.
 
-Written on 2026-12-06 from Newport's "Agilis Piezo Motor Driven Components User Manual" (A824E, sections 2, 4.6 and
-5.7) and tested against a fake controller. On an AG-UC8 (firmware v2.2.1) driving AG-M100N mirror mounts, which have
-no limit switch, the hub took remote mode, switched channels, read step counts, the step amplitude and the limit
-switches, moved 1 axis +50 and -50 steps (60 ms each, about 660 steps/s) and gave the front panel back on dispose.
-Homing was not run there: `MV` needs a limit switch.
-
-These need a real AG-LS25 before a run depends on them:
-
-1. Homing: `MV-3` stops at the lower switch, and `PH` reports that axis's switch closed there and open 100 steps
-   above it.
-2. A `PR` move that runs into a switch: does the controller stop, and does `TP` count only the steps it made?
-3. `PH` gives 1 bit per axis of the selected channel (`PH1` axis 1, `PH2` axis 2): confirm with 2 stages on 1
-   channel.
-4. The measured step sizes: compare `step_size_um` after a measuring home with a dial gauge or a camera, and how much
-   they change along the travel, with load, and from run to run.
-5. The travel between the 2 switches: the driver takes Newport's 12 mm (AG-LS25) and 27 mm (AG-LS25-27).
-6. The time a measuring home takes at the set amplitude (`MV4` and `MV-4` across the whole travel at 666 steps/s).
-
-To open a stage in Python:
-
-```python
-from vxl_drivers.axes.agilis import AgilisHub, AgilisLinearAxis
-
-hub = AgilisHub("COM16")
-x = AgilisLinearAxis("x", hub=hub, channel=1, axis=1, model="AG-LS25")
-x.home(wait=True, timeout_s=600)  # measures the step size the first time
-x.move_to(2_000.0)  # µm above the lower switch
+```yaml
+devices:
+  agilis:
+    target: vxl_drivers.axes.agilis.AgilisHub
+    init:
+      port: COM16
+  stage_x:
+    target: vxl_drivers.axes.agilis.AgilisLinearAxis
+    init:
+      hub: agilis
+      model: AG-LS25
+      channel: 1
+      axis: 1
+      step_amplitude: 16
 ```
+
+**First setup.** With the stage free to travel its full range in both directions, call `calibrate`.
+This can take several minutes. After `is_moving` clears, read `measured_step_size_um` and copy the two values
+into `stage_x.init.step_size_um` in forward, backward order. Reopen the rig to use them. The example above
+leaves these values unset so the axis can be calibrated before its first positioning move.
+Recalibrate if the load or step amplitude changes.
+
+**Each time the rig opens**, call `home`. The stage seeks the lower switch, backs off, and sets zero there.
+On a `LinearAxisHandle`, use `await axis.call("home")`, then `await axis.wait_until_still()` and check
+`await axis.fault.get()` before moving. Both `home` and `calibrate` return once started and can be stopped
+with `await axis.halt()`. Positions are open-loop estimates in µm. While one AG-UC8 channel moves, the
+other channels report their last position and cannot start a move.
+
+An earlier revision ran on an AG-UC8 (firmware 2.2.1) with AG-M100N mirror mounts, including channel selection
+and ±50-step moves. Homing, switch release, and calibration still need verification on an AG-LS25 or AG-LS25-27
+linear stage. [Newport Agilis manual, §§2, 4.6 and 5.7](https://www.newport.com/medias/sys_master/npresources/h09/h14/9954519121950/Agilis%20Piezo%20Motor%20Driven%20Components%20User%20Manual/Agilis-Piezo-Motor-Driven-Components-User-Manual.pdf)

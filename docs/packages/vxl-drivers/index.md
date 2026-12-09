@@ -67,7 +67,7 @@ The MPDS calibration command is `vxl-calibrate-mpds`; install the `mpds-calibrat
 | Micronix MMC-100 controller              | `vxl_drivers.axes.mmc.MMCHub`              | Serial support included                                                |
 | Micronix MMC-100 linear axis             | `vxl_drivers.axes.mmc.MMCLinearAxis`       | Moves to positions only (no steps or sweeps); `go_home` after power-on |
 | [Newport Agilis AG-UC2 / AG-UC8][Agilis] | `vxl_drivers.axes.agilis.AgilisHub`        | Serial support included                                                |
-| [Newport Agilis AG-LS25 stage][Agilis]   | `vxl_drivers.axes.agilis.AgilisLinearAxis` | Open loop; moves to positions only; `home` after power-on              |
+| [Newport Agilis AG-LS25 stage][Agilis]   | `vxl_drivers.axes.agilis.AgilisLinearAxis` | Home each time the rig opens for open-loop positioning                 |
 | [PI E-665 piezo (E-816)]                 | `vxl_drivers.axes.pi.PIE665Axis`           | `pi-piezo` extra and PI’s E-816 DLL for Windows                        |
 | Thorlabs MFF101 flip mount               | `vxl_drivers.axes.thorlabs.MFF101`         | `thorlabs` extra                                                       |
 

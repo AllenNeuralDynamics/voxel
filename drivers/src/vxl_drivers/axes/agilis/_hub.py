@@ -1,17 +1,9 @@
-"""The serial connection to 1 Newport Agilis AG-UC2 or AG-UC8 piezo controller, shared by its axes.
-
-Facts from Newport's "Agilis Piezo Motor Driven Components User Manual" (A824E, section 4.6 and 5.7): 921600 baud,
-8N1, commands and replies end in CR LF; a command is ``[axis]AA[value]``, such as ``1PR100``; set commands do not
-reply, so ``TE`` gives the error of the previous command; the controller starts in local mode, and ``MR`` (remote
-mode) enables every command. An AG-UC8 drives its 8 actuators in 4 channels of 2 axes and talks to 1 channel at a
-time: ``CC`` selects it, and only when both axes of the current channel are still. An AG-UC2 has 1 channel and no
-``CC``. Checked on an AG-UC8 with firmware v2.2.1: replies repeat the command, such as ``1TP-35`` and ``TE0``, and
-the controller needs about 10 ms between commands.
-"""
+"""Shared serial connection to a Newport Agilis AG-UC2 or AG-UC8 controller."""
 
 import re
 import threading
 import time
+from contextlib import ExitStack
 from dataclasses import dataclass
 
 from rigup.device import Device
@@ -80,19 +72,25 @@ class AgilisHub(Device, kind="generic"):
             raise ValueError(f"Agilis timeout_s must be positive, got {timeout_s}")
         self._transport = SerialTransport(port=port, baud=BAUD, timeout=timeout_s)
         self._lock = threading.RLock()
-        self._channel: int | None = None
+        self._closed = False
         self._reserved: set[tuple[int, int]] = set()
         self._seen: dict[tuple[int, int], _Seen] = {}
-        try:
+        with ExitStack() as opening:
+            opening.callback(self._transport.close)
             self._transport.drain_input()
             self._firmware = self._ask("VE")
-            upper = self._firmware.upper()
-            self._channels = 4 if "UC8" in upper else 1
-            self._write("MR")
-            self._check("MR")
-        except Exception:
-            self._transport.close()
-            raise
+            model = re.search(r"UC([28])(?:PC)?\b", self._firmware, re.IGNORECASE)
+            if model is None:
+                raise AgilisCommunicationError(f"{self.id}: unrecognized Agilis controller {self._firmware!r}")
+            self._channels = 4 if model[1] == "8" else 1
+            self._channel: int | None = 1 if self._channels == 1 else None
+            try:
+                self._send("MR")
+            except OSError:
+                # The front panel may already be locked even if the MR acknowledgement was lost.
+                self._try_send("ML")
+                raise
+            opening.pop_all()
 
     # -- facts ------------------------------------------------------------------------------------------------------
 
@@ -122,6 +120,7 @@ class AgilisHub(Device, kind="generic"):
     def release_axis(self, channel: int, axis: int) -> None:
         with self._lock:
             self._reserved.discard((channel, axis))
+            self._seen.pop((channel, axis), None)
 
     # -- commands for 1 axis ----------------------------------------------------------------------------------------
 
@@ -130,8 +129,7 @@ class AgilisHub(Device, kind="generic"):
         text = f"{axis}{verb}{value}"
         with self._lock:
             self._select(channel)
-            self._write(text)
-            self._check(text)
+            self._send(text)
 
     def query_int(self, channel: int, axis: int, verb: str, value: str = "") -> int:
         """Send ``<axis><verb><value>`` on ``channel`` and give the number of its reply."""
@@ -176,22 +174,22 @@ class AgilisHub(Device, kind="generic"):
     def stop(self, channel: int, axis: int) -> None:
         """Stop the axis (``ST``). An axis whose channel is not selected is not moving."""
         with self._lock:
-            if self._channel == channel or self._channels == 1:
-                self._write(f"{axis}ST")
+            if self._selected_channel() == channel:
+                self._send(f"{axis}ST")
 
     # -- lifecycle --------------------------------------------------------------------------------------------------
 
     def dispose(self) -> None:
         """Stop the selected channel, give the front panel back (local mode) and close the port."""
-        try:
-            with self._lock:
-                for axis in (1, 2):
-                    self._write(f"{axis}ST")
-                self._write("ML")
-        except Exception:
-            self.log.exception("Could not stop %s before closing it", self.id)
-        finally:
-            self._transport.close()
+        with self._lock:
+            if self._closed:
+                return
+            try:
+                for command in ("1ST", "2ST", "ML"):
+                    self._try_send(command)
+            finally:
+                self._transport.close()
+                self._closed = True
 
     # -- wire -------------------------------------------------------------------------------------------------------
 
@@ -205,19 +203,27 @@ class AgilisHub(Device, kind="generic"):
     def _select(self, channel: int) -> None:
         if not 1 <= channel <= self._channels:
             raise ValueError(f"{self.id} has channels 1..{self._channels}, not {channel}")
-        if self._channels == 1 or self._channel == channel:
-            self._channel = channel
+        current = self._selected_channel()
+        if current == channel:
             return
-        if self._channel is not None:
-            busy = [axis for axis in (1, 2) if self._ask_int(f"{axis}TS", f"{axis}TS") != READY]
-            if busy:
+        for axis in (1, 2):
+            if self._ask_int(f"{axis}TS", f"{axis}TS") != READY:
                 raise AgilisBusyError(
-                    f"{self.id} cannot select channel {channel} while channel {self._channel} axis {busy[0]} moves"
+                    f"{self.id}: channel {current} axis {axis} is moving, cannot select channel {channel}"
                 )
-            self._remember(self._channel)  # its axes are still, so their counts stay these until it is selected
-        self._write(f"CC{channel}")
-        self._check(f"CC{channel}")
+        self._remember(current)
+        # CC may switch the hardware even if its acknowledgement never arrives.
+        self._channel = None
+        self._send(f"CC{channel}")
         self._channel = channel
+
+    def _selected_channel(self) -> int:
+        if self._channel is None:
+            channel = self._ask_int("CC?", "CC")
+            if not 1 <= channel <= self._channels:
+                raise AgilisCommunicationError(f"{self.id}: unexpected selected channel {channel}")
+            self._channel = channel
+        return self._channel
 
     def _remember(self, channel: int) -> None:
         """Read the step counts and limit switches of the reserved axes of the selected ``channel``."""
@@ -230,11 +236,20 @@ class AgilisHub(Device, kind="generic"):
             seen.steps = self._ask_int(f"{axis}TP", f"{axis}TP")
             seen.limit = bool(state & axis)
 
-    def _write(self, text: str) -> None:
+    def _send(self, text: str) -> None:
         with self._transport.transaction() as port:
             port.write(text.encode("ascii") + TERMINATOR)
             port.flush()
         time.sleep(COMMAND_GAP_S)
+        code = self._ask_int("TE", "TE")
+        if code != 0:
+            raise AgilisCommandError(text, code)
+
+    def _try_send(self, text: str) -> None:
+        try:
+            self._send(text)
+        except Exception:
+            self.log.exception("%s: %s failed during cleanup", self.id, text)
 
     def _ask(self, text: str) -> str:
         with self._transport.transaction() as port:
@@ -253,11 +268,6 @@ class AgilisHub(Device, kind="generic"):
         if match is None:
             raise AgilisCommunicationError(f"{self.id}: unexpected reply {reply!r} to {text!r}")
         return int(match.group(1))
-
-    def _check(self, text: str) -> None:
-        code = self._ask_int("TE", "TE")
-        if code != 0:
-            raise AgilisCommandError(text, code)
 
 
 __all__ = [

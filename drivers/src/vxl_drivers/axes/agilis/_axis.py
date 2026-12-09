@@ -1,22 +1,10 @@
-"""1 Newport Agilis linear stage (AG-LS25 or AG-LS25-27) on an AG-UC2 or AG-UC8 controller, as a linear axis in µm.
+"""Open-loop positioning for a Newport Agilis AG-LS25 or AG-LS25-27 linear stage."""
 
-Agilis piezo motors are open loop: the controller counts steps but cannot tell where the stage is. This driver turns
-the step count into µm with the average step size in each direction, which differ, and finds its zero at a limit
-switch. Facts from Newport's manual (A824E): the AG-LS25 travels 12 mm and the AG-LS25-27 27 mm between electrical
-limit switches; individual steps are not 100 % repeatable; ``MV`` (move to a limit) does not move while a limit
-switch is closed, so a ``PR`` first leaves it; the average step size is the travel divided by the steps counted
-between the limits (the sequence ``MV-3``, ``ZP``, ``PR100``, ``MV4``, ``TP`` that the manual gives under ``MV``);
-``PR`` and ``MV4`` use the step amplitude set with ``SU``, ``MV-3`` the largest one. ``PH`` says that a switch is
-closed, not which one. Measured on an AG-UC8
-(v2.2.1): ``PR`` steps at about 660 steps/s, as the manual gives for ``JA4``. What only a real stage can confirm is
-in the README beside this file.
-"""
-
-import threading
-import time
+import asyncio
+import math
 from dataclasses import dataclass
 
-from rigup.interface import action, fact, integer, stream
+from rigup.interface import action, fact, stream
 from vxl_drivers.axes.agilis._hub import READY, AgilisHub
 from vxlib.vector import Span
 
@@ -24,30 +12,17 @@ from vxl.devices.axes.continuous.base import AxisResolution, ScanAbility, ScanSt
 from vxl.devices.axes.continuous.linear import LinearAxis
 from vxl.devices.base import Pin
 
-UM_PER_MM = 1000.0
-
-TRAVEL_MM = {"AG-LS25": 12.0, "AG-LS25-27": 27.0}
-"""The travel between the limit switches, from Newport's specifications."""
-
-NOMINAL_UM_PER_STEP = {"AG-LS25": 0.05, "AG-LS25-27": 0.1}
-"""Newport's minimum incremental motion: a stand-in for the step size until :meth:`home` measures it."""
-
-STEP_RATE_HZ = 666.0
-"""The steps per second of a ``PR`` move at the set amplitude (Newport gives 666 for ``JA4``; measured 660)."""
-
-SEEK_JOG = 3
-"""``MV`` speed to find a limit: 1700 steps/s at the largest amplitude."""
-
-CALIBRATION_JOG = 4
-"""``MV`` speed to count the steps across the travel: 666 steps/s at the set amplitude, the one ``PR`` uses."""
-
+TRAVEL_UM = {"AG-LS25": 12_000.0, "AG-LS25-27": 27_000.0}
+STEP_RATE_HZ = 666.0  # PR at the configured amplitude with zero step delay
+SEEK_JOG = 3  # Fast seek at maximum amplitude.
+CALIBRATION_JOG = 4  # Count steps at the same amplitude as a PR move.
 _POLL_S = 0.02
 _SETTLE_S = 0.01
 
 
 @dataclass(frozen=True)
 class StepSize:
-    """The average distance of 1 step forward and of 1 step backward, in µm."""
+    """Average travel per step in each direction, in µm."""
 
     forward: float
     backward: float
@@ -55,7 +30,7 @@ class StepSize:
 
 @dataclass(frozen=True)
 class _Anchor:
-    """A known position and the step count there: the position at another count follows from the step sizes."""
+    """Estimated position and step count at the start of a move."""
 
     um: float
     steps: int
@@ -66,18 +41,10 @@ class AgilisHomingError(RuntimeError):
 
 
 class AgilisLinearAxis(LinearAxis):
-    """An Agilis linear stage on ``channel`` (1-4 on an AG-UC8, 1 on an AG-UC2) and ``axis`` (1 or 2) of a shared
-    :class:`AgilisHub`, in µm.
+    """An Agilis stage whose position is estimated from its step count since homing.
 
-    - After power-on it has a fault until :meth:`home` has run: home drives it to its lower limit switch, backs off
-      ``backoff_steps`` and makes that 0. Its upper limit is the travel less twice the back-off, so moves stay clear
-      of both switches.
-    - ``step_size_um`` (forward, backward) gives the step size; without it, home measures it by counting the steps
-      across the whole travel in both directions, which takes a few minutes. Changing ``step_amplitude`` changes the
-      step size, so the axis then reports a fault until it is homed again with ``measure`` on.
-    - It moves to positions only: the controller has no trigger input or output (``abilities`` is empty). Its speed
-      is the controller's fixed step rate times the forward step size; neither speed nor acceleration can be set.
-    - ``halt`` stops it with ``ST``, and ends homing.
+    The step sizes and amplitude are fixed for the session. Without configured step sizes the axis can home
+    and measure them. The measured values can then be used to open a positioning session.
     """
 
     def __init__(
@@ -89,49 +56,63 @@ class AgilisLinearAxis(LinearAxis):
         axis: int = 1,
         model: str = "AG-LS25",
         step_size_um: tuple[float, float] | None = None,
-        step_amplitude: int | None = None,
+        step_amplitude: int = 16,
         backoff_steps: int = 100,
     ) -> None:
         super().__init__(device_id=device_id)
-        if model not in TRAVEL_MM:
-            raise ValueError(f"Agilis model must be one of {sorted(TRAVEL_MM)}, got {model!r}")
-        if step_size_um is not None and min(step_size_um) <= 0:
-            raise ValueError(f"step sizes must be positive, got {step_size_um}")
+        if model not in TRAVEL_UM:
+            raise ValueError(f"Agilis model must be one of {sorted(TRAVEL_UM)}, got {model!r}")
+        if not 1 <= step_amplitude <= 50:
+            raise ValueError("step_amplitude must be in 1..50")
         if backoff_steps < 1:
-            raise ValueError(f"backoff_steps must be at least 1, got {backoff_steps}")
+            raise ValueError("backoff_steps must be positive")
         self.hub = hub
         self.channel = channel
         self.axis = axis
         self._model = model
-        self._travel_um = TRAVEL_MM[model] * UM_PER_MM
-        nominal = NOMINAL_UM_PER_STEP[model]
-        self._step = StepSize(*step_size_um) if step_size_um is not None else StepSize(nominal, nominal)
-        self._step_known = step_size_um is not None
+        self._travel_um = TRAVEL_UM[model]
         self._backoff_steps = backoff_steps
-        self._anchor: _Anchor | None = None  # None: not homed
-        self._homing: threading.Thread | None = None
-        self._stop_homing = threading.Event()
-        self._homing_error: str | None = None
+        self._amplitude = step_amplitude
+        self._step = StepSize(*step_size_um) if step_size_um is not None else None
+        self._limits = self._usable_travel(self._step) if self._step else Span(0.0, 0.0)
+        self._anchor: _Anchor | None = None
+        self._task: asyncio.Task[None] | None = None
+        self._failure: str | None = None
+        self._measured: tuple[float, float] | None = None
+        self._disposed = False
+
         hub.reserve_axis(channel, axis)
         try:
-            if step_amplitude is not None:  # step_size_um, when given, is the step size at this amplitude
-                self._set_amplitude(step_amplitude)
-                self._step_known = step_size_um is not None
-            self.hub.steps(channel, axis)  # the axis answers, and its count is known for reads from now on
+            # Both directions and the pulse delay may have been set by a previous client.
+            hub.command(channel, axis, "SU", f"+{step_amplitude}")
+            hub.command(channel, axis, "SU", f"-{step_amplitude}")
+            hub.command(channel, axis, "DL", 0)
+            hub.steps(channel, axis)  # Seed the cached count before another channel starts moving.
         except Exception:
             hub.release_axis(channel, axis)
             raise
 
-    # -- the linear axis API ----------------------------------------------------------------------------------------
+    def _usable_travel(self, size: StepSize) -> Span:
+        if not all(math.isfinite(value) and value > 0 for value in (size.forward, size.backward)):
+            raise ValueError("step_size_um must contain two finite, positive distances")
+        high = self._travel_um - self._backoff_steps * (size.forward + size.backward)
+        if high <= 0:
+            raise ValueError("backoff_steps must leave positive travel between the switches")
+        return Span(0.0, high)
 
     def _get_position(self) -> float:
-        if self._anchor is None:
+        if self._anchor is None or self._step is None:
             return 0.0
-        return self._position_at(self.hub.steps(self.channel, self.axis))
+        return self._position_at(self.hub.steps(self.channel, self.axis), self._anchor, self._step)
+
+    @staticmethod
+    def _position_at(steps: int, anchor: _Anchor, size: StepSize) -> float:
+        moved = steps - anchor.steps
+        return anchor.um + moved * (size.forward if moved >= 0 else size.backward)
 
     @property
     def is_moving(self) -> bool:
-        return self._is_homing or self.hub.state(self.channel, self.axis) != READY
+        return self._task is not None or (not self._disposed and self.hub.state(self.channel, self.axis) != READY)
 
     @property
     def scan_state(self) -> ScanState:
@@ -139,22 +120,23 @@ class AgilisLinearAxis(LinearAxis):
 
     @property
     def fault(self) -> str | None:
-        if self._is_homing:
-            return None
-        if self._homing_error is not None:
-            return f"homing failed: {self._homing_error}"
+        if self._disposed:
+            return "axis is closed"
+        if self._failure:
+            return self._failure
+        if self._task is not None:
+            return "homing or calibration in progress"
         if self._anchor is None:
-            return "not homed: home it after power-on"
-        if not self._step_known:
-            return "step size unknown since the step amplitude changed: home it with measure on"
+            return "not homed"
+        if self._step is None:
+            return "configure step_size_um and reopen the axis to move"
         if self.hub.limit_active(self.channel, self.axis):
             return "limit switch closed"
         return None
 
     @property
     def limits(self) -> Span:
-        backoff = self._backoff_steps * (self._step.forward + self._step.backward)
-        return Span(0.0, self._travel_um - backoff)
+        return self._limits
 
     @property
     def abilities(self) -> list[ScanAbility]:
@@ -166,27 +148,25 @@ class AgilisLinearAxis(LinearAxis):
 
     @property
     def resolution(self) -> AxisResolution:
-        """1 average forward step. Single steps are not repeatable, so this is the size of a step, not the accuracy
-        of a position."""
-        return AxisResolution(move=self._step.forward)
+        """Average forward step at the configured amplitude."""
+        return AxisResolution(move=self._step.forward if self._step else None)
 
     def _get_speed(self) -> float:
-        return STEP_RATE_HZ * self._step.forward
+        return STEP_RATE_HZ * self._step.forward if self._step else 0.0
 
     def _set_speed(self, value: float) -> None:
-        if abs(value - self._get_speed()) > 1e-9 * max(1.0, value):
-            raise ValueError(f"{self.id} steps at a fixed rate: its speed is {self._get_speed():g} µm/s")
+        if not math.isclose(value, self._get_speed()):
+            raise ValueError(f"{self.id} has a fixed step rate")
 
     def _get_speed_range(self) -> Span:
         speed = self._get_speed()
         return Span(speed, speed)
 
     def _get_acceleration(self) -> float:
-        """A piezo motor is at its step rate from its first step: full speed within 1 step period."""
         return self._get_speed() * STEP_RATE_HZ
 
     def _set_acceleration(self, value: float) -> None:
-        if abs(value - self._get_acceleration()) > 1e-9 * max(1.0, value):
+        if not math.isclose(value, self._get_acceleration()):
             raise ValueError(f"{self.id} has no settable acceleration")
 
     def _get_acceleration_range(self) -> Span:
@@ -194,20 +174,48 @@ class AgilisLinearAxis(LinearAxis):
         return Span(acceleration, acceleration)
 
     def move_to(self, position: float) -> None:
-        if self._anchor is None:
-            raise RuntimeError(f"{self.id} is not homed")
+        if reason := self.fault:
+            raise RuntimeError(f"{self.id} cannot move: {reason}")
+        if not self.limits.low <= position <= self.limits.high:
+            raise ValueError(f"{self.id} cannot reach {position} µm (limits {self.limits})")
+        if self.is_moving:
+            raise RuntimeError(f"{self.id} is moving")
+        anchor, size = self._anchor, self._step
+        if anchor is None or size is None:
+            raise RuntimeError(f"{self.id} needs a calibrated reference")
         steps_now = self.hub.steps(self.channel, self.axis)
-        here = self._position_at(steps_now)
+        here = self._position_at(steps_now, anchor, size)
         distance = position - here
-        size = self._step.forward if distance > 0 else self._step.backward
-        steps = round(distance / size)
-        self._anchor = _Anchor(um=here, steps=steps_now)
+        scale = size.forward if distance > 0 else size.backward
+        steps = round(distance / scale)
+        # At either end the nearest whole step can lie outside the usable travel.
+        endpoint = here + steps * scale
+        tolerance = math.ulp(self._travel_um)
+        if endpoint < self._limits.low - tolerance:
+            steps += 1
+        elif endpoint > self._limits.high + tolerance:
+            steps -= 1
         if steps:
-            self.hub.command(self.channel, self.axis, "PR", steps)
+            try:
+                self.hub.command(self.channel, self.axis, "PR", steps)
+            except OSError as error:
+                # PR may have started even if its acknowledgement never arrived.
+                self._stop_after_failure(f"move failed: {error}")
+                raise
+            self._anchor = _Anchor(um=here, steps=steps_now)
 
     def halt(self) -> None:
-        self._stop_homing.set()
-        self.hub.stop(self.channel, self.axis)
+        if self._disposed:
+            return
+        if self._task is not None and not self._task.done():
+            self._task.cancel()
+            self._failure = "homing or calibration stopped"
+        try:
+            self.hub.stop(self.channel, self.axis)
+        except Exception as error:
+            self._anchor = None
+            self._failure = f"could not confirm stop: {error}"
+            raise
 
     def arm_steps(self, spacing: float, count: int, pin: str) -> float:
         raise NotImplementedError(f"{self.id} cannot step on pulses")
@@ -216,109 +224,114 @@ class AgilisLinearAxis(LinearAxis):
         raise NotImplementedError(f"{self.id} cannot sweep")
 
     def run_up(self, speed: float) -> float:
-        """No sweeps; a move reaches its step rate within 1 step."""
+        if self._step is None:
+            raise ValueError("configure step_size_um to estimate run-up distance")
         return speed**2 / (2 * self._get_acceleration())
 
     def step_time(self, spacing: float) -> float:
-        """The steps at the controller's step rate, plus the time between 2 commands."""
+        if self._step is None:
+            raise ValueError("configure step_size_um to estimate positioning time")
         size = self._step.forward if spacing > 0 else self._step.backward
         return abs(spacing) / size / STEP_RATE_HZ + _SETTLE_S
 
-    # -- homing -----------------------------------------------------------------------------------------------------
+    @action(label="Home", desc="Find zero just above the lower switch")
+    def home(self) -> None:
+        """Start homing. Poll is_moving for completion and check fault."""
+        self._start_reference(measure=False)
 
-    @action(
-        label="Home",
-        desc="Find the lower limit switch and make 0 just above it; with measure, also measure "
-        "the step size across the whole travel",
-    )
-    def home(self, *, measure: bool | None = None, wait: bool = False, timeout_s: float | None = None) -> None:
-        """Start homing, on a thread of its own. ``measure`` defaults to on when the step size is not known."""
-        if self._is_homing:
-            raise RuntimeError(f"{self.id} is already homing")
-        measure = (not self._step_known) if measure is None else measure
-        self._stop_homing.clear()
-        self._homing_error = None
-        self._homing = threading.Thread(target=self._home, args=(measure,), name=f"{self.id}-home", daemon=True)
-        self._homing.start()
-        if wait:
-            self._homing.join(timeout_s)
-            if self._homing.is_alive():
-                raise TimeoutError(f"{self.id} still homes after {timeout_s} s")
-            if self._homing_error is not None:
-                raise AgilisHomingError(self._homing_error)
+    @action(label="Calibrate", desc="Measure forward and backward step sizes across the full travel")
+    def calibrate(self) -> None:
+        """Start measuring step sizes. Read measured_step_size_um after completion."""
+        self._start_reference(measure=True)
 
-    def _home(self, measure: bool) -> None:
-        ch, ax, hub = self.channel, self.axis, self.hub
+    def _start_reference(self, *, measure: bool) -> None:
+        if self._disposed:
+            raise RuntimeError(f"{self.id} is closed")
+        if self.is_moving:
+            raise RuntimeError(f"{self.id} is moving")
+        loop = asyncio.get_running_loop()
+        self._anchor = None
+        self._failure = None
+        if measure:
+            self._measured = None
+        self._task = loop.create_task(self._reference(measure))
+        self._task.add_done_callback(self._reference_finished)
+
+    def _reference_finished(self, _task: asyncio.Task[None]) -> None:
+        self._task = None
+        if self._disposed:
+            self.hub.release_axis(self.channel, self.axis)
+
+    async def _reference(self, measure: bool) -> None:
         try:
-            self._leave_limit()
-            self._seek_limit(-SEEK_JOG)
-            if measure:
-                hub.zero(ch, ax)
-                self._run("PR", self._backoff_steps)
-                self._seek_limit(CALIBRATION_JOG)
-                forward = hub.steps(ch, ax)
-                hub.zero(ch, ax)
-                self._run("PR", -self._backoff_steps)
-                self._seek_limit(-CALIBRATION_JOG)
-                backward = -hub.steps(ch, ax)
-                self._step = self._measured(forward, backward)
-                self._step_known = True
-                self.log.info(
-                    "%s: %d steps forward, %d back across %g mm: %.4f / %.4f µm per step",
-                    self.id, forward, backward, self._travel_um / UM_PER_MM, self._step.forward, self._step.backward,
-                )  # fmt: skip
-            self._run("PR", self._backoff_steps)
-            hub.zero(ch, ax)
-            self._anchor = _Anchor(um=0.0, steps=0)
+            await self._leave_limit()
+            await self._seek_limit(-SEEK_JOG)
+            measured = await self._measure_steps() if measure else None
+            await self._back_off(self._backoff_steps)
+            self.hub.zero(self.channel, self.axis)
+            self._anchor = _Anchor(0.0, 0)
+            if measured is not None:
+                self._measured = (measured.forward, measured.backward)
+        except asyncio.CancelledError:
+            if self._failure is None:
+                self._stop_after_failure("homing or calibration cancelled")
+            raise
         except Exception as error:
-            self._anchor = None
-            self._homing_error = str(error)
-            self.log.exception("%s: homing failed", self.id)
+            self._stop_after_failure(f"{'calibration' if measure else 'homing'} failed: {error}")
 
-    def _measured(self, forward: int, backward: int) -> StepSize:
-        """The step sizes from the steps counted across the travel, forward and backward."""
-        if forward <= self._backoff_steps or backward <= self._backoff_steps:
+    def _stop_after_failure(self, message: str) -> None:
+        self._anchor = None
+        try:
+            self.hub.stop(self.channel, self.axis)
+        except Exception as error:
+            message = f"{message}; could not confirm stop: {error}"
+        self._failure = message
+        self.log.error("%s: %s", self.id, message)
+
+    async def _measure_steps(self) -> StepSize:
+        ch, ax = self.channel, self.axis
+        self.hub.zero(ch, ax)
+        await self._back_off(self._backoff_steps)
+        await self._seek_limit(CALIBRATION_JOG)
+        forward = self.hub.steps(ch, ax)
+        self.hub.zero(ch, ax)
+        await self._back_off(-self._backoff_steps)
+        await self._seek_limit(-CALIBRATION_JOG)
+        backward = -self.hub.steps(ch, ax)
+        if min(forward, backward) <= self._backoff_steps:
             raise AgilisHomingError(f"counted {forward} steps forward and {backward} back across the travel")
-        return StepSize(self._travel_um / forward, self._travel_um / backward)
+        size = StepSize(self._travel_um / forward, self._travel_um / backward)
+        self._usable_travel(size)
+        return size
 
-    def _leave_limit(self) -> None:
-        """Step off a closed limit switch, which ``MV`` cannot leave. ``PH`` does not say which switch it is, so try
-        forward first, then backward."""
+    async def _leave_limit(self) -> None:
+        # PH cannot distinguish the lower and upper switches. MV cannot start on either one.
         for steps in (self._backoff_steps, -2 * self._backoff_steps):
             if not self.hub.limit_active(self.channel, self.axis):
                 return
-            self._run("PR", steps)
+            await self._run("PR", steps)
         if self.hub.limit_active(self.channel, self.axis):
-            raise AgilisHomingError("the limit switch stays closed: the stage cannot step off it")
+            raise AgilisHomingError("the limit switch stays closed")
 
-    def _seek_limit(self, jog: int) -> None:
-        """Run ``MV`` to a limit and check that its switch closed."""
-        self._run("MV", jog)
+    async def _back_off(self, steps: int) -> None:
+        await self._run("PR", steps)
+        if self.hub.limit_active(self.channel, self.axis):
+            raise AgilisHomingError("the limit switch stays closed after backoff")
+
+    async def _seek_limit(self, jog: int) -> None:
+        await self._run("MV", jog)
         if not self.hub.limit_active(self.channel, self.axis):
             raise AgilisHomingError(f"MV{jog} ended with the limit switch open")
 
-    def _run(self, verb: str, value: int) -> None:
-        """Send a motion command and wait until the axis is ready again."""
-        if self._stop_homing.is_set():
-            raise AgilisHomingError("stopped")
+    async def _run(self, verb: str, value: int) -> None:
         self.hub.command(self.channel, self.axis, verb, value)
-        time.sleep(_SETTLE_S)
-        while self.hub.state(self.channel, self.axis) != READY:
-            if self._stop_homing.is_set():
-                break
-            time.sleep(_POLL_S)
-        if self._stop_homing.is_set():  # halt's ST also makes the axis ready: say why it stopped
-            self.hub.stop(self.channel, self.axis)
-            raise AgilisHomingError("stopped")
+        while True:
+            await asyncio.sleep(_POLL_S)
+            if self.hub.state(self.channel, self.axis) == READY:
+                return
 
     @property
-    def _is_homing(self) -> bool:
-        return self._homing is not None and self._homing.is_alive()
-
-    # -- Agilis settings and readings -------------------------------------------------------------------------------
-
-    @property
-    @fact(label="Model", desc="AG-LS25 (12 mm) or AG-LS25-27 (27 mm)")
+    @fact(label="Model")
     def model(self) -> str:
         return self._model
 
@@ -328,51 +341,37 @@ class AgilisLinearAxis(LinearAxis):
         return self._anchor is not None
 
     @property
-    @stream("slow", label="Step size", desc="Average µm per step forward and backward")
-    def step_size_um(self) -> tuple[float, float]:
-        return (self._step.forward, self._step.backward)
+    @fact(label="Step size", desc="Configured forward and backward µm per step")
+    def step_size_um(self) -> tuple[float, float] | None:
+        return (self._step.forward, self._step.backward) if self._step else None
 
     @property
-    @stream(label="Step count", desc="The controller's steps forward minus backward since homing")
+    @stream("slow", label="Measured step size", desc="Forward and backward µm per step from the latest calibration")
+    def measured_step_size_um(self) -> tuple[float, float] | None:
+        return self._measured
+
+    @property
+    @stream(label="Step count", desc="Controller steps since the last zero")
     def step_count(self) -> int:
+        if self._disposed:
+            raise RuntimeError(f"{self.id} is closed")
         return self.hub.steps(self.channel, self.axis)
 
-    @integer(minimum=1, maximum=50)
-    @stream("slow", label="Step amplitude", desc="1-50; the step size follows it, so change it before homing")
+    @property
+    @fact(label="Step amplitude", desc="Fixed amplitude in both directions (1-50)")
     def step_amplitude(self) -> int:
-        return abs(self.hub.query_int(self.channel, self.axis, "SU", "+?"))
-
-    @step_amplitude.setter
-    def step_amplitude(self, value: int) -> None:
-        self._set_amplitude(value)
-
-    def _set_amplitude(self, value: int) -> None:
-        if self._is_homing:
-            raise RuntimeError(f"{self.id} cannot change its step amplitude while it homes")
-        if not 1 <= value <= 50:
-            raise ValueError(f"the step amplitude must be 1..50, got {value}")
-        self.hub.command(self.channel, self.axis, "SU", f"+{value}")
-        self.hub.command(self.channel, self.axis, "SU", f"-{value}")
-        self._step_known = False
-
-    # -- lifecycle --------------------------------------------------------------------------------------------------
+        return self._amplitude
 
     def dispose(self) -> None:
+        if self._disposed:
+            return
         try:
             self.halt()
-            if self._homing is not None:
-                self._homing.join(timeout=2.0)
         finally:
-            self.hub.release_axis(self.channel, self.axis)
-
-    # -- helpers ----------------------------------------------------------------------------------------------------
-
-    def _position_at(self, steps: int) -> float:
-        anchor = self._anchor
-        if anchor is None:
-            return 0.0
-        moved = steps - anchor.steps
-        return anchor.um + moved * (self._step.forward if moved >= 0 else self._step.backward)
+            self._disposed = True
+            self._anchor = None
+            if self._task is None:
+                self.hub.release_axis(self.channel, self.axis)
 
 
 __all__ = ["AgilisHomingError", "AgilisLinearAxis", "StepSize"]
