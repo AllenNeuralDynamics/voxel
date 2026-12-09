@@ -24,9 +24,7 @@
       const devices = Object.entries(profile?.positions ?? {})
         .filter(([, position]) => position === id)
         .map(([device]) => device);
-      return profile && devices.length > 0
-        ? [{ id: profileId, label: profile.label || displayName(profileId), devices }]
-        : [];
+      return profile && devices.length > 0 ? [{ id: profileId, label: profile.label || profileId, devices }] : [];
     })
   );
   const href = (place: string): string => selection.href(instrument?.name ?? '', place);
@@ -44,7 +42,7 @@
   {#if part}
     <div class="flex flex-col gap-3.5">
       <div class="flex items-baseline justify-between gap-3">
-        <h1 class="min-w-0 truncate text-lg font-medium">{displayName(id)}</h1>
+        <h1 class="min-w-0 truncate text-lg font-medium">{id}</h1>
         <span class="shrink-0 text-sm text-fg-muted">{kind}</span>
       </div>
 
@@ -72,7 +70,7 @@
                         <td>
                           {#each profile.devices as device, index (device)}{index > 0 ? ', ' : ''}<a
                               class="hover:underline"
-                              href={href(`devices/${encodeURIComponent(device)}`)}>{displayName(device)}</a
+                              href={href(`devices/${encodeURIComponent(device)}`)}>{device}</a
                             >{/each}
                         </td>
                       </tr>
@@ -87,8 +85,8 @@
         </div>
 
         <Section heading="Configuration">
-          <div class="frame-tinted">
-            <table class="table-lined table-fixed [&_td:first-child]:w-[10rem]">
+          <div class="table-labels frame-tinted">
+            <table class="table-lined table-fixed">
               <tbody>
                 {#if part.target}<tr><td>Class</td><td class="font-mono wrap-anywhere">{part.target}</td></tr>{/if}
                 {#each [...fields, ...details] as [field, data] (field)}

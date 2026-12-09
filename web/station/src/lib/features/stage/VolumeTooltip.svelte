@@ -42,12 +42,12 @@
   style:left="{left}px"
   style:top="{top}px"
 >
-  <p class="mb-1 font-mono text-fg">{tile.task}</p>
+  <p class="mb-1 text-fg">{tile.task}</p>
   <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5">
     <dt class="text-fg-muted">{numbers.length === 1 ? 'Volume' : 'Volumes'}</dt>
     <dd class="tabular-nums">{run}</dd>
     <dt class="text-fg-muted">{profiles.includes(',') ? 'Profiles' : 'Profile'}</dt>
-    <dd class="font-mono">{profiles}</dd>
+    <dd>{profiles}</dd>
     <dt class="text-fg-muted">Status</dt>
     <dd>{status}</dd>
   </dl>

@@ -26,51 +26,14 @@ storage, and records operational history through a web interface.
 
 ## Quick start
 
-Voxel requires Python 3.13+, [uv](https://docs.astral.sh/uv/), and [pnpm](https://pnpm.io/) 12 for the web apps.
-With [Vite+](https://viteplus.dev/) installed, `vp` works wherever these commands say `pnpm`.
-
-```bash
-git clone https://github.com/AllenNeuralDynamics/voxel.git
-cd voxel
-
-uv sync --all-packages --extra web
-pnpm -C web install --frozen-lockfile
-pnpm -C web/station build
-
-uv run vxl station init my-microscope
-uv run vxl instrument create demo --template spim/z-step
-uv run vxl station start
-```
-
-Open [http://localhost:8000](http://localhost:8000) and open **demo**, a simulated microscope. Voxel keeps its
-station settings, instruments, and records in `~/.voxel`; `uv run vxl instrument templates` lists the templates an
-instrument can start from.
+[Install a station](docs/configuration/install-a-station.md) to set up Voxel and open the station app.
+Then follow [First run](docs/overview/first-run.md) to acquire data with a simulated microscope.
 
 ## Read the docs
 
-The documentation is written in [`docs/`](docs/) and served by the docs app in [`web/docs`](web/docs/). After the
-install steps above, run it with live reload:
-
-```bash
-pnpm -C web/docs dev
-```
-
-Then open [http://localhost:4539](http://localhost:4539). To check the built site, which leaves out draft pages:
-
-```bash
-pnpm -C web/docs build
-pnpm -C web/docs preview
-```
-
-The built site serves at [http://localhost:3428](http://localhost:3428). The docs app generates CLI, configuration,
-and package API references at startup. Run `uv run --group docs scripts/generate_docs.py` to regenerate them.
-
-Good places to start:
-
-- [First run](docs/overview/first-run.md) walks through the simulated microscope.
-- [Install a station](docs/configuration/install-a-station.md) covers requirements and where Voxel keeps its files.
-- [Architecture](docs/development/architecture.md) shows how the station, instrument, rigup, and records fit together.
-- [Contributing](docs/development/contributing.md) lists the setup, checks, and hooks.
+Browse the guides in [`docs/`](docs/). [Architecture](docs/development/architecture.md) explains how the
+station, instrument, rigup, and records fit together. [Contributing](CONTRIBUTING.md) covers contributor setup,
+checks, Git hooks, and [running the docs locally](CONTRIBUTING.md#work-on-the-docs).
 
 ## Workspace packages
 
@@ -80,7 +43,7 @@ interfaces; the other distributions have narrower library boundaries.
 | Package | Responsibility |
 | --- | --- |
 | [`vxl`](src/vxl/) | Instrument and station runtimes, records, device abstractions, CLI, and the web server |
-| [`vxl-instruments`](instruments/) | Instrument kinds, such as SPIM, and their starter templates |
+| [`vxl-spim`](instruments/spim/) | SPIM acquisition planning, instrument control, and starter templates |
 | [`rigup`](rigup/) | Typed local and network-transparent device control |
 | [`vxl-drivers`](drivers/) | Implementations for supported cameras, stages, lasers, and related hardware |
 | [`ome-zarr-writer`](omezarr/) | Streaming multiscale OME-Zarr writing |

@@ -20,15 +20,13 @@ operating-system drivers, and vendor runtimes.
 | Hardware                          | Target                                               | Python support                                       |
 | --------------------------------- | ---------------------------------------------------- | ---------------------------------------------------- |
 | Vieworks through Euresys eGrabber | `vxl_drivers.cameras.egrabber.VieworksCamera`        | `egrabber-camera` extra                              |
-| Hamamatsu DCAM cameras            | `vxl_drivers.cameras.dcam.hamamatsu.HamamatsuCamera` | Bundled Python wrapper; native DCAM runtime required |
+| [Hamamatsu DCAM cameras]          | `vxl_drivers.cameras.dcam.HamamatsuCamera`           | Bundled DCAM-API 4 binding; DCAM runtime required    |
 | PCO sCMOS cameras                 | `vxl_drivers.cameras.pco.PCOCamera`                  | `pco` package installed separately                   |
 | Ximea cameras                     | `vxl_drivers.cameras.ximea.XimeaCamera`              | `ximea-camera` extra                                 |
 
-### Lasers and AOTFs
+[Hamamatsu DCAM cameras]: ../../../drivers/src/vxl_drivers/cameras/dcam/README.md
 
-A laser implements `vxl.devices.light.laser.Laser`. A line of an AOTF, or an AOM, implements
-`vxl.devices.light.modulator.Modulator`. A box that several of them share is a hub, and each of them takes it as
-`hub` in its `init`.
+### Lasers and AOTFs
 
 | Hardware                         | Target                                                | Python support                                             |
 | -------------------------------- | ----------------------------------------------------- | ---------------------------------------------------------- |
@@ -38,6 +36,7 @@ A laser implements `vxl.devices.light.laser.Laser`. A line of an AOTF, or an AOM
 | Coherent OBIS LaserBox or Remote | `vxl_drivers.lasers.obis.hub.ObisHub`                 | Serial support included                                    |
 | Cobolt Skyra line laser          | `vxl_drivers.lasers.skyra.laser.SkyraLaser`           | Serial support included; one line of a hub                 |
 | Cobolt Skyra                     | `vxl_drivers.lasers.skyra.hub.SkyraHub`               | Serial support included                                    |
+| [TOPTICA iBeam smart laser]      | `vxl_drivers.lasers.ibeam.IBeamSmartLaser`            | Serial support included                                    |
 | Vortran Stradus laser            | `vxl_drivers.lasers.stradus.StradusLaser`             | Serial support included                                    |
 | Oxxius combiner                  | `vxl_drivers.lasers.oxxius.hub.OxxiusHub`             | Serial support included                                    |
 | Oxxius LBX laser                 | `vxl_drivers.lasers.oxxius.lbx.OxxiusLBXLaser`        | Serial support included                                    |
@@ -46,29 +45,33 @@ A laser implements `vxl.devices.light.laser.Laser`. A line of an AOTF, or an AOM
 | MPDS controller                  | `vxl_drivers.modulators.mpds.hub.MPDSHub`             | Serial support included                                    |
 | MPDS line, as a modulator        | `vxl_drivers.modulators.mpds.modulator.MPDSModulator` | One RF line of an `MPDSHub`                                |
 
-The MPDS calibration command is `vxl-calibrate-mpds`; install the `mpds-calibration` extra for its plots.
+[TOPTICA iBeam smart laser]: ../../../drivers/src/vxl_drivers/lasers/ibeam/README.md
 
 ### Power meters
 
-| Hardware                          | Target                                                 | Python support                                      |
-| --------------------------------- | ------------------------------------------------------ | --------------------------------------------------- |
-| Thorlabs PM100-series (SCPI/VISA) | `vxl_drivers.power_meters.thorlabs.ThorlabsPowerMeter` | `thorlabs-power-meter` extra; VISA backend required |
+| Hardware                            | Target                                                 | Python support                                      |
+| ----------------------------------- | ------------------------------------------------------ | --------------------------------------------------- |
+| [Thorlabs PM100-series (SCPI/VISA)] | `vxl_drivers.power_meters.thorlabs.ThorlabsPowerMeter` | `thorlabs-power-meter` extra; VISA backend required |
 
-The driver module, `drivers/src/vxl_drivers/power_meters/thorlabs.py`, has setup notes and a configuration example.
+[Thorlabs PM100-series (SCPI/VISA)]: ../../../drivers/src/vxl_drivers/power_meters/README.md
 
 ### Motion control
 
-| Hardware                     | Target                                 | Python support                                                         |
-| ---------------------------- | -------------------------------------- | ---------------------------------------------------------------------- |
-| ASI Tiger controller         | `vxl_drivers.tigerhub.TigerHub`        | Serial support included                                                |
-| ASI Tiger linear axis        | `vxl_drivers.axes.asi.TigerLinearAxis` | Configured with a `TigerHub`                                           |
-| Micronix MMC-100 controller  | `vxl_drivers.axes.mmc.MMCHub`          | Serial support included                                                |
-| Micronix MMC-100 linear axis | `vxl_drivers.axes.mmc.MMCLinearAxis`   | Moves to positions only (no steps or sweeps); `go_home` after power-on |
-| Thorlabs MFF101 flip mount   | `vxl_drivers.axes.thorlabs.MFF101`     | `thorlabs` extra                                                       |
+| Hardware                                 | Target                                     | Python support                                                         |
+| ---------------------------------------- | ------------------------------------------ | ---------------------------------------------------------------------- |
+| [ASI Tiger controller]                   | `vxl_drivers.tigerhub.TigerHub`            | Serial support included                                                |
+| [ASI Tiger linear axis]                  | `vxl_drivers.axes.asi.TigerLinearAxis`     | Configured with a `TigerHub`                                           |
+| Micronix MMC-100 controller              | `vxl_drivers.axes.mmc.MMCHub`              | Serial support included                                                |
+| Micronix MMC-100 linear axis             | `vxl_drivers.axes.mmc.MMCLinearAxis`       | Moves to positions only (no steps or sweeps); `go_home` after power-on |
+| [Newport Agilis AG-UC2 / AG-UC8][Agilis] | `vxl_drivers.axes.agilis.AgilisHub`        | Serial support included                                                |
+| [Newport Agilis AG-LS25 stage][Agilis]   | `vxl_drivers.axes.agilis.AgilisLinearAxis` | Home each time the rig opens for open-loop positioning                 |
+| [PI E-665 piezo (E-816)]                 | `vxl_drivers.axes.pi.PIE665Axis`           | `pi-piezo` extra and PI’s E-816 DLL for Windows                        |
+| Thorlabs MFF101 flip mount               | `vxl_drivers.axes.thorlabs.MFF101`         | `thorlabs` extra                                                       |
 
-In Python, `TigerXYZStage` groups three constructed axes. Its `raster_scan()` returns a `TigerRasterScan` with X as
-the fast axis and Y as the slow axis; X and Y must share a controller card. To watch a Tiger stage's position live,
-run `uv run python -m vxl_drivers.axes.tiger_stage --port COM3`.
+[ASI Tiger controller]: ../../../drivers/src/vxl_drivers/tigerhub/ops/README.md
+[ASI Tiger linear axis]: ../../../drivers/src/vxl_drivers/axes/README.md
+[Agilis]: ../../../drivers/src/vxl_drivers/axes/agilis/README.md
+[PI E-665 piezo (E-816)]: ../../../drivers/src/vxl_drivers/axes/pi/README.md
 
 ## Vendor extras
 

@@ -3,14 +3,13 @@
   import { getInstrumentSelection, useAppBar } from '$lib/context.svelte';
   import DevicePanel from '$lib/features/devices/DevicePanel.svelte';
   import PartPanel from '$lib/features/devices/PartPanel.svelte';
-  import { displayName } from '@voxel/kit/format';
 
   const selection = getInstrumentSelection();
   const name = $derived(page.params.instrument ?? '');
   const id = $derived(page.params.deviceId ?? '');
 
   useAppBar(() => ({
-    crumbs: [{ label: 'Devices', href: selection.href(name, 'devices') }, { label: displayName(id) }]
+    crumbs: [{ label: 'Devices', href: selection.href(name, 'devices') }, { label: id }]
   }));
 </script>
 

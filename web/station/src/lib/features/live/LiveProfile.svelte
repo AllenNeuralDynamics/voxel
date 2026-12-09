@@ -17,7 +17,6 @@
   import { ContextMenu } from '@voxel/kit';
   import { cn } from '@voxel/kit/cn';
   import { wavelengthToColor } from '@voxel/kit/colors';
-  import { displayName } from '@voxel/kit/format';
   import { AutoSplit, createPaneSize, Pane, PaneDivider, PaneGroup, SplitView } from '@voxel/kit/pane';
 
   /** The live image and controls, shown in the workspace side pane or the Live window. */
@@ -228,12 +227,12 @@
                   : camera.color
                 : 'transparent'}
               title={camera.stream
-                ? `${displayName(camera.id)}: ${camera.stream.frame_rate_fps.toFixed(1)} fps, ${dropped} dropped`
-                : `${displayName(camera.id)}: idle`}
+                ? `${camera.id}: ${camera.stream.frame_rate_fps.toFixed(1)} fps, ${dropped} dropped`
+                : `${camera.id}: idle`}
               role="img"
               aria-label={camera.stream
-                ? `${displayName(camera.id)}: ${camera.stream.frame_rate_fps.toFixed(1)} fps, ${dropped} dropped`
-                : `${displayName(camera.id)}: idle`}
+                ? `${camera.id}: ${camera.stream.frame_rate_fps.toFixed(1)} fps, ${dropped} dropped`
+                : `${camera.id}: idle`}
             ></span>
           {/each}
           {#if cameras.length > 0}

@@ -28,7 +28,6 @@
   import { Button, Dialog, DropdownMenu, Select, TextBox } from '@voxel/kit';
   import { cn } from '@voxel/kit/cn';
   import { reportFailure } from '@voxel/kit/failures';
-  import { displayName } from '@voxel/kit/format';
   import {
     Cable,
     Activity,
@@ -204,8 +203,14 @@
     split?.layout() === 'vertical' ? (['issues', 'log'] as const) : (['log', 'issues'] as const)
   );
   const issueHeading = 'sticky top-0 z-10 flex h-ui-sm items-center bg-pane px-2 text-sm font-medium text-fg-muted';
-  // Held 1 s so a quick operation does not flash in the bar.
-  const runningOperation = new Linger(() => station.session?.operation ?? null, 1000);
+  // Held 1 s so a quick operation or run step does not flash in the bar.
+  const runningOperation = new Linger(() => {
+    if (station.session?.operation) return station.session.operation;
+    const acquisition = station.sessionOf(SpimSession)?.acquisition;
+    if (!acquisition) return null;
+    const step = acquisition.stopping ? 'Stopping' : station.runStep(acquisition.visit);
+    return step ? `Volume ${acquisition.visit + 1} of ${acquisition.visits}: ${step}` : null;
+  }, 1000);
   // Skips debug lines, which would flicker past.
   const newestLogLine = $derived(station.log.findLast((line) => line.level >= 20) ?? null);
   const logLineColor = (level: number): string =>
@@ -367,7 +372,7 @@
                   aria-label="Close"
                   onclick={toggleDiagnostics}
                 >
-                  <X class="size-4" aria-hidden="true" />
+                  <X class="size-3.5" aria-hidden="true" />
                 </button>
               </div>
               {#if issueCount > 0}
@@ -523,7 +528,7 @@
                   )}
                 >
                   {issueCount}
-                  {issueCount === 1 ? 'issue' : 'issues'}
+                  {issueCount === 1 ? 'problem' : 'problems'}
                 </span>
               {/if}
             </button>
@@ -545,7 +550,7 @@
                   <button
                     type="button"
                     class="truncate font-normal text-fg-muted hover:text-fg hover:underline"
-                    onclick={() => openName && selection.select(openName)}>{displayName(openName)}</button
+                    onclick={() => openName && selection.select(openName)}>{openName}</button
                   >
                   <span class="text-fg-faint">/</span>
                 {/if}
@@ -637,12 +642,12 @@
     </Dialog.Header>
     <dl class="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-4 gap-y-1.5 frame-tinted px-3 py-2.5">
       <dt class="text-sm text-fg-muted">Close</dt>
-      <dd class="truncate font-medium">{displayName(selection.leaving ?? '')}</dd>
+      <dd class="truncate font-medium">{selection.leaving ?? ''}</dd>
       <dt class="text-sm text-fg-muted">Open</dt>
-      <dd class="truncate font-medium">{displayName(selection.pending ?? '')}</dd>
+      <dd class="truncate font-medium">{selection.pending ?? ''}</dd>
     </dl>
     {#if selection.failure}
-      <p class="rounded-sm bg-danger-tint px-3 py-2 text-sm text-danger-fg" role="alert">{selection.failure}</p>
+      <p class="note-danger px-3 py-2 text-sm text-danger-fg" role="alert">{selection.failure}</p>
     {/if}
     <Dialog.Footer>
       <Button variant="secondary" disabled={selection.closing} onclick={() => selection.cancel()}>Cancel</Button>

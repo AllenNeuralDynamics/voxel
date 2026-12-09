@@ -119,7 +119,7 @@ export class DeviceSheet {
       if (!profile) return [];
       const channels = Object.entries(profile.channels)
         .filter(([, cameras]) => Object.entries(cameras).some(([camera, light]) => camera === id || light === id))
-        .map(([channel]) => displayName(channel));
+        .map(([channel]) => channel);
       const power = profile.power[id];
       const kept: [string, unknown][] = [
         ...(channels.length > 0 ? ([['Channel', channels.join(', ')]] as [string, unknown][]) : []),
@@ -132,7 +132,7 @@ export class DeviceSheet {
         ...(id in profile.positions ? ([['Position', profile.positions[id]]] as [string, unknown][]) : []),
         ...Object.entries(profile.props[id] ?? {}).map(([prop, value]): [string, unknown] => [displayName(prop), value])
       ];
-      return kept.length > 0 ? [{ id: profileId, label: profile.label || displayName(profileId), kept }] : [];
+      return kept.length > 0 ? [{ id: profileId, label: profile.label || profileId, kept }] : [];
     });
   });
 
@@ -250,7 +250,7 @@ export class DeviceSheet {
 
   /** A number has the decimals of `step`, or at most 4. */
   static text(value: unknown, step?: number | null): string {
-    if (value === null || value === undefined) return '—';
+    if (value === null || value === undefined) return '–';
     if (typeof value === 'boolean') return value ? 'On' : 'Off';
     if (typeof value !== 'number') return String(value);
     const decimals = step ? (String(step).split('.')[1]?.length ?? 0) : 4;

@@ -1,6 +1,5 @@
 <script lang="ts">
   import { getLiveView } from '$lib/context.svelte';
-  import { displayName } from '@voxel/kit/format';
 
   import ChannelDisplayMenu from './ChannelDisplayMenu.svelte';
   import LevelsPlot from './LevelsPlot.svelte';
@@ -10,7 +9,7 @@
   const liveView = getLiveView();
 
   const channel = $derived(liveView.channel(camera));
-  const name = $derived(displayName(channel));
+  const name = $derived(channel);
 </script>
 
 <div class={['card min-w-0 rounded-[2px] bg-image-card px-1.5 pt-1.5 pb-1', !liveView.inPreview(camera) && 'off']}>
@@ -19,11 +18,11 @@
       profileId={liveView.profileId}
       {channel}
       {camera}
-      label="{name}, {displayName(camera)}"
+      label="{name}, {camera}"
       side="top"
       triggerClass="name mb-1 flex w-full min-w-0 cursor-pointer items-center px-0.5 text-left text-on-image-muted transition-colors hover:text-on-image aria-expanded:text-on-image"
     >
-      <span class="truncate" title={displayName(camera)}>{name}</span>
+      <span class="truncate" title={camera}>{name}</span>
     </ChannelDisplayMenu>
   {/if}
   <LevelsPlot {camera} />

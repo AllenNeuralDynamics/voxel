@@ -19,7 +19,7 @@
     const profiles = [...new Set([...state.profileIds, ...defaults.profileIds])].map((id) => ({
       key: `profiles/${id}`,
       path: ['profiles', id] as KeyPath,
-      heading: state.profile(id)?.label || defaults.profile(id)?.label || displayName(id),
+      heading: state.profile(id)?.label || defaults.profile(id)?.label || id,
       kind: 'Profile',
       now: state.profile(id) ?? {},
       was: defaults.profile(id) ?? {}
@@ -99,7 +99,7 @@
           <ObjectView data={block.now} baseline={block.was} changesOnly={view === 'changes'} />
         </section>
       {:else}
-        <p class="text-fg-muted">No changes</p>
+        <p class="text-sm text-fg-muted">No changes</p>
       {/each}
     </div>
   {:else if name && selection.problems(name) > 0}
@@ -115,7 +115,7 @@
 </div>
 {#if session && blocks.length > 0}
   {#if refused}
-    <p class="shrink-0 bg-danger-tint px-inset py-2 text-sm text-danger-fg" role="alert">{refused}</p>
+    <p class="mx-inset mt-2 shrink-0 note-danger px-3 py-2 text-sm text-danger-fg" role="alert">{refused}</p>
   {/if}
   <div
     class="box-content flex min-h-ui-sm shrink-0 items-center gap-2 border-t border-line-muted bg-shell px-inset py-2 text-sm"

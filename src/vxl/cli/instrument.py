@@ -4,6 +4,7 @@ checking some by name."""
 import sys
 from importlib import resources
 from importlib.resources.abc import Traversable
+from importlib.util import find_spec
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -23,35 +24,38 @@ from .report import CheckedTarget, Terminal, write_report
 
 
 class Templates:
-    """The templates that installed instrument kinds ship, by name: ``spim/z-step`` is ``z-step.yaml`` in the
-    ``templates`` folder of the ``vxl_instruments.spim`` package."""
+    """Instrument templates loaded from a Python package or a YAML file."""
 
-    PACKAGE = "vxl_instruments"
-
-    @classmethod
-    def shipped(cls) -> dict[str, Traversable]:
-        """Every shipped template by name; none when no kind package is installed."""
-        try:
-            root = resources.files(cls.PACKAGE)
-        except ModuleNotFoundError:
+    @staticmethod
+    def shipped(package: str = "vxl_spim") -> dict[str, Traversable]:
+        """YAML templates in a package's templates folder, keyed by package/name."""
+        if not all(part.isidentifier() for part in package.split(".")):
             return {}
-        found: dict[str, Traversable] = {}
-        for kind in sorted(root.iterdir(), key=lambda entry: entry.name):
-            folder = kind / "templates"
-            if not folder.is_dir():
-                continue
-            for file in sorted(folder.iterdir(), key=lambda entry: entry.name):
-                if file.name.endswith(".yaml"):
-                    found[f"{kind.name}/{file.name.removesuffix('.yaml')}"] = file
-        return found
+        try:
+            spec = find_spec(package)
+        except ModuleNotFoundError as error:
+            if error.name == package or (error.name and package.startswith(f"{error.name}.")):
+                return {}
+            raise
+        if spec is None or spec.submodule_search_locations is None:
+            return {}
+        folder = resources.files(package) / "templates"
+        if not folder.is_dir():
+            return {}
+        return {
+            f"{package}/{file.name.removesuffix('.yaml')}": file
+            for file in sorted(folder.iterdir(), key=lambda entry: entry.name)
+            if file.name.endswith(".yaml") and file.is_file()
+        }
 
     @classmethod
     def load(cls, template: str) -> dict[str, Any]:
         """A template by its shipped name, or from a YAML file at that path. Raise ``ValueError`` when neither
         exists."""
-        shipped = cls.shipped().get(template)
-        if shipped is not None:
-            with resources.as_file(shipped) as path:
+        package = template.rpartition("/")[0]
+        resource = cls.shipped(package).get(template)
+        if resource is not None:
+            with resources.as_file(resource) as path:
                 return load_yaml(path)
         path = Path(template)
         if path.is_file():
@@ -86,7 +90,7 @@ class InstrumentCommands:
         )
         self.app.command("list", epilog="Example: vxl instrument list")(self.list_instruments)
         self.app.command("templates", epilog="Example: vxl instrument templates")(self.list_templates)
-        self.app.command("create", epilog="Example: vxl instrument create demo --template spim/z-step")(self.create)
+        self.app.command("create", epilog="Example: vxl instrument create demo --template vxl_spim/z-step")(self.create)
         self.app.command("check", epilog="Example: vxl instrument check demo")(self.check)
 
     @staticmethod
@@ -109,7 +113,7 @@ class InstrumentCommands:
         folders = sorted(root.glob("*.voxel")) if root.is_dir() else []
         if not folders:
             Terminal.OUT.print(f"No instruments in {Terminal.short(root)}")
-            Terminal.next("vxl instrument create demo --template spim/z-step")
+            Terminal.next("vxl instrument create demo --template vxl_spim/z-step")
             return
         width = max(len(folder.stem) for folder in folders)
         for folder in folders:
@@ -122,7 +126,7 @@ class InstrumentCommands:
             Terminal.OUT.print(Text.assemble(folder.stem.ljust(width), "  ", status))
 
     def list_templates(self) -> None:
-        """List the templates that installed instrument kinds ship."""
+        """List the templates shipped with SPIM."""
         names = list(Templates.shipped())
         if not names:
             Terminal.OUT.print("No templates are installed.")
@@ -139,7 +143,7 @@ class InstrumentCommands:
         template: Annotated[
             str,
             typer.Option(
-                help="A shipped template, such as spim/z-step, or a YAML file.", autocompletion=Templates.complete
+                help="A shipped template, such as vxl_spim/z-step, or a YAML file.", autocompletion=Templates.complete
             ),
         ],
     ) -> None:

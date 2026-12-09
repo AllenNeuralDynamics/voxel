@@ -54,7 +54,7 @@ Start a remote node on its own computer before the station opens the instrument,
 uv run vxl node start camera_2 --address tcp://0.0.0.0:5555
 ```
 
-The `spim/z-step-4-nodes` template runs each of its four cameras in its own node.
+The `vxl_spim/z-step-4-nodes` template runs each of its four cameras in its own node.
 [Running a remote node](../packages/rigup/index.md#running-a-remote-node) covers the ports a node needs and what its
 connection does and does not protect.
 

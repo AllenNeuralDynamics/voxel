@@ -5,7 +5,7 @@
   import { getColormaps, useAppBar } from '$lib/context.svelte';
   import { type ColormapGroup, Colormaps } from '$lib/features/live-view/colormaps.svelte';
   import { Prefs } from '$lib/ui/prefs';
-  import { Button, ColorPicker, Popover, Section, TextBox } from '@voxel/kit';
+  import { Button, ColorPicker, Dialog, Popover, Section, TextBox } from '@voxel/kit';
   import { cn } from '@voxel/kit/cn';
   import { ChevronDown, Eye, EyeOff, GripVertical, Minus, Plus, RotateCcw, Trash } from '@voxel/kit/icons';
   import Sortable from '@voxel/kit/sortable';
@@ -14,7 +14,13 @@
     crumbs: [{ label: 'Settings', href: `/stations/${page.params.stationId}/settings` }, { label: 'Colormaps' }],
     actions: [
       ...(Prefs.colormaps.changed
-        ? [{ label: 'Reset defaults', icon: RotateCcw, onclick: () => Prefs.colormaps.reset() }]
+        ? [
+            {
+              label: 'Reset defaults…',
+              icon: RotateCcw,
+              onclick: () => ask('Reset the default colormaps and groups', 'Reset', () => Prefs.colormaps.reset())
+            }
+          ]
         : []),
       { label: 'New group', icon: Plus, onclick: addGroup }
     ]
@@ -25,6 +31,9 @@
   let adding = $state<string | null>(null);
   let search = $state('');
   let editing = $state<string | null>(null);
+  // Kept while the dialog closes, so its text does not change during the close.
+  let asking = $state<{ title: string; action: string; run: () => void } | null>(null);
+  let confirming = $state(false);
 
   const rows = 'grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-x-5 gap-y-1.5';
   const rail = 'grid-cols-[1.75rem_minmax(0,1fr)]';
@@ -44,6 +53,11 @@
 
   function addGroup(): void {
     open.add(colormaps.addGroup('New group'));
+  }
+
+  function ask(title: string, action: string, run: () => void): void {
+    asking = { title, action, run };
+    confirming = true;
   }
 </script>
 
@@ -112,7 +126,7 @@
                 size="xs"
                 onclick={() => {
                   editing = null;
-                  colormaps.remove(id);
+                  ask(`Delete colormap “${colormap.name}”`, 'Delete', () => colormaps.remove(id));
                 }}
               >
                 <Trash class="size-3.5" aria-hidden="true" />
@@ -168,7 +182,7 @@
                 item={group}
                 class="inline-flex cursor-grab touch-none items-center rounded-sm p-1 text-fg-faint hover:bg-element-hover hover:text-fg active:cursor-grabbing"
               >
-                <GripVertical class="size-4" aria-hidden="true" />
+                <GripVertical class="size-3.5" aria-hidden="true" />
               </Sortable.Handle>
             </span>
             <div class="flex min-w-0 items-center gap-1">
@@ -269,7 +283,12 @@
                   </Popover.Root>
                   <span class="flex-1"></span>
                   {#if group.own}
-                    <Button variant="outline" size="xs" onclick={() => colormaps.removeGroup(group.id)}>
+                    <Button
+                      variant="outline"
+                      size="xs"
+                      onclick={() =>
+                        ask(`Delete group “${group.label}”`, 'Delete', () => colormaps.removeGroup(group.id))}
+                    >
                       <Trash class="size-3.5" aria-hidden="true" />
                       Delete group
                     </Button>
@@ -297,3 +316,21 @@
     {/if}
   </Section>
 </div>
+
+<Dialog.Root bind:open={confirming}>
+  <Dialog.Content size="sm" showCloseButton={false}>
+    <Dialog.Header>
+      <Dialog.Title>{asking?.title}</Dialog.Title>
+    </Dialog.Header>
+    <Dialog.Footer>
+      <Button variant="secondary" onclick={() => (confirming = false)}>Cancel</Button>
+      <Button
+        variant="danger"
+        onclick={() => {
+          asking?.run();
+          confirming = false;
+        }}>{asking?.action}</Button
+      >
+    </Dialog.Footer>
+  </Dialog.Content>
+</Dialog.Root>

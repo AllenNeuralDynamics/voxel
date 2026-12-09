@@ -116,8 +116,8 @@ class SimulatedCamera(AreaCamera):
         self._last_grab_frame_time: float = 0
         self._actual_frame_rate_fps: float = 0
         self._wiring = wiring
-        if wiring is not None:
-            wiring.register(self)
+        if wiring is not None:  # the wiring may run on its own thread already, so join it on that thread
+            wiring.call_soon(lambda: wiring.register(self))
         self._trigger_timeout_s = trigger_timeout_s
         self._triggers = threading.Semaphore(0)
         self._waits_for_triggers = False

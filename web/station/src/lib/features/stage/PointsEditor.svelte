@@ -51,7 +51,6 @@
     const point = plane.unproject({ x: event.target.x(), y: event.target.y() });
     const base = dragging?.points ?? saved;
     const next = base.map((current, i) => (i === index ? point : current));
-    if (hull && Geometry.hull(next).length < 3) return;
     dragging = { index, points: next };
   }
 
@@ -67,11 +66,11 @@
 
 <svelte:window onkeydown={(event) => event.key === 'Escape' && (focus.picked = null)} />
 
-{#if boundary.length >= 3}
+{#if boundary.length >= 2}
   <Group {...Geometry.world(plane.view.scale)} listening={false}>
     <Line
       points={boundary.flatMap(({ x, y }) => [x, y])}
-      closed
+      closed={boundary.length >= 3}
       stroke={plane.colors.accent}
       strokeWidth={1.5}
       dash={[4, 3]}

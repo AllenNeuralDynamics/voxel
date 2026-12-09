@@ -69,7 +69,7 @@
         here && 'bg-element-selected hover:bg-element-selected'
       ]}
     >
-      <span class="min-w-0 flex-1 truncate">{displayName(id)}</span>
+      <span class="min-w-0 flex-1 truncate">{id}</span>
       <span class="shrink-0 text-sm text-fg-muted">{kind}</span>
     </a>
   </li>
@@ -87,7 +87,7 @@
       {#each groups as group, index (group.node)}
         {#if groups.length > 1}
           <h2 class={['mb-1 text-sm text-fg-muted', index > 0 && 'mt-4']}>
-            {group.node === null ? 'The station' : displayName(group.node)}
+            {group.node === null ? 'The station' : group.node}
           </h2>
         {/if}
         <ul class="flex flex-col gap-px">

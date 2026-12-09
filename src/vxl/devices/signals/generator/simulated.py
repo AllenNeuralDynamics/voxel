@@ -24,8 +24,8 @@ class SimulatedGenerator(Generator):
         super().__init__(device_id=device_id)
         self._hub = hub
         self._wiring = wiring
-        if wiring is not None:
-            wiring.register(self)
+        if wiring is not None:  # the wiring may run on its own thread already, so join it on that thread
+            wiring.call_soon(lambda: wiring.register(self))
         self._armed: Cycle | None = None
         self._ends_at: float | None = None
         self._running = False

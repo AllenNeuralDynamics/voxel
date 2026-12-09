@@ -110,7 +110,7 @@
     return () => (stale = true);
   });
   $effect(() => {
-    const [id, open, view, pixels] = [profileId, session, shown, inner];
+    const [id, open, view, pixels] = [profileId, session, shown, columns];
     const asked = Object.entries(timelines).flatMap(([generator, timeline]) =>
       detailParts(timeline, view, pixels).map((part) => ({ generator, part }))
     );
@@ -213,6 +213,8 @@
   const inner = $derived(Math.max(1, width - 2 * INSET));
   const xOf = (t: number): number => INSET + ((t - shown.a) / (shown.b - shown.a)) * inner;
   const tOf = (x: number): number => shown.a + ((x - INSET) / inner) * (shown.b - shown.a);
+  // Traces are drawn in columns and stretched to the plot, so a new width redraws them only past a power of 2.
+  const columns = $derived(2 ** Math.ceil(Math.log2(Math.max(256, inner))));
 
   const ticks = $derived.by(() => {
     const ms = (shown.b - shown.a) * 1e3;
@@ -319,17 +321,19 @@
   const unitPx = $derived(Math.max(29, Math.floor((height - AXIS - groups.length * HEAD) / Math.max(1, unitCount))));
   const overflows = $derived(AXIS + groups.length * HEAD + unitCount * unitPx > height + 1);
 
-  /** The line of 1 lane in its box: held steps, or each pixel's lowest and highest value when zoomed out. */
+  /** The line of 1 lane in its box, in columns: held steps, or each column's lowest and highest value when zoomed out. */
   function tracePath(lane: Lane, trace: Trace, box: number): { d: string; from: number; to: number } {
     const rate = hertz(timelines[lane.generator]?.sample_rate);
-    if (!rate || width <= 0) return { d: '', from: 0, to: 0 };
+    if (!rate) return { d: '', from: 0, to: 0 };
     const dt = 1 / rate;
+    const xOf = (t: number): number => ((t - shown.a) / (shown.b - shown.a)) * columns;
+    const tOf = (x: number): number => shown.a + (x / columns) * (shown.b - shown.a);
     const yOf = (value: number): number => yIn(lane, value, box);
     const k0 = Math.floor(Math.max(0, shown.a) / dt);
     const k1 = Math.ceil(Math.min(shown.b, span) / dt);
     const parts: string[] = [];
     const move = (): string => (parts.length ? 'L' : 'M');
-    if ((shown.b - shown.a) / dt / inner <= 2) {
+    if ((shown.b - shown.a) / dt / columns <= 2) {
       for (let k = k0; k < k1; k++) {
         const range = trace.between(k, k + 1);
         if (!range) continue;
@@ -338,16 +342,15 @@
         if (range[0] !== range[1]) parts.push(`L${x1},${yOf(range[0]).toFixed(1)}`);
       }
     } else {
-      const last = Math.min(width, Math.ceil(xOf(k1 * dt)));
-      for (let x = Math.max(0, Math.floor(xOf(k0 * dt))); x < last; x++) {
+      const last = Math.ceil(xOf(k1 * dt));
+      for (let x = Math.floor(xOf(k0 * dt)); x < last; x++) {
         const from = Math.max(k0, Math.floor(tOf(x) / dt));
         const to = Math.min(k1, Math.max(from + 1, Math.floor(tOf(x + 1) / dt)));
         const range = trace.between(from, to);
         if (range) parts.push(`${move()}${x},${yOf(range[1]).toFixed(1)}L${x},${yOf(range[0]).toFixed(1)}`);
       }
     }
-    const [from, to] = [Math.max(0, xOf(k0 * dt)), Math.min(width, xOf(k1 * dt))];
-    return { d: parts.join(''), from, to };
+    return { d: parts.join(''), from: xOf(k0 * dt), to: xOf(k1 * dt) };
   }
 
   /** Each sample's middle in view, once they are at least 4 px apart and were sent 1 by 1. */
@@ -664,34 +667,44 @@ end and the duration. A grip that is not `shown` appears under the pointer. -->
     <line x1={xOf(at)} x2={xOf(at)} y1="0" y2={box} class="stroke-line-faint" />
   {/each}
   {#if lane.limits}
-    <rect x="0" y="0" {width} height={Math.max(0, yIn(lane, lane.limits[1], box))} fill="url(#{uid}-hatch)" />
+    <rect x="0" y="0" width="100%" height={Math.max(0, yIn(lane, lane.limits[1], box))} fill="url(#{uid}-hatch)" />
     {@const below = yIn(lane, lane.limits[0], box)}
-    <rect x="0" y={below} {width} height={Math.max(0, box - below)} fill="url(#{uid}-hatch)" />
+    <rect x="0" y={below} width="100%" height={Math.max(0, box - below)} fill="url(#{uid}-hatch)" />
   {/if}
   {#if !lane.digital && lane.low < 0 && lane.high > 0}
-    <line x1="0" x2={width} y1={yIn(lane, 0, box)} y2={yIn(lane, 0, box)} class="stroke-line-faint" />
+    <line x1="0" x2="100%" y1={yIn(lane, 0, box)} y2={yIn(lane, 0, box)} class="stroke-line-faint" />
   {/if}
-  {#if lane.sharp}
-    <path
-      d={tracePath(lane, lane.sharp, box).d}
-      fill="none"
-      stroke={lane.color}
-      stroke-opacity="0.5"
-      stroke-dasharray="3 2"
-    />
-  {/if}
-  {#if lane.trace}
-    {@const line = tracePath(lane, lane.trace, box)}
-    {#if lane.digital}
-      {@const base = yIn(lane, lane.low, box)}
-      <path d="{line.d}L{line.to},{base}L{line.from},{base}Z" fill={lane.color} fill-opacity="0.14" />
+  <svg x={INSET} width={inner} height={box} viewBox="0 0 {columns} {box}" preserveAspectRatio="none" overflow="visible">
+    {#if lane.sharp}
+      <path
+        d={tracePath(lane, lane.sharp, box).d}
+        fill="none"
+        stroke={lane.color}
+        stroke-opacity="0.5"
+        stroke-dasharray="3 2"
+        vector-effect="non-scaling-stroke"
+      />
     {/if}
-    <path d={line.d} fill="none" stroke={lane.color} stroke-width={on ? 1.5 : 1.15} stroke-linejoin="round" />
-    {#if Prefs.timingSamples.get()}
-      {#each dotsOf(lane, box) as dot, index (index)}
-        <circle cx={dot.x} cy={dot.y} r="1.5" fill={lane.color} />
-      {/each}
+    {#if lane.trace}
+      {@const line = tracePath(lane, lane.trace, box)}
+      {#if lane.digital}
+        {@const base = yIn(lane, lane.low, box)}
+        <path d="{line.d}L{line.to},{base}L{line.from},{base}Z" fill={lane.color} fill-opacity="0.14" />
+      {/if}
+      <path
+        d={line.d}
+        fill="none"
+        stroke={lane.color}
+        stroke-width={on ? 1.5 : 1.15}
+        stroke-linejoin="round"
+        vector-effect="non-scaling-stroke"
+      />
     {/if}
+  </svg>
+  {#if lane.trace && Prefs.timingSamples.get()}
+    {#each dotsOf(lane, box) as dot, index (index)}
+      <circle cx={dot.x} cy={dot.y} r="1.5" fill={lane.color} />
+    {/each}
   {/if}
   {#if on && editable && lane.signal && WINDOWED.has(lane.signal.kind)}
     {@const window = renders[lane.generator]?.windows[lane.wire.name]}
@@ -740,7 +753,7 @@ end and the duration. A grip that is not `shown` appears under the pointer. -->
 >
   {#snippet view()}
     {#if profile && generators.length === 0}
-      <div class="grid h-full place-items-center text-sm text-fg-muted">This profile plays no timeline.</div>
+      <div class="grid h-full place-items-center text-sm text-fg-muted">No timeline</div>
     {:else}
       <ContextMenu.Root>
         <ContextMenu.Trigger>
@@ -801,9 +814,9 @@ end and the duration. A grip that is not `shown` appears under the pointer. -->
                   >
                     <button
                       type="button"
-                      class={['truncate px-3 text-left font-medium', problems.length > 0 && 'text-danger']}
+                      class={['truncate px-3 text-left font-medium', problems.length > 0 && 'text-danger-fg']}
                       aria-pressed={on}
-                      onclick={() => pick(group.generator)}>{displayName(group.generator)}</button
+                      onclick={() => pick(group.generator)}>{group.generator}</button
                     >
                     <svg
                       class="min-w-0 overflow-hidden"
@@ -850,8 +863,8 @@ end and the duration. A grip that is not `shown` appears under the pointer. -->
                       <button
                         type="button"
                         class={[
-                          'truncate px-3 text-left font-mono',
-                          lane.problems.length > 0 ? 'text-danger' : lane.signal ? 'text-fg' : 'text-fg-faint'
+                          'truncate px-3 text-left',
+                          lane.problems.length > 0 ? 'text-danger-fg' : lane.signal ? 'text-fg' : 'text-fg-faint'
                         ]}
                         aria-pressed={laneOn}
                         onclick={() => pick(group.generator, lane.wire.name)}>{lane.wire.name}</button
@@ -935,7 +948,7 @@ end and the duration. A grip that is not `shown` appears under the pointer. -->
 
 {#snippet problemLines(problems: Problem[])}
   {#each problems as problem (problem.code + problem.loc.join('.'))}
-    <p class={['text-sm', problem.level === 'warning' ? 'text-warning' : 'text-danger']}>{problem.msg}</p>
+    <p class={['text-sm', problem.level === 'warning' ? 'text-warning-fg' : 'text-danger-fg']}>{problem.msg}</p>
   {/each}
 {/snippet}
 
@@ -946,8 +959,7 @@ end and the duration. A grip that is not `shown` appears under the pointer. -->
     {#snippet heading()}
       <a
         class="hover:underline"
-        href={selection.href(instrument?.name ?? '', `devices/${encodeURIComponent(generator)}`)}
-        >{displayName(generator)}</a
+        href={selection.href(instrument?.name ?? '', `devices/${encodeURIComponent(generator)}`)}>{generator}</a
       >
     {/snippet}
     {#snippet trailing()}<span class="text-sm text-fg-muted">Signal generator</span>{/snippet}
@@ -988,11 +1000,11 @@ end and the duration. A grip that is not `shown` appears under the pointer. -->
               {@const signal = timeline.signals[wire.name]}
               <tr>
                 <td>
-                  <button type="button" class="font-mono hover:underline" onclick={() => pick(generator, wire.name)}
+                  <button type="button" class="hover:underline" onclick={() => pick(generator, wire.name)}
                     >{wire.name}</button
                   >
                 </td>
-                <td class={signal ? '' : 'text-fg-muted'}>{signal ? displayName(signal.kind) : 'None'}</td>
+                <td class={signal ? '' : 'text-fg-faint'}>{signal ? displayName(signal.kind) : '–'}</td>
               </tr>
             {/each}
           </tbody>
@@ -1069,7 +1081,7 @@ end and the duration. A grip that is not `shown` appears under the pointer. -->
   <Section>
     {#snippet heading()}
       <a
-        class="font-mono hover:underline"
+        class="hover:underline"
         href={selection.href(instrument?.name ?? '', `wires?wire=${encodeURIComponent(`${generator}.${wire.name}`)}`)}
         >{wire.name}</a
       >
@@ -1195,9 +1207,11 @@ end and the duration. A grip that is not `shown` appears under the pointer. -->
               <td>
                 {#if !end}
                   <Button
-                    variant="ghost"
+                    variant="quiet"
                     size="icon-sm"
+                    class="text-fg-muted hover:text-danger-fg"
                     aria-label="Remove the point"
+                    title="Remove the point"
                     disabled={!editable}
                     onclick={() => save(points.filter((_, at) => at !== index))}
                   >
@@ -1271,9 +1285,11 @@ end and the duration. A grip that is not `shown` appears under the pointer. -->
                 {/each}
                 <td>
                   <Button
-                    variant="ghost"
+                    variant="quiet"
                     size="icon-sm"
+                    class="text-fg-muted hover:text-danger-fg"
                     aria-label="Remove the row"
+                    title="Remove the row"
                     disabled={!editable || rows.length <= 2}
                     onclick={() => save({ rows: rows.filter((_, at) => at !== index) })}
                   >

@@ -8,7 +8,6 @@
   import type { LiveLayer, LiveSourceHeader } from '$lib/features/live-view/protocol';
   import { Prefs } from '$lib/ui/prefs';
   import { Button, Select } from '@voxel/kit';
-  import { displayName } from '@voxel/kit/format';
   import { Pause, Play } from '@voxel/kit/icons';
 
   import type { PageLink } from './live-dock.svelte';
@@ -275,13 +274,13 @@
             <span
               role="rowheader"
               class="flex min-w-0 items-center gap-2 @max-[26rem]/stream:basis-full"
-              title={displayName(camera.id)}
+              title={camera.id}
             >
               <span class="flex w-5 shrink-0 justify-center"
                 >{#if overview}{@render imageMap(overview, detail, tint)}{/if}</span
               >
               <a {...pageLink(`devices/${encodeURIComponent(camera.id)}`)} class="truncate hover:underline"
-                >{displayName(camera.id)}</a
+                >{camera.id}</a
               >
             </span>
             <span
@@ -310,7 +309,7 @@
           </div>
           {#if open}
             <dl
-              class="col-span-5 grid grid-cols-[4.5rem_auto_minmax(4rem,1fr)] items-center gap-x-2 gap-y-0.5 px-2.5 pb-1.5 @max-[32rem]/stream:grid-cols-[4.5rem_minmax(4rem,1fr)]"
+              class="col-span-5 grid grid-cols-[fit-content(12rem)_auto_minmax(4rem,1fr)] items-center gap-x-2 gap-y-0.5 px-2.5 pb-1.5 @max-[32rem]/stream:grid-cols-[fit-content(12rem)_minmax(4rem,1fr)]"
             >
               {#each [['overview', 'Overview', overview], ['viewport', 'Detail', detail]] as const as [layer, label, header] (layer)}
                 {@const times = liveView.arrivals.of(camera.id, layer as LiveLayer)}

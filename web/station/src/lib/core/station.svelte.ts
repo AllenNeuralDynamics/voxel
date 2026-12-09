@@ -2,7 +2,7 @@ import { untrack } from 'svelte';
 
 import { Client, type ClientOptions, type Unsub } from './client.svelte';
 import { Instrument } from './instrument.svelte';
-import type { AcquisitionQuery, AcquisitionRecord, AcquisitionSummary, Page } from './records';
+import type { AcquisitionQuery, AcquisitionRecord, AcquisitionSummary, ImageStatus, Page } from './records';
 import { InstrumentSession } from './session.svelte';
 import { SpimInstrument, SpimSession, type StorageSpec } from './spim.svelte';
 import { Topics } from './topics.svelte';
@@ -23,7 +23,9 @@ export interface RunVisit {
   task: string;
   profile: string;
   result?: 'completed' | 'failed' | 'cancelled' | 'interrupted' | 'skipped' | null;
-  channels: Record<string, Record<string, { transform: ImageTransform }>>;
+  channels: Record<string, Record<string, { transform: ImageTransform; status?: ImageStatus }>>;
+  /** The frames done and planned, for the camera furthest behind. */
+  progress?: [done: number, planned: number];
 }
 
 /** A run as the station's `acquisition.*` topics give it. */
@@ -42,7 +44,7 @@ interface Kind {
 
 /** Keyed by the config's `target`. */
 const KINDS: Record<string, Kind> = {
-  'vxl_instruments.spim.Microscope': { instrument: SpimInstrument, session: SpimSession }
+  'vxl_spim.Microscope': { instrument: SpimInstrument, session: SpimSession }
 };
 const PLAIN: Kind = { instrument: Instrument, session: InstrumentSession };
 
@@ -122,6 +124,18 @@ export class Station {
         .flatMap((index) => this.topics.get<RunVisit>(`acquisition.visits.${index}`) ?? [])
     };
   });
+
+  /** What volume `index` of the newest run does now: undefined once it ended. */
+  runStep(index: number): 'Preparing' | 'Scanning' | 'Saving' | undefined {
+    const visit = this.lastRun?.visits[index];
+    if (!visit || visit.result) return undefined;
+    const statuses = Object.values(visit.channels).flatMap((cameras) =>
+      Object.values(cameras).map((image) => image.status)
+    );
+    if (statuses.includes('pending')) return 'Preparing';
+    if (statuses.includes('collecting')) return 'Scanning';
+    return 'Saving';
+  }
   readonly session: InstrumentSession | null = $derived.by(() => {
     if (!this.#sessionId || !this.#sessionName) return null;
     const kind = KINDS[this.#target ?? ''] ?? PLAIN;

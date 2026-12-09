@@ -144,7 +144,7 @@ class InstrumentView[C: InstrumentConfig, S: InstrumentState](FrozenModel):
     history: HistoryState
     active_profile: ProfileId
     power_mode: PowerMode
-    activities: tuple[ActivityInfo, ...]
+    activities: tuple[SerializeAsAny[ActivityInfo], ...]
     devices: dict[DeviceId, DeviceView]
     remote_stores: dict[str, Remote]
     live: LiveView

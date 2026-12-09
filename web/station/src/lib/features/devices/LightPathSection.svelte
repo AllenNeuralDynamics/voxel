@@ -1,7 +1,6 @@
 <script lang="ts">
   import { getInstrumentSelection } from '$lib/context.svelte';
   import { Section } from '@voxel/kit';
-  import { displayName } from '@voxel/kit/format';
 
   let { id }: { id: string } = $props();
 
@@ -12,11 +11,9 @@
 
 {#snippet component(name: string)}
   {#if instrument?.deviceConfigs[name] || instrument?.config?.parts[name]}
-    <a class="hover:underline" href={selection.href(instrument.name, `devices/${encodeURIComponent(name)}`)}
-      >{displayName(name)}</a
-    >
+    <a class="hover:underline" href={selection.href(instrument.name, `devices/${encodeURIComponent(name)}`)}>{name}</a>
   {:else}
-    {displayName(name)}
+    {name}
   {/if}
 {/snippet}
 
@@ -26,8 +23,8 @@
 
 <Section heading="Light path">
   {#if place}
-    <div class="frame-tinted">
-      <table class="table-lined table-fixed [&_td:first-child]:w-[10rem]">
+    <div class="table-labels frame-tinted">
+      <table class="table-lined table-fixed">
         <tbody>
           <tr><td>Side</td><td>{place.side === 'excitation' ? 'Excitation' : 'Detection'}</td></tr>
           <tr><td>Serves</td><td>{@render list(place.serves)}</td></tr>

@@ -1,30 +1,5 @@
 """Thorlabs PM100-series SCPI power meter over VISA.
 
-Install vxl-drivers[thorlabs-power-meter] and a working VISA backend. The meter
-needs a compatible power sensor and its USBTMC/VISA interface, not a TLPM-only
-USB driver. Hardware compatibility remains to be verified on the installed setup.
-
-Example entry in a rig's devices mapping (replace the resource address)::
-
-    meter:
-      target: vxl_drivers.power_meters.thorlabs.ThorlabsPowerMeter
-      init:
-        resource: USB0::0x1313::0x8078::YOUR_SERIAL::INSTR
-        timeout_s: 2.0
-      defaults:
-        wavelength: 561
-        averaging_count: 10
-        autorange: true
-
-The optional visa_library argument selects the PyVISA backend. Construction
-selects absolute power in watts and disables delta mode; other sensor corrections
-are retained. Keep the sensor attached and avoid external reconfiguration during use.
-
-Transactions are serialized and check SCPI errors. A nonfinite value, an overflow
-sentinel, or a questionable status gives no reading. Optical settling belongs to the caller;
-increase timeout_s if instrument averaging requires it. Closing releases only this
-instrument, preserving PyVISA's shared manager and other devices' connections.
-
 Command reference: https://github.com/clade/ThorlabsPM100/blob/master/ThorlabsPM100/ThorlabsPM100.py
 """
 

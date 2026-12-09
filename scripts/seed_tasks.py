@@ -10,8 +10,8 @@ import asyncio
 import json
 from typing import TYPE_CHECKING, Any
 
-from vxl_instruments.spim.instrument import Microscope, SPIMView
-from vxl_instruments.spim.task import SPIMTask
+from vxl_spim.instrument import Microscope, SPIMView
+from vxl_spim.task import SPIMTask
 
 from vxl.station.config import StationConfig
 from vxl.station.station import AnyInstrument, Station

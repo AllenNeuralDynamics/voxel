@@ -4,7 +4,6 @@
   import { getInstrumentSelection, getShownProfile, getVoxelStation, useAppBar } from '$lib/context.svelte';
   import { SpimSession } from '$lib/core/spim.svelte';
   import { Button, DropdownMenu } from '@voxel/kit';
-  import { displayName } from '@voxel/kit/format';
   import { Check, RefreshCw } from '@voxel/kit/icons';
 
   /**
@@ -30,7 +29,7 @@
   }
 
   function profileLabel(id: string): string {
-    return instrument?.state.profile(id)?.label || displayName(id);
+    return instrument?.state.profile(id)?.label || id;
   }
 
   function activateProfile(): void {

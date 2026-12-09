@@ -1,5 +1,4 @@
 import { createRequire } from 'node:module';
-import { posix } from 'node:path';
 
 import { Marked, Renderer, type Token, type Tokens } from 'marked';
 import { type BundledLanguage, createHighlighter, type Highlighter, type ThemeRegistrationRaw } from 'shiki';
@@ -63,14 +62,18 @@ export async function prepareMarkdown(): Promise<void> {
   shiki ??= await createHighlighter({ themes: [THEME], langs: LANGUAGES });
 }
 
-export function renderMarkdown(body: string, folder: string, options: { api: boolean; highlight: boolean }) {
+export function renderMarkdown(
+  body: string,
+  resolveLink: (target: string) => string,
+  options: { api: boolean; highlight: boolean }
+) {
   const { api, highlight } = options;
   const title = /^# (.+)$/m.exec(body)?.[1]?.trim() ?? '';
   const headings: Heading[] = [];
   const ids = new Set<string>();
   const marked = new Marked({
     walkTokens: (token: Token) => {
-      if (token.type === 'link') token.href = href(token.href, folder);
+      if (token.type === 'link') token.href = resolveLink(token.href);
     },
     renderer: {
       ...(api
@@ -144,17 +147,6 @@ function prompts(text: string): string {
     !line.trim() || line.trimStart().startsWith('#') || lines[index - 1]?.trimEnd().endsWith('\\') ? '' : '$'
   );
   return `<code class="code-prompt" aria-hidden="true">${marks.join('\n')}</code>`;
-}
-
-/** The page address of a link to a `.md` file, relative to `folder`; any other link as it is. */
-export function href(href: string, folder: string): string {
-  const [path = '', hash] = href.split('#');
-  if (!path.endsWith('.md') || /^[a-z]+:/i.test(path)) return href;
-  const page = posix
-    .normalize(posix.join(folder, path))
-    .replace(/\.md$/, '')
-    .replace(/(^|\/)index$/, '');
-  return `/${page}${hash ? `#${hash}` : ''}`;
 }
 
 /** The words of a page's HTML, without tags. */

@@ -1,3 +1,4 @@
+import { LinearAxis } from './device.svelte';
 import { Instrument } from './instrument.svelte';
 import { InstrumentSession } from './session.svelte';
 import type {
@@ -44,6 +45,11 @@ export interface SpimProfile extends Profile {
 export type Point = Partial<Record<SpecimenAxis, number>>;
 
 export type OutlineKind = 'bounding_box' | 'convex_hull' | 'explicit_points';
+export const OUTLINE_LABELS: Record<OutlineKind, string> = {
+  bounding_box: 'Bounding box',
+  convex_hull: 'Convex hull',
+  explicit_points: 'Points'
+};
 
 /** `bounds` is the span, in µm, on the axis the outline does not name. */
 export interface Region {
@@ -183,6 +189,9 @@ export interface RemoteStore {
 }
 
 export class SpimSession extends InstrumentSession<SpimInstrument> {
+  // A new task's depth on the scan axis when no other task gives one.
+  static readonly #DEPTH_UM = 100;
+
   override updateProfile(id: string, fields: SpimProfileFields): Promise<void> {
     return super.updateProfile(id, fields);
   }
@@ -246,18 +255,50 @@ export class SpimSession extends InstrumentSession<SpimInstrument> {
   }
 
   /**
-   * A new task with the defaults' settings, the active profile and a free `task_<n>` id. `points` are on the 2 tiled
-   * axes; `bounds` is the span on the scan axis. Undefined until the state and a profile are known.
+   * A new task of `kind` at the stage position `at`, with the defaults' settings, the active profile and a free
+   * `task_<n>` id. A bounding box starts as 1 capture of the active profile around `at` when that fits in the specimen
+   * range, and every other outline as `at` alone. The scan axis starts at `at`, as deep as the last task. Undefined
+   * until the state and a profile are known, and when `at` lies outside the specimen range.
    */
-  draftTask(kind: OutlineKind, points: Point[], bounds: [number, number]): Omit<SpimTask, 'metadata'> | undefined {
+  draftTask(kind: OutlineKind, at: Partial<Record<SpecimenAxis, number>>): Omit<SpimTask, 'metadata'> | undefined {
     const state = this.instrument.state;
+    const config = this.instrument.config;
     const defaults = state.get('task');
     const profile = this.activeProfile ?? state.profileIds[0];
-    if (!defaults || profile === undefined) return undefined;
-    const taken = new Set((state.get('plan') ?? []).map((task) => task.id));
+    if (!config || !defaults || profile === undefined) return undefined;
+    const scan = config.scan.axis;
+    const [a, b] = (['x', 'y', 'z'] as SpecimenAxis[]).filter((axis) => axis !== scan);
+    const [atA, atB, start] = [at[a], at[b], at[scan]];
+    if (atA === undefined || atB === undefined || start === undefined) return undefined;
+    const fits = (point: Point) =>
+      [a, b].every((axis) => {
+        const range = config.stage[axis].specimen ?? this.device(config.stage[axis].device, LinearAxis)?.limits;
+        const value = point[axis] ?? 0;
+        return !range || (value >= Math.min(...range) && value <= Math.max(...range));
+      });
+    const center = { [a]: atA, [b]: atB };
+    if (!fits(center)) return undefined;
+    const [spanA, spanB] = [this.newTaskTile?.[a], this.newTaskTile?.[b]];
+    const box =
+      spanA && spanB
+        ? [
+            { [a]: atA + spanA[0], [b]: atB + spanB[0] },
+            { [a]: atA + spanA[1], [b]: atB + spanB[1] }
+          ]
+        : undefined;
+    const points = kind === 'bounding_box' && box?.every(fits) ? box : [center];
+    const plan = state.get('plan') ?? [];
+    const last = plan.at(-1)?.region.bounds;
+    const depth = last ? Math.abs(last[1] - last[0]) : SpimSession.#DEPTH_UM;
+    const taken = new Set(plan.map((task) => task.id));
     let n = taken.size + 1;
     while (taken.has(`task_${n}`)) n += 1;
-    return { ...defaults, id: `task_${n}`, profiles: [profile], region: { outline: { kind, points }, bounds } };
+    return {
+      ...defaults,
+      id: `task_${n}`,
+      profiles: [profile],
+      region: { outline: { kind, points }, bounds: [start, start + depth] }
+    };
   }
 
   /** Added at the end of the plan, as 1 edit. */
