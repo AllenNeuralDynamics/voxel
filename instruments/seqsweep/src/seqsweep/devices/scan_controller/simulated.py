@@ -16,14 +16,14 @@ class SimulatedScanController(ScanController):
 
     def __init__(
         self,
-        uid: str,
+        device_id: str,
         *,
         move_velocity_mm_s: float,
         motion_timeout_s: float = 60.0,
         time_scale: float = 1.0,
         home_mm: tuple[float, float] = (0.0, 0.0),
     ) -> None:
-        super().__init__(uid, move_velocity_mm_s=move_velocity_mm_s, motion_timeout_s=motion_timeout_s)
+        super().__init__(device_id, move_velocity_mm_s=move_velocity_mm_s, motion_timeout_s=motion_timeout_s)
         self._time_scale = time_scale
         self._home_mm = home_mm
         self._x_mm, self._y_mm = home_mm
