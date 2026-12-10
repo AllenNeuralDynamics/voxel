@@ -1,9 +1,12 @@
 import asyncio
 import shutil
+import socket
 import sys
 import tempfile
 from contextlib import suppress
 from pathlib import Path
+
+import zmq
 
 from rigup.config import NodeConfig
 from rigup.device._loop import CLOSE_GRACE
@@ -17,7 +20,9 @@ from ._transport import TransportNode
 class SubprocessNode(TransportNode):
     """Node in a child process that the rig spawns and ends.
 
-    Without a configured address it uses IPC in a temporary directory, so concurrent rigs never share a port.
+    Without a configured address it uses IPC in a temporary directory, so concurrent rigs never share a port. Where
+    ZeroMQ has no IPC (its Windows builds), it uses 2 free ports on ``127.0.0.1`` instead, which only this computer
+    reaches.
     """
 
     def __init__(self, node_id: str, config: NodeConfig) -> None:
@@ -30,8 +35,11 @@ class SubprocessNode(TransportNode):
     async def open(self) -> None:
         address = self._resolve_address()
 
-        # The daemon binds on every interface for TCP; an IPC path is the same on both sides.
-        bind_addr = address.as_bind().rpc_addr if isinstance(address, TCPAddress) else address.rpc_addr
+        # The daemon binds a configured TCP port on every interface, and a port picked here on 127.0.0.1 only; an IPC
+        # path is the same on both sides.
+        bind_addr = address.rpc_addr
+        if isinstance(address, TCPAddress) and self._config.address:
+            bind_addr = address.as_bind().rpc_addr
         # The daemon expects the IPC base path, without the .rpc suffix.
         if isinstance(address, IPCAddress):
             bind_addr = f"ipc://{address.path}"
@@ -99,5 +107,27 @@ class SubprocessNode(TransportNode):
             if not isinstance(addr, TCPAddress | IPCAddress):
                 raise ValueError(f"SubprocessNode requires TCP or IPC address, got {type(addr).__name__}")
             return addr
+        if not zmq.has("ipc"):
+            return TCPAddress(host="127.0.0.1", rpc_port=_free_port_pair())
         ipc_dir = tempfile.mkdtemp(prefix=f"rigup-{self.node_id}-")
         return IPCAddress(path=f"{ipc_dir}/sock")
+
+
+def _free_port_pair() -> int:
+    """A free port on 127.0.0.1 whose next port is free too: the daemon streams on the port after its RPC port.
+
+    Another program can still take either port before the daemon binds it; the daemon then exits, and ``open`` fails.
+    """
+    for _ in range(100):
+        with socket.socket() as rpc:
+            rpc.bind(("127.0.0.1", 0))
+            port = rpc.getsockname()[1]
+            if port == 65535:  # the highest port has no next port
+                continue
+            with socket.socket() as pub:
+                try:
+                    pub.bind(("127.0.0.1", port + 1))
+                except OSError:
+                    continue
+                return port
+    raise OSError("Found no 2 free consecutive ports on 127.0.0.1")

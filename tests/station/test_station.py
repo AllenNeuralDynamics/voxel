@@ -1,4 +1,4 @@
-import datetime
+import datetime as dt
 import logging
 from collections.abc import AsyncIterator
 from pathlib import Path, PurePosixPath
@@ -151,7 +151,7 @@ async def test_opening_the_station_keeps_its_log_and_ends_acquisitions_left_open
         id=uuid4(),
         operator="ana",
         host="rig",
-        created_at=datetime.datetime.now(tz=datetime.UTC),
+        created_at=dt.datetime.now(tz=dt.UTC),
         storage=StorageSpec(),
         folder=PurePosixPath("runs/1"),
         instrument_config={"id": "bench"},

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-import datetime
+import datetime as dt
 import enum
 from dataclasses import dataclass
 from pathlib import Path
@@ -10,7 +10,7 @@ from pydantic import BaseModel
 from rigup.device import Device
 from rigup.interface import action, integer, query, stream
 
-EPOCH = datetime.datetime(2000, 1, 1, tzinfo=datetime.UTC)
+EPOCH = dt.datetime(2000, 1, 1, tzinfo=dt.UTC)
 
 
 class Color(enum.Enum):
@@ -47,7 +47,7 @@ class FD(Device, kind="fd"):
         self,
         p: Path = Path("data"),
         c: Color = Color.RED,
-        when: datetime.datetime = EPOCH,
+        when: dt.datetime = EPOCH,
         lit: Literal["a", "b"] = "a",
         raw: bytes = b"",
         td: TD | None = None,

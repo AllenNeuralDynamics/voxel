@@ -40,7 +40,7 @@ from vxl.devices.camera import (
     TriggerPolarity,
 )
 
-DEFAULT_PIXEL_SIZE_UM = Vec2D(y=1.0, x=1.0)
+DEFAULT_PIXEL_SIZE_UM = Vec2D(y=3.76, x=3.76)
 
 
 @thread_safe_singleton

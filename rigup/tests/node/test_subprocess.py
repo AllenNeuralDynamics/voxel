@@ -33,6 +33,7 @@ async def test_a_subprocess_node_runs_device_commands(node: SubprocessNode) -> N
 async def test_a_killed_node_process_fails_pending_calls_at_once(node: SubprocessNode) -> None:
     assert node._process is not None
     node._process.kill()
+    await node._process.wait()  # on Windows the venv launcher dies first, and the node a moment after it
 
     began = time.monotonic()
     with pytest.raises(ConnectionError):

@@ -1,7 +1,7 @@
 """Tests for the station as feed topics: what goes out when the station changes."""
 
 import asyncio
-import datetime
+import datetime as dt
 import logging
 from collections.abc import AsyncIterator
 from pathlib import Path, PurePosixPath
@@ -108,7 +108,7 @@ async def test_a_saved_acquisition_publishes_only_the_fields_and_visits_that_cha
         id=uuid4(),
         operator="ana",
         host="rig",
-        created_at=datetime.datetime.now(tz=datetime.UTC),
+        created_at=dt.datetime.now(tz=dt.UTC),
         storage=StorageSpec(),
         folder=PurePosixPath("runs/1"),
         instrument_config={"id": "bench"},
@@ -133,13 +133,13 @@ async def test_a_saved_acquisition_publishes_only_the_fields_and_visits_that_cha
 
 
 async def test_the_newest_stored_acquisition_is_shown_and_an_older_save_does_not_replace_it(station: Station) -> None:
-    now = datetime.datetime.now(tz=datetime.UTC)
+    now = dt.datetime.now(tz=dt.UTC)
     older, newer = (
         Acquisition(
             id=uuid4(),
             operator="ana",
             host="rig",
-            created_at=now - datetime.timedelta(hours=hours),
+            created_at=now - dt.timedelta(hours=hours),
             storage=StorageSpec(),
             folder=PurePosixPath(f"runs/{hours}"),
             instrument_config={"id": "bench"},

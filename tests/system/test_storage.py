@@ -1,4 +1,4 @@
-import datetime
+import datetime as dt
 from pathlib import PurePosixPath
 
 import pytest
@@ -87,7 +87,7 @@ def test_describe_staged_object_dataset_location_uses_destination(monkeypatch, t
     )
 
 
-_STARTED = datetime.datetime(2026, 11, 30, 15, 10, 0, tzinfo=datetime.UTC)
+_STARTED = dt.datetime(2026, 11, 30, 15, 10, 0, tzinfo=dt.UTC)
 
 
 @pytest.mark.parametrize(

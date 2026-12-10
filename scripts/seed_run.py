@@ -7,7 +7,7 @@ restarts, since the records tell only the process that saved it."""
 
 import argparse
 import asyncio
-import datetime
+import datetime as dt
 import platform
 import uuid
 from pathlib import PurePosixPath
@@ -20,7 +20,7 @@ from vxl.settings import VoxelSettings
 from vxl.station.station import AnyInstrument, Station
 from vxl.storage import StorageSpec
 
-_VISIT = datetime.timedelta(minutes=2)
+_VISIT = dt.timedelta(minutes=2)
 _DONE = 2 / 3
 
 
@@ -59,8 +59,8 @@ class RunSeeder:
         volumes = instrument._plan.value.volumes
         if not volumes:
             return None
-        created = datetime.datetime.now(tz=datetime.UTC) - datetime.timedelta(hours=2)
-        started = created + datetime.timedelta(minutes=1)
+        created = dt.datetime.now(tz=dt.UTC) - dt.timedelta(hours=2)
+        started = created + dt.timedelta(minutes=1)
         done = int(len(volumes) * _DONE)
         visits: list[Visit] = []
         for index, volume in enumerate(volumes):
@@ -92,7 +92,7 @@ class RunSeeder:
         return acquisition.ended("failed", started + (done + 1) * _VISIT, [failure])
 
     @staticmethod
-    def _ended(visit: Visit, begin: datetime.datetime, result: str, share: float) -> Visit:
+    def _ended(visit: Visit, begin: dt.datetime, result: str, share: float) -> Visit:
         """The visit run from ``begin`` for 1 visit's time, with ``share`` of each image's frames collected."""
         end = begin + _VISIT
         images = {

@@ -1,3 +1,4 @@
+import sys
 from pathlib import Path
 
 import pytest
@@ -47,6 +48,7 @@ def test_session_opens_devices_that_share_an_open_wiring_one_after_another(tmp_p
         assert session.close() == {}
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="No readline on Windows, so no devices-history")
 def test_the_devices_shell_reads_sets_and_refuses_values(tmp_path: Path) -> None:
     vxl(tmp_path, "setup", "--station", "--station-name", "rig-5", "--no-input")
     vxl(tmp_path, "instrument", "add", "bench", "--from", "vxl_spim/z-step", "--no-input")

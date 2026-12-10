@@ -1,7 +1,7 @@
 """Where acquisitions write: the storage that a person asks for, the templates that name its folders, the places
 where each image lands, and the space a run needs on each disk."""
 
-import datetime
+import datetime as dt
 import re
 import string
 from collections.abc import Mapping
@@ -136,7 +136,7 @@ class PathTemplate:
         found: Any = values
         for part in name.split("."):
             found = found.get(part) if isinstance(found, Mapping) else None
-        if isinstance(found, datetime.datetime):
+        if isinstance(found, dt.datetime):
             text = found.strftime(spec or self.TIME_FORMAT)
         elif isinstance(found, list | tuple):
             text = "-".join(str(item) for item in found)

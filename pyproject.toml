@@ -120,6 +120,8 @@ project-excludes = [
 # A vendor SDK that is installed only on its rig, and a script's sibling module, which pyrefly does not look for in
 # the script's own folder.
 ignore-missing-imports = ["pco", "voicecoil"]
+# Check as Linux on every machine, so POSIX-only code (signal.SIGKILL, select.kqueue, readline) passes on Windows too.
+python-platform = "linux"
 
 [tool.pyright]
 typeCheckingMode = "standard"

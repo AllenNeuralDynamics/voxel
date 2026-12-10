@@ -7,7 +7,7 @@ loop never names a status. Each change is 1 new revision, saved in the records.
 """
 
 import asyncio
-import datetime
+import datetime as dt
 import logging
 import time
 from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping, Sequence
@@ -38,8 +38,8 @@ _LOG_PAGE_LINES = 10_000
 type _VisitChange = Callable[[Visit], Mapping[str, object]]
 
 
-def _now() -> datetime.datetime:
-    return datetime.datetime.now(tz=datetime.UTC)
+def _now() -> dt.datetime:
+    return dt.datetime.now(tz=dt.UTC)
 
 
 def _failures(error: BaseException, code: AcquisitionIssueCode) -> list[Failure]:

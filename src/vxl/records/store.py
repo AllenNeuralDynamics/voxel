@@ -3,7 +3,7 @@ under ``.voxel/acquisition.json``. File errors are logged after the database com
 ``write_log`` writes ``acquisition.log.jsonl`` in the same folder."""
 
 import asyncio
-import datetime
+import datetime as dt
 import json
 import logging
 import os
@@ -118,7 +118,7 @@ class AcquisitionStore:
         failure = Failure(
             code=AcquisitionIssueCode.ACQUISITION_INTERRUPTED, msg="The station stopped while the acquisition ran."
         )
-        now = datetime.datetime.now(tz=datetime.UTC)
+        now = dt.datetime.now(tz=dt.UTC)
         ended: list[UUID] = []
         for acquisition in await self.list_all():
             if acquisition.result is None:

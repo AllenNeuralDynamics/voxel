@@ -1,5 +1,5 @@
 import asyncio
-import datetime
+import datetime as dt
 import json
 import logging
 import uuid
@@ -37,7 +37,7 @@ def _acquisition(visits: int = 1) -> Acquisition:
         id=uuid.uuid4(),
         operator="ana",
         host="rig",
-        created_at=datetime.datetime.now(tz=datetime.UTC),
+        created_at=dt.datetime.now(tz=dt.UTC),
         storage=StorageSpec(),
         folder=PurePosixPath("runs/1"),
         instrument_config={"id": "exaspim-1"},

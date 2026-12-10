@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-import datetime
+import datetime as dt
 import json
 import logging
 import sys
@@ -64,7 +64,7 @@ class LogEntry(FrozenModel):
     exception: LogException | None = None
 
 
-def unix_time_us(value: datetime.datetime) -> int:
+def unix_time_us(value: dt.datetime) -> int:
     """An aware time as whole microseconds since the Unix epoch."""
     if value.tzinfo is None or value.utcoffset() is None:
         raise ValueError("datetime must be timezone-aware")
@@ -162,7 +162,7 @@ class LogJournal:
     async def append(
         self,
         *,
-        emitted_at: datetime.datetime,
+        emitted_at: dt.datetime,
         level: int,
         logger: str,
         message: str,
@@ -365,7 +365,7 @@ class LogJournal:
                 continue
             if isinstance(item, _DropNotice):
                 pending = _PendingLog(
-                    emitted_at_us=unix_time_us(datetime.datetime.now(tz=datetime.UTC)),
+                    emitted_at_us=unix_time_us(dt.datetime.now(tz=dt.UTC)),
                     level=logging.WARNING,
                     logger=__name__,
                     message=f"Dropped {item.count} log record(s) because the capture queue was full",
@@ -437,7 +437,7 @@ class LogJournal:
         sys.stderr.write(f"{message}: {error!r}\n")
 
     def _append_pending(self, pending: _PendingLog) -> LogEntry:
-        recorded_at_us = unix_time_us(datetime.datetime.now(tz=datetime.UTC))
+        recorded_at_us = unix_time_us(dt.datetime.now(tz=dt.UTC))
         with self._database.transaction() as connection:
             cursor = connection.execute(
                 "INSERT INTO logs "
@@ -567,8 +567,8 @@ class LogJournal:
         exception_json = row["exception_json"]
         return LogEntry(
             seq=row["seq"],
-            emitted_at=datetime.datetime.fromtimestamp(row["emitted_at_us"] / 1_000_000, tz=datetime.UTC),
-            recorded_at=datetime.datetime.fromtimestamp(row["recorded_at_us"] / 1_000_000, tz=datetime.UTC),
+            emitted_at=dt.datetime.fromtimestamp(row["emitted_at_us"] / 1_000_000, tz=dt.UTC),
+            recorded_at=dt.datetime.fromtimestamp(row["recorded_at_us"] / 1_000_000, tz=dt.UTC),
             level=row["level"],
             logger=row["logger"],
             message=row["message"],

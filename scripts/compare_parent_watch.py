@@ -40,13 +40,15 @@ class Child:
             first = os.getppid()
             while os.getppid() == first:  # compare with the first parent, not with 1 (Jupyter's PR #1271)
                 time.sleep(_POLL_S)
-        elif self._way == "kqueue":
+        elif self._way == "kqueue" and sys.platform == "darwin":
             parent = os.getppid()
             queue = select.kqueue()
             watch = select.kevent(parent, select.KQ_FILTER_PROC, select.KQ_EV_ADD, select.KQ_NOTE_EXIT)
             queue.control([watch], 0)
             if os.getppid() == parent:  # the parent may have died before the watch was set
                 queue.control(None, 1, None)
+        elif self._way == "kqueue":
+            return  # no kqueue here: the report says NOT NOTICED
         self._out.write_text(json.dumps({"noticed": time.time()}))
 
     @staticmethod

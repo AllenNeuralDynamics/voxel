@@ -1,6 +1,6 @@
 import asyncio
 import contextvars
-import datetime
+import datetime as dt
 import logging
 import math
 import sys
@@ -210,7 +210,7 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
                 raise RejectedError("The plan has no tasks")
             storage = self._with_store_address(state.storage)
             await asyncio.gather(self._write_failures.refresh(), self._sizings.refresh())
-            started = datetime.datetime.now().astimezone()
+            started = dt.datetime.now().astimezone()
             run_folder, task_folders, folder_problems = self._folders(name, started)
             problems = self._start_errors()
             problems += folder_problems
@@ -258,7 +258,7 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
                 id=uuid.uuid4(),
                 operator=operator,
                 host=self._system.hostname(),
-                created_at=started.astimezone(datetime.UTC),
+                created_at=started.astimezone(dt.UTC),
                 name=name,
                 storage=storage,
                 folder=run_folder,

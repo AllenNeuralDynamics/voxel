@@ -7,7 +7,7 @@ that a server in another language can take its place.
 
 import argparse
 import asyncio
-import datetime
+import datetime as dt
 import http.client
 import json
 import logging
@@ -252,12 +252,12 @@ class History:
     @staticmethod
     def _time(micros: int) -> str:
         """A stored time as ISO 8601 in UTC, as the feed writes times."""
-        moment = datetime.datetime.fromtimestamp(micros / 1_000_000, tz=datetime.UTC)
+        moment = dt.datetime.fromtimestamp(micros / 1_000_000, tz=dt.UTC)
         return moment.isoformat().replace("+00:00", "Z")
 
     @staticmethod
     def _micros(text: str) -> int:
-        moment = datetime.datetime.fromisoformat(text)
+        moment = dt.datetime.fromisoformat(text)
         if moment.tzinfo is None:
             raise ValueError(f"'{text}' has no time zone")
         return int(moment.timestamp() * 1_000_000)

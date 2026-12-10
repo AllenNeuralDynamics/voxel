@@ -100,6 +100,7 @@ def test_a_node_runs_as_a_child_of_vxl_start_at_its_address() -> None:
     assert command[1:] == ["-m", "vxl.cli.start", "camera_2", "tcp://127.0.0.1:5755", "1"]
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows terminate() kills at once: no SIGTERM to ignore")
 def test_a_child_that_does_not_stop_is_killed(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(ChildProcess, "STOP_WAIT_S", 0.2)
     stubborn = "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); print(flush=True); time.sleep(60)"

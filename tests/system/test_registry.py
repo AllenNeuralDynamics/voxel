@@ -5,6 +5,7 @@ import subprocess
 import sys
 from collections.abc import Generator
 from pathlib import Path
+from typing import NamedTuple
 
 import pytest
 
@@ -21,7 +22,7 @@ system = System(MachineSettings(max_ram_fraction=0.5))
 system.registry.join("other")
 budget = system.ram
 budget.reserve("cam_b", weight=float(sys.argv[1]))
-print("ready", flush=True)
+print("ready", system.registry.pid, flush=True)
 if sys.stdin.readline().strip() == "release":
     budget.release("cam_b")
     print("released", flush=True)
@@ -37,16 +38,25 @@ def system(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> System:
     return System(MachineSettings(max_ram_fraction=0.5))
 
 
+class _Other(NamedTuple):
+    """The other process, and the pid it gives: on Windows ``process.pid`` is the venv's launcher, and the
+    interpreter that joins the registry is a child of it."""
+
+    process: subprocess.Popen[str]
+    pid: int
+
+
 @pytest.fixture
-def other(system: System) -> Generator[subprocess.Popen[str]]:
+def other(system: System) -> Generator[_Other]:
     """Another process on the machine that has joined the registry and reserved RAM for ``cam_b`` with weight 1."""
     del system  # the other process inherits its home
     process = subprocess.Popen(
         [sys.executable, "-c", _OTHER_PROCESS, "1"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True
     )
     assert process.stdout is not None
-    assert process.stdout.readline().strip() == "ready"
-    yield process
+    ready, pid = process.stdout.readline().split()
+    assert ready == "ready"
+    yield _Other(process, int(pid))
     process.kill()
     process.wait()
 
@@ -66,7 +76,7 @@ def test_consumers_in_one_process_share_by_weight(system: System) -> None:
 
 @pytest.mark.slow
 def test_two_processes_share_the_budget_and_the_registry_lists_each_with_its_claims(
-    system: System, other: subprocess.Popen[str]
+    system: System, other: _Other
 ) -> None:
     system.registry.join("station")
 
@@ -81,26 +91,26 @@ def test_two_processes_share_the_budget_and_the_registry_lists_each_with_its_cla
 
 
 @pytest.mark.slow
-def test_a_release_in_another_process_gives_its_share_back(system: System, other: subprocess.Popen[str]) -> None:
+def test_a_release_in_another_process_gives_its_share_back(system: System, other: _Other) -> None:
     budget = system.ram
     budget.reserve("cam_a")
-    assert other.stdin is not None
-    assert other.stdout is not None
+    assert other.process.stdin is not None
+    assert other.process.stdout is not None
 
-    other.stdin.write("release\n")
-    other.stdin.flush()
-    assert other.stdout.readline().strip() == "released"
+    other.process.stdin.write("release\n")
+    other.process.stdin.flush()
+    assert other.process.stdout.readline().strip() == "released"
 
     assert budget.reserved("cam_a") == 4 * _GIB
 
 
 @pytest.mark.slow
-def test_a_process_that_dies_loses_its_claims(system: System, other: subprocess.Popen[str]) -> None:
+def test_a_process_that_dies_loses_its_claims(system: System, other: _Other) -> None:
     budget = system.ram
     assert budget.reserve("cam_a") == 2 * _GIB
 
-    other.kill()
-    other.wait()
+    other.process.kill()
+    other.process.wait()
 
     assert budget.reserved("cam_a") == 4 * _GIB
     assert [entry.pid for entry in system.registry.processes()] == [system.registry.pid]

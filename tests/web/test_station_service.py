@@ -1,7 +1,8 @@
 """Tests for the station service: its HTTP operations and its feed, over real sockets on a local port."""
 
 import asyncio
-import datetime
+import datetime as dt
+import errno
 from collections.abc import AsyncIterator
 from contextlib import aclosing
 from pathlib import Path, PurePosixPath
@@ -262,7 +263,7 @@ async def test_a_second_service_of_the_same_station_is_refused_and_ends_no_acqui
         id=uuid4(),
         operator="ana",
         host="rig",
-        created_at=datetime.datetime.now(tz=datetime.UTC),
+        created_at=dt.datetime.now(tz=dt.UTC),
         storage=StorageSpec(),
         folder=PurePosixPath("runs/1"),
         instrument_config={"id": "bench"},
@@ -272,7 +273,8 @@ async def test_a_second_service_of_the_same_station_is_refused_and_ends_no_acqui
     await service.station.records.acquisitions.save(running, write_file=False)
     port = int(service.url.split(":")[2].split("/")[0])
 
-    with pytest.raises(OSError, match="in use"):
+    # Each OS words the message its own way, but each gives the error number.
+    with pytest.raises(OSError, match=rf"\[Errno {errno.EADDRINUSE}\]"):
         await StationService(service.station.settings, port=port).__aenter__()
 
     assert await service.station.records.acquisitions.interrupt_open() == [running.id]

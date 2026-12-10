@@ -3,7 +3,7 @@
 ``acquisition.json`` includes the statuses and visit progress derived from those facts.
 """
 
-import datetime
+import datetime as dt
 from collections.abc import Sequence
 from enum import StrEnum
 from pathlib import PurePosixPath
@@ -225,7 +225,7 @@ class Acquisition(FrozenModel):
         """The next revision, with ``changes`` to its fields, checked as a whole."""
         return self.model_validate({**self.model_dump(), **changes, "revision": self.revision + 1})
 
-    def ended(self, result: AcquisitionResult, at: datetime.datetime, failures: Sequence[Failure] = ()) -> Self:
+    def ended(self, result: AcquisitionResult, at: dt.datetime, failures: Sequence[Failure] = ()) -> Self:
         """The next revision, ended with ``result`` at ``at``. A visit that never started is skipped; a visit still
         open ends cancelled with a cancelled acquisition, interrupted with an interrupted one, and failed otherwise."""
         still_open: VisitResult = (

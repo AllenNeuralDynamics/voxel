@@ -1,7 +1,7 @@
 """Tests for the server, from outside: a small service behind it, and readers and HTTP calls in front of it."""
 
 import asyncio
-import datetime
+import datetime as dt
 import http.client
 import json
 import socket
@@ -254,7 +254,7 @@ async def test_a_data_folder_that_does_not_exist_yet_answers_404(tmp_path: Path)
     assert (status, headers["content-type"]) == (404, "application/problem+json")
 
 
-def _acquisition(created_at: datetime.datetime, instrument: str = "bench") -> Acquisition:
+def _acquisition(created_at: dt.datetime, instrument: str = "bench") -> Acquisition:
     return Acquisition(
         id=uuid4(),
         operator="ana",
@@ -270,10 +270,10 @@ def _acquisition(created_at: datetime.datetime, instrument: str = "bench") -> Ac
 
 @pytest.mark.slow
 async def test_the_history_gives_the_stored_acquisitions_and_log_lines(front: _Front) -> None:
-    acquisition = _acquisition(datetime.datetime.now(tz=datetime.UTC))
+    acquisition = _acquisition(dt.datetime.now(tz=dt.UTC))
     await front.records.acquisitions.save(acquisition, write_file=False)
     line = await front.records.logs.append(
-        emitted_at=datetime.datetime.now(tz=datetime.UTC), level=30, logger="tests.server", message="the laser is warm"
+        emitted_at=dt.datetime.now(tz=dt.UTC), level=30, logger="tests.server", message="the laser is warm"
     )
     station = f"{front.url}/api/stations/s"
 
@@ -310,8 +310,8 @@ async def test_the_history_gives_the_stored_acquisitions_and_log_lines(front: _F
 
 @pytest.mark.slow
 async def test_the_acquisitions_come_in_pages_newest_first_and_by_instrument(front: _Front) -> None:
-    start = datetime.datetime(2026, 1, 1, tzinfo=datetime.UTC)
-    made = [_acquisition(start + datetime.timedelta(minutes=minute)) for minute in range(5)]
+    start = dt.datetime(2026, 1, 1, tzinfo=dt.UTC)
+    made = [_acquisition(start + dt.timedelta(minutes=minute)) for minute in range(5)]
     other = _acquisition(start, instrument="other")
     for acquisition in (*made, other):
         await front.records.acquisitions.save(acquisition, write_file=False)
@@ -323,7 +323,7 @@ async def test_the_acquisitions_come_in_pages_newest_first_and_by_instrument(fro
         page = json.loads((await call(f"{listing}&cursor={cursor}" if cursor else listing))[2])
         seen += [item["id"] for item in page["items"]]
         cursor = page["next_cursor"]
-    since = quote((start + datetime.timedelta(minutes=3)).isoformat())
+    since = quote((start + dt.timedelta(minutes=3)).isoformat())
     late = json.loads((await call(f"{listing}&created_from={since}"))[2])
 
     assert seen == [str(acquisition.id) for acquisition in reversed(made)]
