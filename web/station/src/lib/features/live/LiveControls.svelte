@@ -4,7 +4,7 @@
   import { getVoxelStation } from '$lib/context.svelte';
   import { Dimmable, DiscreteAxis, LinearAxis } from '$lib/core/device.svelte';
   import { SpimSession } from '$lib/core/spim.svelte';
-  import type { Power, TuningKnobView } from '$lib/core/types';
+  import type { Power, TuningKnob } from '$lib/core/types';
   import { Quantity } from '$lib/core/utils/quantity';
   import { LightMap } from '$lib/features/devices/light-map';
   import ChannelDisplayMenu from '$lib/features/live-view/ChannelDisplayMenu.svelte';
@@ -52,7 +52,7 @@
       { key: 'tuning', heading: 'Tuning', devices: [] as string[] }
     ].filter(
       (group) =>
-        group.key === 'channels' || group.devices.length > 0 || (group.key === 'tuning' && session?.tuning.length)
+        group.key === 'channels' || group.devices.length > 0 || (group.key === 'tuning' && profile?.tuning_knobs.length)
     )
   );
 
@@ -265,7 +265,8 @@
 {/snippet}
 
 <!-- 1 number of a timeline, named by the knob; it links to the generator that plays it. -->
-{#snippet knobRow(knob: TuningKnobView)}
+{#snippet knobRow(knob: TuningKnob)}
+  {@const now = session?.tuning[knob.generator]?.[knob.wire]?.[knob.field]}
   {#snippet label()}
     <a
       {...pageLink(
@@ -275,23 +276,23 @@
     >
   {/snippet}
   {#snippet control()}
-    {#if knob.value !== null && knob.bounds}
+    {#if now && 'value' in now}
       <Ruler
         aria-label={knob.label}
-        value={knob.value}
-        min={Math.min(...knob.bounds)}
-        max={Math.max(...knob.bounds)}
-        step={knob.step ?? undefined}
+        value={now.value}
+        min={Math.min(...now.bounds)}
+        max={Math.max(...now.bounds)}
+        step={now.step ?? undefined}
         disabled={locked}
         class="w-full"
         onChange={(next) => session?.setTuningKnob(knob.generator, knob.wire, knob.field, next)}
       />
     {:else}
-      <span class="truncate text-fg-faint" title={knob.problem ?? undefined}>Not available</span>
+      <span class="truncate text-fg-faint" title={now && 'reason' in now ? now.reason : undefined}>Not available</span>
     {/if}
   {/snippet}
   {#snippet reading()}
-    {#if knob.value !== null}{knob.value} {knob.unit}{/if}
+    {#if now && 'value' in now}{now.value} {now.unit}{/if}
   {/snippet}
   {@render row(knob.generator, control, reading, label, false)}
 {/snippet}
@@ -382,7 +383,7 @@
             {/each}
           {:else if group.key === 'tuning'}
             <div class="flex flex-col frame-raised py-1.5">
-              {#each session.tuning as knob (`${knob.generator}/${knob.wire}/${knob.field}`)}
+              {#each profile?.tuning_knobs ?? [] as knob (`${knob.generator}/${knob.wire}/${knob.field}`)}
                 {@render knobRow(knob)}
               {/each}
             </div>

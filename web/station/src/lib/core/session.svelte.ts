@@ -17,7 +17,7 @@ import type {
   MetadataSchema,
   PowerMode,
   StageFollowRule,
-  TuningKnobView,
+  TuningView,
   ProfileDeviceFields,
   ProfileFields,
   SpecimenAxis,
@@ -138,8 +138,9 @@ export class InstrumentSession<I extends Instrument = Instrument> {
     return this.#topics.get<LiveViewInfo>('live');
   }
 
-  get tuning(): TuningKnobView[] {
-    return this.#topics.get<TuningKnobView[]>('tuning') ?? [];
+  /** The number each tuning knob of the active profile turns now. */
+  get tuning(): TuningView {
+    return this.#topics.get<TuningView>('tuning') ?? {};
   }
 
   get activities(): ActivityInfo[] {

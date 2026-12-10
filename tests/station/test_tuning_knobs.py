@@ -12,6 +12,7 @@ from vxlib.issues import Level
 from vxlib.vector import Span
 
 from vxl.errors import NotFoundError, RejectedError
+from vxl.instrument.base import Tuned
 from vxl.instrument.basic import BasicInstrument
 from vxl.instrument.samples import tune
 from vxl.instrument.signals import AnalogWave, DigitalOn, TuningField
@@ -198,25 +199,24 @@ async def test_a_turn_is_refused_while_a_capture_holds_the_store(opened: BasicIn
         await capture.end()
 
 
-async def test_the_view_gives_each_knob_its_number_or_why_it_turns_none(opened: BasicInstrument) -> None:
+async def test_the_view_gives_each_knob_its_number_and_leaves_out_a_saved_problem(opened: BasicInstrument) -> None:
     knobs = [
         TuningKnob(label="Sweep", generator="ao_main", wire="galvo", field="amplitude"),
         TuningKnob(label="Laser", generator="ao_main", wire="laser", field="center"),
     ]
     await opened.update_profile("gfp", tuning_knobs=knobs)
 
-    sweep, laser = opened.view.value.tuning
-    assert (sweep.label, sweep.unit, sweep.problem) == ("Sweep", "V", None)
-    assert sweep.value is not None
-    assert sweep.bounds is not None
-    assert sweep.step is not None
+    tuning = opened.view.value.tuning
+    assert set(tuning["ao_main"]) == {"galvo"}
+    sweep = tuning["ao_main"]["galvo"]["amplitude"]
+    assert isinstance(sweep, Tuned)
+    assert sweep.unit == "V"
     assert sweep.bounds.low <= sweep.value <= sweep.bounds.high
-    assert laser.value is None
-    assert laser.problem is not None
-    assert "has no 'center'" in laser.problem
 
     await opened.set_tuning_knob("ao_main", "galvo", "amplitude", 0.4)
-    assert opened.view.value.tuning[0].value == pytest.approx(0.4)
+    turned = opened.view.value.tuning["ao_main"]["galvo"]["amplitude"]
+    assert isinstance(turned, Tuned)
+    assert turned.value == pytest.approx(0.4)
 
 
 async def test_a_profile_timeline_renders_each_wire_and_an_unknown_one_is_not_found(opened: BasicInstrument) -> None:

@@ -92,19 +92,26 @@ class AcquisitionFolders(FrozenModel):
     tasks: dict[TaskId, str]
 
 
-class TuningKnobView(FrozenModel):
-    """1 tuning knob of the active profile as a screen sees it: the knob, then its value, unit, bounds and step, or
-    ``problem``, why it turns no number now."""
+class Tuned(FrozenModel):
+    """The number a tuning knob turns now, its unit, the bounds the generator can play and its step. A ``None`` step
+    clamps a value to the bounds without rounding it."""
 
-    label: str
-    generator: DeviceId
-    wire: WireName
-    field: TuningField
-    value: float | None = None
-    unit: str | None = None
-    bounds: Span | None = None
-    step: float | None = None
-    problem: str | None = None
+    value: float
+    unit: str
+    bounds: Span
+    step: float | None
+
+
+class Untuned(FrozenModel):
+    """Why a tuning knob turns no number now, for a reason of the running instrument. A reason of the saved state is
+    an alert instead."""
+
+    reason: str
+
+
+type TuningView = dict[DeviceId, dict[WireName, dict[TuningField, Tuned | Untuned]]]
+"""The tuning knobs of the active profile, by generator, wire and field. A knob with a problem in the saved state is
+left out."""
 
 
 class RenderedWire(FrozenModel):
@@ -160,7 +167,7 @@ class InstrumentView[C: InstrumentConfig, S: InstrumentState](FrozenModel):
     metadata_schema: dict[str, Any]
     operation: str | None
     alerts: tuple[Alert, ...]
-    tuning: tuple[TuningKnobView, ...]
+    tuning: TuningView
     storage_checking: bool
 
 
@@ -236,7 +243,7 @@ class Instrument[C: InstrumentConfig, S: InstrumentState, V: InstrumentView = In
         self._planes: Computed[tuple[Plane, ...]] | None = None
         self._boxes: dict[DeviceId, Box | None] = {}
         self._alerts: Computed[tuple[Alert, ...]] | None = None
-        self._tuning: Computed[tuple[TuningKnobView, ...]] | None = None
+        self._tuning: Computed[TuningView] | None = None
         self._view: Computed[V] | None = None
         self._storage_target = Computed[StorageTarget | None](
             self._store, self._stores, fn=self._work_out_storage_target
@@ -793,7 +800,7 @@ class Instrument[C: InstrumentConfig, S: InstrumentState, V: InstrumentView = In
             self._alerts = Computed[tuple[Alert, ...]](*triggers, initial=(), fn=self._work_out_alerts)
         if self._tuning is None:
             triggers = (self._store, self._active_profile, self._hal.device_views)
-            self._tuning = Computed[tuple[TuningKnobView, ...]](*triggers, fn=self._work_out_tuning)
+            self._tuning = Computed[TuningView](*triggers, fn=self._work_out_tuning)
         return {
             "state": self._store,
             "default_state": self._store.default_state,
@@ -810,37 +817,32 @@ class Instrument[C: InstrumentConfig, S: InstrumentState, V: InstrumentView = In
             "storage_checking": self._write_failures.running,
         }
 
-    def _work_out_tuning(self) -> tuple[TuningKnobView, ...]:
+    def _work_out_tuning(self) -> TuningView:
         """Each tuning knob of the active profile, with its number as :func:`~vxl.instrument.samples.tuning` gives
         it. The volts a generator can put out are the ``voltage_range`` it last reported."""
         profile = self._store.value.profiles[self._active_profile.value]
         views = self._hal.device_views.value
-        knobs: list[TuningKnobView] = []
+        knobs: TuningView = {}
         for knob in profile.tuning_knobs:
-            view = TuningKnobView(label=knob.label, generator=knob.generator, wire=knob.wire, field=knob.field)
-            timeline = profile.timelines.get(knob.generator)
+            if (timeline := profile.timelines.get(knob.generator)) is None:
+                continue
             reported = views[knob.generator].props.get("voltage_range") if knob.generator in views else None
-            if timeline is None:
-                knobs.append(view.model_copy(update={"problem": f"The profile has no timeline for '{knob.generator}'"}))
-                continue
             if reported is None or reported.value is None:
-                problem = f"'{knob.generator}' has not reported its voltage range"
-                knobs.append(view.model_copy(update={"problem": problem}))
-                continue
-            try:
-                found = tuning(
-                    timeline,
-                    self._config.wiring.outputs(knob.generator),
-                    wire=knob.wire,
-                    field=knob.field,
-                    volts=Span(*reported.value),
-                )
-            except (ValueError, TypeError) as error:
-                knobs.append(view.model_copy(update={"problem": str(error)}))
-                continue
-            update = {"value": found.value, "unit": found.unit, "bounds": found.bounds, "step": found.step}
-            knobs.append(view.model_copy(update=update))
-        return tuple(knobs)
+                found: Tuned | Untuned = Untuned(reason=f"'{knob.generator}' has not reported its voltage range")
+            else:
+                try:
+                    turned = tuning(
+                        timeline,
+                        self._config.wiring.outputs(knob.generator),
+                        wire=knob.wire,
+                        field=knob.field,
+                        volts=Span(*reported.value),
+                    )
+                except (ValueError, TypeError):
+                    continue
+                found = Tuned(value=turned.value, unit=turned.unit, bounds=turned.bounds, step=turned.step)
+            knobs.setdefault(knob.generator, {}).setdefault(knob.wire, {})[knob.field] = found
+        return knobs
 
     def _issue_triggers(self) -> tuple[Readable[Any], ...]:
         """What :meth:`_live_issues` reads. A kind of instrument whose issues read more adds it to these."""

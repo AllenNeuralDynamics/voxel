@@ -276,14 +276,21 @@ export interface AcquisitionFolders {
   tasks: Record<string, string>;
 }
 
-/** A tuning knob of the active profile, with its number now; or `problem`, why it turns none. */
-export interface TuningKnobView extends TuningKnob {
-  value: number | null;
-  unit: string | null;
-  bounds: Span | null;
+/** The number a tuning knob turns now, its unit, the bounds the generator can play and its step; a null step only clamps. */
+export interface Tuned {
+  value: number;
+  unit: string;
+  bounds: Span;
   step: number | null;
-  problem: string | null;
 }
+
+/** Why a tuning knob turns no number now. A reason of the saved state is an alert instead. */
+export interface Untuned {
+  reason: string;
+}
+
+/** The active profile's tuning knobs by generator, wire and field. A knob with a saved problem is left out. */
+export type TuningView = Record<string, Record<string, Partial<Record<TuningField, Tuned | Untuned>>>>;
 
 export interface OperationRequest {
   attr: string;
