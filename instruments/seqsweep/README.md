@@ -24,10 +24,12 @@ master, frame-by-frame Z-stacks) doesn't match an ACS-mastered continuous TDI sc
 - **Stage axes:** `x` is the scan axis, moving continuously during a pass; `y` is the step axis, moved
   between strips.
 - **Pass:** one constant-velocity sweep of a strip. The scan controller (the ACS stage buffer program)
-  drives every gate in hardware:
-  - Frame Gate → frame grabbers
+  drives these signals in hardware:
   - Line Trigger → cameras
   - Power Gate → lasers
+
+  Planned, wired but not driven yet (the frame grabbers run free):
+  - Frame Gate → frame grabbers
   - Z-Ramp Gate → Z controller
 - **Camera frame:** one **full strip**. Each camera writes `(planes, strip_lines, width)` OME-Zarr per
   strip, at `<storage>/<slide>/strip_NNN/<channel>.ome.zarr`.
