@@ -6,18 +6,17 @@
     type DownscaleType,
     SpimInstrument,
     SpimSession,
-    type StorageSpec,
     type WriterSettings
   } from '$lib/core/spim.svelte';
-  import type { Alert, KeyPath, MetadataField, MetadataSchema, SpecimenAxis } from '$lib/core/types';
+  import type { Alert, KeyPath, MetadataField, MetadataSchema, SpecimenAxis, StorageSpec } from '$lib/core/types';
   import { StopConfirm } from '$lib/features/live/ActivityButton.svelte';
   import { SPATIAL_UNITS } from '$lib/features/run/StageNumericField.svelte';
   import { LEVEL_ICONS } from '$lib/ui/levels';
   import { Prefs } from '$lib/ui/prefs';
-  import { Button, Checkbox, Dialog, Field, NumberBox, RadioList, Section, Select, TextBox } from '@voxel/kit';
+  import { Button, Checkbox, Dialog, Field, NumberBox, RadioList, Section, Select, Spinner, TextBox } from '@voxel/kit';
   import { reportFailure } from '@voxel/kit/failures';
   import { displayName } from '@voxel/kit/format';
-  import { Check, ChevronDown, Folder } from '@voxel/kit/icons';
+  import { Check, ChevronDown, Folder, RefreshCw } from '@voxel/kit/icons';
 
   const AXES: SpecimenAxis[] = ['x', 'y', 'z'];
   const LOCAL = 'local';
@@ -40,7 +39,7 @@
   const writer = $derived(spim?.state.get('writer'));
   const acquisition = $derived(session?.acquisition);
   const unit = $derived(SPATIAL_UNITS[Prefs.spatialUnit.get()]);
-  const stores = $derived(session?.remoteStores ?? {});
+  const stores = $derived(station.stores);
 
   const next = getNextRun();
   let open = $state<'destination' | 'format' | 'metadata' | null>(null);
@@ -114,15 +113,19 @@
   const store = $derived(storage.remote?.store ?? LOCAL);
   const roots = $derived(stores[store]?.roots ?? {});
   const pick = (spec: StorageSpec): void => {
-    next.storage = spec;
+    reportFailure(session?.setStorage(spec));
   };
-  const spaces = $derived(next.spaces);
+  const storageAlerts = $derived(session?.alertsUnder(['storage']) ?? []);
+  const checking = $derived(session?.storageChecking ?? false);
+  const spaces = $derived(session?.storageSpace ?? []);
   const sizeText = (bytes: number): string =>
     bytes >= 1e12 ? `${(bytes / 1e12).toFixed(2)} TB` : `${(bytes / 1e9).toFixed(1)} GB`;
-  const dataBytes = $derived((spaces ?? []).reduce((total, space) => total + space.raw_bytes, 0));
-  const shortSpaces = $derived(
-    (spaces ?? []).filter((space) => space.free_bytes >= 0 && space.needed_bytes > space.free_bytes)
-  );
+  const dataBytes = $derived(spaces.reduce((total, space) => total + space.raw_bytes, 0));
+  const tooBig = $derived(storageAlerts.some((alert) => alert.code === 'storage.space'));
+
+  function checkStorage(): void {
+    reportFailure(session?.refreshStorageCheck());
+  }
 
   const run = $derived(station.lastRun);
 
@@ -142,13 +145,6 @@
           const text = task && alert.msg.startsWith(`${task}: `) ? alert.msg.slice(task.length + 2) : alert.msg;
           return { task, loc: alert.loc, text, level: alert.level };
         }),
-      ...shortSpaces.map((space) => ({
-        loc: ['storage'],
-        text:
-          `The run needs up to ${sizeText(space.needed_bytes)} on ${space.disk} of ${space.host}` +
-          ` (${space.cameras.join(', ')}), and it has ${sizeText(space.free_bytes)} free`,
-        level: 'error' as const
-      })),
       ...(Prefs.operator.get().trim()
         ? []
         : [{ loc: ['operator'], text: 'Operator is empty', level: 'error' as const }])
@@ -198,15 +194,7 @@
     if (!session) return;
     starting = true;
     try {
-      await session.startAcquisition(
-        storage,
-        Prefs.operator.get().trim(),
-        next.name.trim() || null,
-        session.planFingerprint
-      );
-      Prefs.destinationDrafts.set(
-        Object.fromEntries(Object.entries(Prefs.destinationDrafts.get()).filter(([instrument]) => instrument !== name))
-      );
+      await session.startAcquisition(Prefs.operator.get().trim(), next.name.trim() || null, session.planFingerprint);
       next.name = '';
     } catch (error) {
       reportFailure(error);
@@ -216,7 +204,15 @@
   }
 </script>
 
-{#snippet row(label: string, value: string, onclick: () => void, disabled = false, problem = '', path = false)}
+{#snippet row(
+  label: string,
+  value: string,
+  onclick: () => void,
+  disabled = false,
+  problem = '',
+  path = false,
+  busy = ''
+)}
   <button
     type="button"
     class="col-span-full grid w-full cursor-pointer grid-cols-subgrid items-start rounded-sm px-1.5 py-0.5 text-left hover:bg-element-hover focus-visible:outline-2 focus-visible:outline-focus disabled:cursor-default disabled:hover:bg-transparent"
@@ -226,7 +222,9 @@
   >
     <span class="flex items-center justify-between gap-1.5 text-fg-muted">
       {label}
-      {#if problem}
+      {#if busy}
+        <Spinner class="size-3" aria-label={busy} />
+      {:else if problem}
         {@const Icon = LEVEL_ICONS.error}
         <Icon class="size-3 text-danger-fg" aria-hidden="true" />
         <span class="sr-only">{problem}</span>
@@ -300,6 +298,43 @@
       <span class="min-w-0 py-0.5 font-mono wrap-anywhere text-fg-muted">
         {#each (next.folders?.run ?? '').split(/(?<=_)/) as part, i (i)}{part}<wbr />{/each}
       </span>
+    </Field.Row>
+    <!-- Always shown, so a check that starts or ends does not change the dialog's height. -->
+    <Field.Row label="Access" controlsClass="flex-nowrap">
+      <div class="flex items-start gap-1">
+        <ul class="flex min-w-0 flex-1 flex-col">
+          {#if checking}
+            <li class="flex min-h-ui-sm items-center gap-2 text-fg-muted">
+              <Spinner class="size-3.5 shrink-0" aria-hidden="true" />
+              Checking…
+            </li>
+          {:else if storageAlerts.length === 0}
+            <li class="flex min-h-ui-sm items-center gap-2">
+              <Check class="size-3.5 shrink-0 text-success-fg" aria-hidden="true" />
+              No problems found
+            </li>
+          {:else}
+            {#each storageAlerts as alert, index (index)}
+              {@const Icon = LEVEL_ICONS[alert.level]}
+              <li class="flex min-h-ui-sm items-center gap-2 text-danger-fg">
+                <Icon class="size-3.5 shrink-0" aria-hidden="true" />
+                <span class="min-w-0 flex-1">{alert.msg}</span>
+              </li>
+            {/each}
+          {/if}
+        </ul>
+        <Button
+          variant="quiet"
+          size="icon-sm"
+          class="shrink-0"
+          title="Check again"
+          aria-label="Check again"
+          disabled={checking}
+          onclick={checkStorage}
+        >
+          <RefreshCw class="size-3.5" aria-hidden="true" />
+        </Button>
+      </div>
     </Field.Row>
   </Field.Rows>
 {/snippet}
@@ -476,8 +511,8 @@
               </div>
               <div class={FACTS}>
                 <span class="text-fg-muted">Data</span>
-                <span class={['tabular-nums', shortSpaces.length > 0 && 'text-danger-fg']}
-                  >{spaces === undefined ? '' : spaces.length > 0 ? `≤ ${sizeText(dataBytes)}` : '–'}</span
+                <span class={['tabular-nums', tooBig && 'text-danger-fg']}
+                  >{spaces.length > 0 ? `≤ ${sizeText(dataBytes)}` : '–'}</span
                 >
               </div>
               {@render row(
@@ -485,8 +520,9 @@
                 next.folders === undefined ? '' : storageLabel(storage, next.folders.run),
                 () => (open = 'destination'),
                 false,
-                '',
-                true
+                storageAlerts[0]?.msg ?? '',
+                true,
+                checking ? 'Checking storage' : ''
               )}
               {@render row('Format', writer?.compression ?? '–', () => (open = 'format'), !session || !writer)}
               {@render row('Metadata', formName, openMetadata, !session, noOperator ? 'Enter an operator' : '')}

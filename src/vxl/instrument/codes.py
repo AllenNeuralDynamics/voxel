@@ -262,4 +262,25 @@ class TaskIssueCode(IssueCode):
     TASK_FOLDER_LONG = "task.folder.long", "A level of a task's folder name is longer than file systems allow."
 
 
-__all__ = ["DeviceIssueCode", "FileIssueCode", "ProfileIssueCode", "TaskIssueCode", "TimelineIssueCode"]
+class StorageIssueCode(IssueCode):
+    """Checks of the storage that the next run writes to, the same for every instrument kind. The instrument checks it
+    again in the background each time the storage, the stores or the plan's cameras change."""
+
+    STORAGE_UNKNOWN = (
+        "storage.unknown",
+        "The storage names a store that the station does not offer, or a root that the store does not list.",
+    )
+    STORAGE_NOT_WRITABLE = (
+        "storage.not_writable",
+        "A camera of the plan cannot write to the storage from its computer. Its place names the camera.",
+    )
+
+
+__all__ = [
+    "DeviceIssueCode",
+    "FileIssueCode",
+    "ProfileIssueCode",
+    "StorageIssueCode",
+    "TaskIssueCode",
+    "TimelineIssueCode",
+]

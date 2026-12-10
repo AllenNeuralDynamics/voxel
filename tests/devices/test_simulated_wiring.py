@@ -1,6 +1,7 @@
 """Simulated devices that pass edges to each other along the wires of the rig."""
 
 import threading
+import time
 from collections.abc import Iterator
 
 import pytest
@@ -26,6 +27,7 @@ _WIRING = {
 }
 _SAMPLES = 100
 """1 cycle: 100 samples at 10 kHz, 10 ms. The camera line is on for samples 10 to 30, the step line for 50 to 60."""
+_CYCLE_S = 0.01
 
 
 class _Rig:
@@ -102,3 +104,20 @@ def test_a_sweep_plays_1_cycle_for_each_pulse_and_takes_1_frame_each(rig: _Rig) 
     rig.camera.stop()
 
     assert rig.frames == 4
+
+
+@pytest.mark.parametrize(("gap", "played"), [(1.05, 2), (0.5, 1)])
+def test_a_late_edge_plays_by_its_own_time_and_one_within_a_cycle_is_missed(rig: _Rig, gap: float, played: int) -> None:
+    """2 pulses, both delivered 30 ms late as by a busy thread: the second is missed only when, by the times they
+    were due, it comes before the first cycle ends."""
+    triggers: list[float] = []
+    rig.wiring.listen("camera", "trigger_in", lambda on, at: triggers.append(at) if on else None)
+    rig.generator.arm(rig.cycle(InputEdges(pin="pfi0")))
+    rig.generator.start()
+    first = time.monotonic() - 0.03
+    for at in (first, first + gap * _CYCLE_S):
+        rig.wiring.send("z_axis", "ttl_out", True, at)
+        rig.wiring.send("z_axis", "ttl_out", False, at)
+    time.sleep(3 * _CYCLE_S)
+
+    assert triggers == pytest.approx([first + 0.001 + i * gap * _CYCLE_S for i in range(played)])

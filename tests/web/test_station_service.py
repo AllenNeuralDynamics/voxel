@@ -14,9 +14,8 @@ from starlette.exceptions import HTTPException
 from starlette.requests import Request
 from vxlib.vector import Transform, Vec3D
 
-from vxl import system as system_module
 from vxl.records import Acquisition, Image, Visit
-from vxl.station.config import StationConfig
+from vxl.settings import StationSettings, VoxelSettings
 from vxl.storage import StorageSpec
 from vxl.web.client import FeedClient
 from vxl.web.problems import ProblemDetails
@@ -27,6 +26,8 @@ from vxl.web.station.service import StationService
 
 from .support import TEMPLATE, call
 
+SCOPE = VoxelSettings(id=UUID("12345678-1234-5678-1234-567812345678"), station=StationSettings(name="scope"))
+
 _TRANSFORM = Transform(
     Vec3D(z=0.0, y=0.0, x=0.0),
     (Vec3D(z=1.0, y=0.0, x=0.0), Vec3D(z=0.0, y=1.0, x=0.0), Vec3D(z=0.0, y=0.0, x=1.0)),
@@ -36,9 +37,8 @@ _TRANSFORM = Transform(
 
 @pytest.fixture
 async def service(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> AsyncIterator[StationService]:
-    monkeypatch.setattr(system_module, "voxel_home", lambda: tmp_path / ".voxel")
-    config = StationConfig(id=UUID("12345678-1234-5678-1234-567812345678"), name="scope")
-    async with StationService(config, port=0) as running:
+    monkeypatch.setenv("VOXEL_HOME", str(tmp_path / ".voxel"))
+    async with StationService(SCOPE, port=0) as running:
         await running.station.create_instrument("bench", TEMPLATE)
         yield running
 
@@ -55,7 +55,7 @@ async def test_the_metadata_forms_of_the_station_are_listed_over_http(service: S
 
 @pytest.mark.slow
 async def test_a_session_opens_and_a_device_changes_over_http_and_the_feed_shows_both(service: StationService) -> None:
-    prefix = f"stations.{service.station.config.id}"
+    prefix = f"stations.{service.station.info.id}"
     reader = FeedClient(service.url.replace("http", "ws", 1))
 
     async with asyncio.timeout(20), aclosing(reader.state()) as messages:
@@ -131,11 +131,11 @@ async def test_closing_the_session_closes_the_instrument_routes(service: Station
 
 @pytest.mark.slow
 async def test_a_window_reaches_the_station_through_its_server(service: StationService) -> None:
-    prefix = f"stations.{service.station.config.id}"
+    prefix = f"stations.{service.station.info.id}"
     server = Server(service.url, records=service.station.records.path)
 
     async with server, Listener(server.app) as listener, asyncio.timeout(20):
-        url = f"http://127.0.0.1:{listener.port}/api/stations/{service.station.config.id}"
+        url = f"http://127.0.0.1:{listener.port}/api/stations/{service.station.info.id}"
         reader = FeedClient(url.replace("http", "ws", 1))
         async with aclosing(reader.state()) as messages:
             opened = await call(url, "POST", "/session:open", {"instrument": "bench"})
@@ -273,6 +273,6 @@ async def test_a_second_service_of_the_same_station_is_refused_and_ends_no_acqui
     port = int(service.url.split(":")[2].split("/")[0])
 
     with pytest.raises(OSError, match="in use"):
-        await StationService(service.station.config, port=port).__aenter__()
+        await StationService(service.station.settings, port=port).__aenter__()
 
     assert await service.station.records.acquisitions.interrupt_open() == [running.id]

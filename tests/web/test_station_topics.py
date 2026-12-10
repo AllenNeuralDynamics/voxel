@@ -11,16 +11,17 @@ import pytest
 from vxlib.reactivity import Emitter
 from vxlib.vector import Transform, Vec3D
 
-from vxl import system as system_module
 from vxl.live import LiveLayer, LiveSourceEmission, LiveStreamEnded
 from vxl.records import Acquisition, Image, Visit
-from vxl.station.config import StationConfig
+from vxl.settings import LabSettings, StationSettings, VoxelSettings
 from vxl.station.station import Station, StationView
 from vxl.storage import StorageSpec
 from vxl.web.feed import FeedPublisher
 from vxl.web.station.topics import StationTopics
 
 from .support import TEMPLATE
+
+SCOPE = VoxelSettings(id=UUID("12345678-1234-5678-1234-567812345678"), station=StationSettings(name="scope"))
 
 _TRANSFORM = Transform(
     Vec3D(z=0.0, y=0.0, x=0.0),
@@ -31,8 +32,8 @@ _TRANSFORM = Transform(
 
 @pytest.fixture
 async def station(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> AsyncIterator[Station]:
-    monkeypatch.setattr(system_module, "voxel_home", lambda: tmp_path / ".voxel")
-    station = Station(StationConfig(id=UUID("12345678-1234-5678-1234-567812345678"), name="scope"))
+    monkeypatch.setenv("VOXEL_HOME", str(tmp_path / ".voxel"))
+    station = Station(SCOPE)
     try:
         yield station
     finally:
@@ -44,7 +45,7 @@ def _publish(
 ) -> tuple[FeedPublisher, StationTopics]:
     """A publisher with the prefix ``stations.s`` that the station publishes its topics to."""
     publisher = FeedPublisher("stations.s")
-    return publisher, StationTopics(station.config.info, station.view, live or station.live, station.records, publisher)
+    return publisher, StationTopics(station.info, station.view, live or station.live, station.records, publisher)
 
 
 async def test_a_change_publishes_only_the_topics_that_changed(station: Station) -> None:
@@ -57,7 +58,7 @@ async def test_a_change_publishes_only_the_topics_that_changed(station: Station)
         async with station.instrument(info.id) as instrument:
             await instrument.set_device_properties("camera", {"exposure_time_ms": 12.5})
         changed = await anext(connection)
-        kept, whole = publisher.snapshot(), StationTopics.view_topics(station.config.info, station.view.value)
+        kept, whole = publisher.snapshot(), StationTopics.view_topics(station.info, station.view.value)
 
     assert first.full
     assert "stations.s.instrument.devices.camera.props.exposure_time_ms" in changed.topics
@@ -94,7 +95,7 @@ async def test_frames_go_out_under_their_camera_and_layer_while_a_session_is_act
     assert removed.topics == {"stations.s.instrument.frames.camera.overview": None}
     assert [(frame.full, frame.topics) for frame in left] == [(True, {})]
     assert last.full
-    assert last.topics.keys() == {"stations.s.station", "stations.s.status", "stations.s.problems"}
+    assert last.topics.keys() == {"stations.s.station", "stations.s.status", "stations.s.problems", "stations.s.stores"}
     topics.close()
 
 
@@ -183,12 +184,12 @@ async def test_a_reader_sees_the_station_close_before_the_feed_ends(station: Sta
     topics.close()
 
 
-def test_a_metadata_form_the_station_leaves_out_is_a_problem_topic(station: Station) -> None:
-    config = station.config.model_copy(update={"metadata_schemas": {"lab": "no_such_module.Form"}})
+def test_a_task_form_the_station_leaves_out_is_a_problem_topic(station: Station) -> None:
+    settings = station.settings.model_copy(update={"lab": LabSettings(metadata={"lab": "no_such_module.Form"})})
 
-    problems = list(config.problems())
+    problems = list(settings.problems())
 
-    topics = StationTopics.view_topics(config.info, StationView(problems=problems))
+    topics = StationTopics.view_topics(station.info, StationView(problems=problems))
 
-    assert [problem.code for problem in problems] == ["station.metadata_schema"]
+    assert [problem.code for problem in problems] == ["lab.metadata"]
     assert topics["problems"] == [problem.model_dump(mode="json") for problem in problems]

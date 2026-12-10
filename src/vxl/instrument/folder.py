@@ -8,16 +8,17 @@ from typing import Any, NotRequired, TypedDict
 from pydantic import BaseModel, SerializeAsAny, ValidationError
 from rigup.build import import_class
 from vxlib.issues import Level, Problem, Problems
+from vxlib.reactivity import Readable
 from vxlib.schema import FrozenModel
 
 from vxl._utils.files import load_yaml, update_yaml
+from vxl.errors import RejectedError, StartupError
 from vxl.instrument.base import Instrument
 from vxl.instrument.codes import FileIssueCode
 from vxl.instrument.config import InstrumentConfig, new_instrument_id
 from vxl.instrument.state import InstrumentState
 from vxl.records import Records
-from vxl.station.errors import RejectedError, StartupError
-from vxl.storage import PathTemplate
+from vxl.settings import StoreSettings
 from vxl.system import System
 
 
@@ -150,20 +151,25 @@ class InstrumentFolder[C: InstrumentConfig, S: InstrumentState]:
         return InstrumentFolder.read(home)
 
     def instrument(
-        self, *, records: Records, system: System, run_folder: str = PathTemplate.RUN_FOLDER
+        self,
+        *,
+        records: Records,
+        system: System,
+        stores: Readable[Mapping[str, StoreSettings]] | None = None,
     ) -> Instrument[C, S]:
         """Construct the configured instrument without opening hardware.
 
         A failed :attr:`ok` check raises :class:`StartupError`. Nonfatal problems alone
-        allow construction. ``run_folder`` is a path template under the storage root. A rig
-        with no ``id`` gets a new one written into ``rig.yaml`` first.
+        allow construction. Its runs can write to ``stores``. A rig with no ``id``
+        gets a new one written into ``rig.yaml`` first.
         """
         if self.kind is None:
             raise StartupError(self.problems)
         if self.rig.model is not None and self.rig.model.id is None:
             update_yaml(self.home / "rig.yaml", {"id": new_instrument_id()})
-            return InstrumentFolder.read(self.home).instrument(records=records, system=system, run_folder=run_folder)
-        return self.kind(self, records=records, system=system, run_folder=run_folder)
+            again = InstrumentFolder.read(self.home)
+            return again.instrument(records=records, system=system, stores=stores)
+        return self.kind(self, records=records, system=system, stores=stores)
 
     @staticmethod
     def _kind(rig: object) -> type[Instrument[Any, Any]]:

@@ -11,7 +11,7 @@ vp -C web install --frozen-lockfile
 uvx pre-commit install
 ```
 
-For station UI development, run `uv run vxl station start` and `vp -C web/station dev` in separate terminals.
+For station UI development, run `uv run vxl start` and `vp -C web/station dev` in separate terminals.
 To build the frontend and Python distributions together, run `uv run scripts/build.py`.
 
 ## Checks and hooks
@@ -75,7 +75,7 @@ The docs server builds these pages at startup.
 | --- | --- |
 | Package API | Python docstrings, Svelte prop descriptions, and TypeScript JSDoc. [Package draft settings](web/docs/api.json) |
 | CLI | Command help in the [Typer app](src/vxl/cli/main.py). |
-| Configuration fields | Field descriptions on `StationConfig`, `SPIMConfig`, and `SPIMState`. Snippets and field order come from the [station example](docs/reference/config-files/station.yaml) and [SPIM template](instruments/spim/src/vxl_spim/templates/z-step.yaml). |
+| Configuration fields | Field descriptions on `VoxelSettings`, `SPIMConfig`, and `SPIMState`. Snippets and field order come from the [voxel.yaml example](docs/reference/config-files/voxel.yaml) and [SPIM template](instruments/spim/src/vxl_spim/templates/z-step.yaml). |
 | Problem codes | The `IssueCode` enums in each package’s `codes.py` define the codes and their explanations. [Instrument codes](src/vxl/instrument/codes.py) |
 
 For a single package such as rigup, use the `docs:api` task.

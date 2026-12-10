@@ -15,10 +15,10 @@ from vxlib.issues import KeyPath, Problems
 from vxlib.reactivity import Cell, Readable, Subscribable
 
 from vxl._utils.files import atomic_write, update_yaml
+from vxl.errors import RejectedError
 from vxl.instrument.codes import ProfileIssueCode
 from vxl.instrument.config import InstrumentConfig
 from vxl.instrument.state import InstrumentState
-from vxl.station.errors import RejectedError
 
 
 class Absent(Enum):

@@ -1,6 +1,6 @@
 # vxl-drivers
 
-`vxl-drivers` connects Voxel instruments to microscope hardware, including cameras, lasers, and motion controllers.
+`vxl-drivers` connects Voxel instruments to their hardware, including cameras, lasers, and motion controllers.
 
 - [Supported hardware and installation requirements](https://github.com/AllenNeuralDynamics/voxel/blob/main/docs/packages/vxl-drivers/index.md)
 - [Configure devices in a rig](https://github.com/AllenNeuralDynamics/voxel/blob/main/docs/configuration/devices-and-nodes.md)

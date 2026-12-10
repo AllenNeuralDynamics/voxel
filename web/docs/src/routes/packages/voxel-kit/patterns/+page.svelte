@@ -16,27 +16,27 @@
     failed: { label: 'Failed', icon: CircleAlert, color: 'text-danger-fg' },
     interrupted: { label: 'Interrupted', icon: TriangleAlert, color: 'text-warning-fg' }
   };
-  type Run = { id: string; microscope: string; time: string; done: number; total: number; status: keyof typeof STATUS };
+  type Run = { id: string; instrument: string; time: string; done: number; total: number; status: keyof typeof STATUS };
   const DAYS: { label: string; runs: Run[] }[] = [
     {
       label: 'Today',
       runs: [
-        { id: 'brain-07', microscope: 'Bench 1', time: '10:42 – 13:25', done: 18, total: 42, status: 'running' },
-        { id: 'kidney-02', microscope: 'Bench 4', time: '09:41 – 09:58', done: 2, total: 10, status: 'failed' },
-        { id: 'brain-06b', microscope: 'Bench 1', time: '07:15 – 08:10', done: 12, total: 12, status: 'done' }
+        { id: 'brain-07', instrument: 'Bench 1', time: '10:42 – 13:25', done: 18, total: 42, status: 'running' },
+        { id: 'kidney-02', instrument: 'Bench 4', time: '09:41 – 09:58', done: 2, total: 10, status: 'failed' },
+        { id: 'brain-06b', instrument: 'Bench 1', time: '07:15 – 08:10', done: 12, total: 12, status: 'done' }
       ]
     },
     {
       label: 'Yesterday',
       runs: [
-        { id: 'brain-06', microscope: 'Bench 3', time: '16:20 – 19:05', done: 24, total: 24, status: 'done' },
-        { id: 'test-1020', microscope: 'Bench 1', time: '15:30 – 15:52', done: 3, total: 8, status: 'stopped' },
-        { id: 'heart-00', microscope: 'Bench 2', time: '14:00 – 14:48', done: 4, total: 9, status: 'interrupted' }
+        { id: 'brain-06', instrument: 'Bench 3', time: '16:20 – 19:05', done: 24, total: 24, status: 'done' },
+        { id: 'test-1020', instrument: 'Bench 1', time: '15:30 – 15:52', done: 3, total: 8, status: 'stopped' },
+        { id: 'heart-00', instrument: 'Bench 2', time: '14:00 – 14:48', done: 4, total: 9, status: 'interrupted' }
       ]
     }
   ];
   const FACTS = [
-    ['Microscope', 'Bench 1'],
+    ['Instrument', 'Bench 1'],
     ['Instrument', 'ExaSPIM'],
     ['Operator', 'jlee'],
     ['Volumes', '18 of 42'],
@@ -69,7 +69,7 @@
       <table class="w-full border-separate border-spacing-0 text-left text-base">
         <thead>
           <tr>
-            {#each ['Run', 'Microscope', 'Time', 'Volumes', 'Status'] as heading (heading)}
+            {#each ['Run', 'Instrument', 'Time', 'Volumes', 'Status'] as heading (heading)}
               <th scope="col" class="h-8 border-b border-line-faint px-2.5 text-sm font-normal text-fg-muted">
                 {heading}
               </th>
@@ -97,7 +97,7 @@
               )}
               <tr class={cn('group cursor-pointer', selected && 'selected')} onclick={() => (selectedRun = run.id)}>
                 <td class={cell}><span class="font-mono text-fg">{run.id}</span></td>
-                <td class={cell}>{run.microscope}</td>
+                <td class={cell}>{run.instrument}</td>
                 <td class="{cell} tabular-nums">{run.time}</td>
                 <td class="{cell} tabular-nums">
                   {#if run.status === 'running'}

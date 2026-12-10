@@ -1,14 +1,17 @@
+import asyncio
 import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Mapping
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 import pytest
 from pydantic import BaseModel, Field
 from rigup.activity import ActivityBusyError, ActivityInfo
 from rigup.device import DeviceInterface, PropModel
 from vxlib.issues import Problems
+from vxlib.reactivity import Cell, Readable
 
+from vxl.errors import NotFoundError, RejectedError, StartupError
 from vxl.instrument.base import Instrument
 from vxl.instrument.basic import BasicInstrument
 from vxl.instrument.config import InstrumentConfig
@@ -18,14 +21,11 @@ from vxl.instrument.state import InstrumentState, ProfileFields, Task
 from vxl.instrument.store import Merge
 from vxl.metadata import ExperimentMetadata, key, required
 from vxl.records import Records
-from vxl.station.errors import NotFoundError, RejectedError, StartupError
+from vxl.settings import MachineSettings, StoreSettings
+from vxl.storage import RemoteTarget, StorageSpec, StoreAddress
 from vxl.system import System
 
 from .support import bench
-
-if TYPE_CHECKING:
-    from collections.abc import Mapping
-
 
 _AXIS = "vxl.devices.axes.continuous.simulated.SimulatedLinearAxis"
 
@@ -94,10 +94,12 @@ def _folder(
     )
 
 
-def _instrument(tmp_path: Path, rig: dict[str, Any]) -> _Bench:
+def _instrument(
+    tmp_path: Path, rig: dict[str, Any], stores: Readable[Mapping[str, StoreSettings]] | None = None
+) -> _Bench:
     records = Records(tmp_path / "records.sqlite3", resolve_root=lambda _spec: tmp_path)
-    system = System(store=tmp_path / "data", scratch=tmp_path / "scratch", remotes={}, max_ram_fraction=0.1)
-    return _Bench(_folder(tmp_path, rig, _Bench), records=records, system=system)
+    system = System(MachineSettings(store=tmp_path / "data", scratch=tmp_path / "scratch", max_ram_fraction=0.1))
+    return _Bench(_folder(tmp_path, rig, _Bench), records=records, system=system, stores=stores)
 
 
 @pytest.fixture
@@ -108,6 +110,87 @@ async def instrument(tmp_path: Path) -> AsyncIterator[_Bench]:
         yield instrument
     finally:
         await instrument.close()
+
+
+async def test_a_target_gets_the_address_of_the_store_the_station_offers_now(tmp_path: Path) -> None:
+    stores = Cell[Mapping[str, StoreSettings]]({})
+    instrument = _instrument(tmp_path, _RIG, stores)
+    spec = StorageSpec(remote=RemoteTarget(store="vast", root="buffer/prefix"))
+
+    with pytest.raises(RejectedError, match="No store 'vast' here: the stores are none"):
+        instrument._with_store_address(spec)
+    await stores.set({"vast": StoreSettings(endpoint="http://10.128.113.13", region="aind")})
+    with pytest.raises(RejectedError, match="The store 'vast' has no root 'buffer/prefix': its roots are none"):
+        instrument._with_store_address(spec)
+    roots = {"Buffer": "buffer/prefix"}
+    await stores.set({"vast": StoreSettings(endpoint="http://10.128.113.13", region="aind", roots=roots)})
+    addressed = instrument._with_store_address(spec)
+
+    assert addressed.remote is not None
+    assert addressed.remote.address == StoreAddress(endpoint="http://10.128.113.13", region="aind")
+    assert instrument._with_store_address(StorageSpec()) == StorageSpec()
+
+
+async def test_a_storage_that_the_station_does_not_offer_is_an_alert_until_it_does(tmp_path: Path) -> None:
+    stores = Cell[Mapping[str, StoreSettings]]({})
+    instrument = _instrument(tmp_path, _RIG, stores)
+    address = StoreAddress(endpoint="http://elsewhere")
+    await instrument.set_storage(StorageSpec(remote=RemoteTarget(store="vast", root="scans", address=address)))
+
+    alerts = [(alert.code, alert.loc, alert.msg) for alert in instrument.view.value.alerts]
+    assert ("storage.unknown", ("storage",), "No store 'vast' here: the stores are none.") in alerts
+    assert instrument.view.value.state.storage.remote == RemoteTarget(store="vast", root="scans")  # no saved address
+
+    await stores.set({"vast": StoreSettings(roots={"Scans": "scans"})})
+
+    assert not [alert for alert in instrument.view.value.alerts if alert.code.startswith("storage.")]
+
+
+async def test_a_camera_that_cannot_write_to_the_storage_is_an_alert_until_a_refresh_finds_it_fixed(
+    instrument: _Bench, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await instrument._store.update({("plan",): [Task(id="a", profiles=["main"])]})
+    camera = instrument._hal.area_cameras["camera"]
+
+    async def denied(_storage: StorageSpec) -> str:
+        return "Access denied"
+
+    monkeypatch.setattr(camera, "check_writable", denied)
+    await instrument.refresh_storage_check()
+
+    alerts = [(alert.code, alert.loc, alert.msg) for alert in instrument.view.value.alerts]
+    assert alerts == [
+        ("storage.not_writable", ("storage", "camera"), "camera cannot write to the storage: Access denied")
+    ]
+
+    monkeypatch.undo()
+    await instrument.refresh_storage_check()
+
+    assert not instrument.view.value.alerts
+
+
+async def test_the_view_shows_a_running_storage_check_and_a_camera_that_does_not_answer_fails_it(
+    instrument: _Bench, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await instrument._store.update({("plan",): [Task(id="a", profiles=["main"])]})
+    camera = instrument._hal.area_cameras["camera"]
+    never = asyncio.Event()
+
+    async def silent(_storage: StorageSpec) -> str | None:
+        await never.wait()
+        return None
+
+    monkeypatch.setattr(camera, "check_writable", silent)
+    monkeypatch.setattr("vxl.instrument.base._STORAGE_CHECK_WAIT_S", 0.05)
+    checking = asyncio.create_task(instrument.refresh_storage_check())
+    await asyncio.sleep(0)
+    assert instrument.view.value.storage_checking
+
+    await asyncio.wait_for(checking, 2)
+
+    assert not instrument.view.value.storage_checking
+    msg = "camera cannot write to the storage: its computer did not answer in 0.05 s"
+    assert [(alert.code, alert.msg) for alert in instrument.view.value.alerts] == [("storage.not_writable", msg)]
 
 
 async def test_open_asks_every_device_what_it_is(instrument: _Bench) -> None:
@@ -355,7 +438,7 @@ def test_a_state_file_whose_plan_cannot_be_read_keeps_the_instrument_from_openin
     task = {"id": "brain", "profiles": ["main"]}
     (folder.home / "state.json").write_text(json.dumps({**_DEFAULT, "plan": [task, task]}))
     records = Records(tmp_path / "records.sqlite3", resolve_root=lambda _spec: tmp_path)
-    system = System(store=tmp_path / "data", scratch=tmp_path / "scratch", remotes={}, max_ram_fraction=0.1)
+    system = System(MachineSettings(store=tmp_path / "data", scratch=tmp_path / "scratch", max_ram_fraction=0.1))
 
     with pytest.raises(StartupError) as caught:
         InstrumentFolder.read(folder.home).instrument(records=records, system=system)
@@ -366,7 +449,7 @@ def test_a_state_file_whose_plan_cannot_be_read_keeps_the_instrument_from_openin
 def test_the_folder_builds_the_instrument_of_its_kind(tmp_path: Path) -> None:
     folder = _create(tmp_path, f"{__name__}._Bench")
     records = Records(tmp_path / "records.sqlite3", resolve_root=lambda _spec: tmp_path)
-    system = System(store=tmp_path / "data", scratch=tmp_path / "scratch", remotes={}, max_ram_fraction=0.1)
+    system = System(MachineSettings(store=tmp_path / "data", scratch=tmp_path / "scratch", max_ram_fraction=0.1))
 
     assert type(folder.instrument(records=records, system=system)) is _Bench
 
@@ -595,7 +678,7 @@ def _basic(tmp_path: Path) -> BasicInstrument:
         Problems(),
     )
     records = Records(tmp_path / "records.sqlite3", resolve_root=lambda _spec: tmp_path)
-    system = System(store=tmp_path / "data", scratch=tmp_path / "scratch", remotes={}, max_ram_fraction=0.1)
+    system = System(MachineSettings(store=tmp_path / "data", scratch=tmp_path / "scratch", max_ram_fraction=0.1))
     return BasicInstrument(folder, records=records, system=system)
 
 

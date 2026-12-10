@@ -4,9 +4,9 @@ import { Client, type ClientOptions, type Unsub } from './client.svelte';
 import { Instrument } from './instrument.svelte';
 import type { AcquisitionQuery, AcquisitionRecord, AcquisitionSummary, ImageStatus, Page } from './records';
 import { InstrumentSession } from './session.svelte';
-import { SpimInstrument, SpimSession, type StorageSpec } from './spim.svelte';
+import { SpimInstrument, SpimSession } from './spim.svelte';
 import { Topics } from './topics.svelte';
-import type { InstrumentConfig, LogEntry, MetadataSchema } from './types';
+import type { InstrumentConfig, LogEntry, MetadataSchema, StorageSpec } from './types';
 
 export type RunResult = 'completed' | 'failed' | 'cancelled' | 'interrupted';
 
@@ -80,6 +80,16 @@ export type FolderFileName = 'rig' | 'default' | 'state';
 export interface FolderFile {
   data: unknown;
   model: unknown;
+}
+
+/**
+ * An S3 store of the station's lab. `roots` maps a label to a bucket or `bucket/prefix`. Each camera's computer gives
+ * its own keys for it.
+ */
+export interface RemoteStore {
+  endpoint: string | null;
+  region: string | null;
+  roots: Record<string, string>;
 }
 
 /** An instrument folder checked without hardware. It can open when no problem is an error. */
@@ -224,9 +234,14 @@ export class Station {
     return this.topics.get<string>('error') ?? null;
   }
 
-  /** What is wrong with `station.yaml` that the station works around. */
+  /** What is wrong with `voxel.yaml` that the station works around. */
   get problems(): Problem[] {
     return this.topics.get<Problem[]>('problems') ?? [];
+  }
+
+  /** The S3 stores that runs can write to, by name. */
+  get stores(): Record<string, RemoteStore> {
+    return this.topics.get<Record<string, RemoteStore>>('stores') ?? {};
   }
 
   initialize(stationId: string): void {

@@ -31,18 +31,21 @@ The format follows https://keepachangelog.com/en/1.1.0/, and the versions follow
   view and acquisition history.
 - vxl-spim: the SPIM instrument kind, with tiled acquisition planning (zones, overlap, alternating scans) and
   starter templates such as `vxl_spim/z-step`. Set `target: vxl_spim.Microscope` in existing SPIM rig files.
-- `vxl station check` checks `station.yaml` and every instrument folder, and reports each problem as fatal, error or
-  warning.
-- `vxl devices shell` opens the devices of a rig file to try them without an instrument.
-- `vxl --version`, shell completion for commands, instrument names and template names, and help with an example
-  for each command.
-- `vxl-server`, the web server of 1 station, which `vxl station start` runs.
+- `vxl setup` asks what a computer runs (a station, with or without the lab's settings, or device nodes) and writes
+  `~/.voxel/voxel.yaml`; `vxl start` checks every part, then starts them all.
+- `vxl check` checks `voxel.yaml` and every instrument folder, and reports each problem as fatal, error or warning.
+- `vxl instrument` adds, shows, edits and removes instruments; `vxl devices` opens the devices of a rig file in
+  Python's shell to try them without an instrument.
+- `vxl --version`, and help with an example for each command.
+- `vxl-server`, the web server of 1 station, which `vxl start` runs.
 - Light devices: modulators and shutters next to lasers, each with its power set in software or by a digital or
   analog signal.
 - Signal outputs: on-demand outputs and clocked waveform generators on NI cards, and a simulated card.
 - A simulated camera that images seeded beads at the stage position, so a run can be tried without hardware.
 - Each run records its acquisition, its log and each visit's image positions, next to the images and in the
   station's records.
+- The station checks the run's storage as soon as you pick it, not only at Start: that each camera can write there,
+  and that the disks have room for the run.
 - `VOXEL_HOME` moves the whole Voxel folder; a machine-wide RAM budget is shared by the processes on 1 computer.
 - ome-zarr-writer: a writer can drop whole batches when every slot is busy, and reports the dropped frames.
 
@@ -61,8 +64,10 @@ The format follows https://keepachangelog.com/en/1.1.0/, and the versions follow
   of `config.yaml` and `state.json`.
   Write each rig's `rig.yaml` and `default.yaml` again, starting from a template in
   `instruments/spim/src/vxl_spim/templates/`.
-- **Breaking:** each command takes a subcommand: `vxl serve` is `vxl station start`, `vxl check` is
-  `vxl station check`, and `vxl node <id>` is `vxl node start <id>`.
+- **Breaking:** 1 file per computer, `voxel.yaml`, and new commands: `vxl serve` is `vxl start`, and `vxl start` also
+  runs the nodes that `voxel.yaml` names, in place of `vxl node <id>`.
+  Run `vxl setup` on each computer. It replaces the `VOXEL_STORE`, `VOXEL_SCRATCH` and `VOXEL_MAX_RAM_FRACTION`
+  variables; object stores move to `lab.stores`.
 - **Breaking:** profiles name their channels by color, then camera, then light.
 - **Breaking:** rigup 0.2: devices declare facts, streams, queries and actions, and a device id replaces its uid.
 - vxl-drivers: the lasers, the MPDS (now a modulator), and the ASI Tiger and Micronix MMC-100 axes use the new device

@@ -62,7 +62,6 @@ def test_numba_matches_numpy_reference() -> None:
 # Gaussian correctness against independent ground truth (not just numba==numpy,
 # which is self-consistency). These run on the fast numpy path; `test_numba_matches_
 # numpy_reference` ties the numba kernels to it, so validating one validates both.
-# `bench/validate_gaussian.py` adds a scipy N-D convolution oracle on top.
 # ---------------------------------------------------------------------------
 
 

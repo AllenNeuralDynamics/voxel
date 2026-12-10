@@ -29,6 +29,8 @@ DOCS = ROOT / "web/docs"
 OUTPUT = DOCS / ".generated/api"
 PACKAGES = json.loads((DOCS / "api.json").read_text(encoding="utf-8"))
 KIT = "voxel-kit"
+CODES = re.compile(r"^class \w+\(IssueCode\):", re.MULTILINE)
+"""A module that defines an enum of problem codes."""
 
 
 def write_cli() -> None:
@@ -266,20 +268,20 @@ def write_config() -> None:
     from vxl_spim.state import SPIMState  # noqa: PLC0415
 
     from vxl._utils.files import load_editable_yaml, load_yaml  # noqa: PLC0415
-    from vxl.station.config import StationConfig  # noqa: PLC0415
+    from vxl.settings import VoxelSettings  # noqa: PLC0415
 
     reference = Path("reference/config-files")
-    station = ROOT / "docs" / reference / "station.yaml"
+    voxel = ROOT / "docs" / reference / "voxel.yaml"
     template = ROOT / "instruments/spim/src/vxl_spim/templates/z-step.yaml"
     shipped, editable = load_yaml(template), load_editable_yaml(template)
     pages = (
         (
-            "station",
-            "station.yaml",
-            StationConfig,
-            load_yaml(station),
-            station.read_text(encoding="utf-8"),
-            "[Install a station](../../configuration/install-a-station.md) explains how to set it up.",
+            "voxel",
+            "voxel.yaml",
+            VoxelSettings,
+            load_yaml(voxel),
+            voxel.read_text(encoding="utf-8"),
+            "[Install a station](../../configuration/install-a-station.md) explains how `vxl setup` writes it.",
         ),
         (
             "rig",
@@ -311,15 +313,17 @@ def write_config() -> None:
 
 
 def write_codes() -> None:
-    """The problem codes page: one section per enum of codes, found in the modules named ``codes`` of each package, in
-    package order. Pydantic's error types follow."""
+    """The problem codes page: one section per enum of codes, found in every module of each package that defines one
+    (a class made from ``IssueCode``), in package order. Pydantic's error types follow."""
     from pydantic_core.core_schema import ErrorType  # noqa: PLC0415
     from vxlib.issues import Issue, IssueCode  # noqa: PLC0415
 
     lines = ["---\nstate: draft\n---", "# Problem codes", markdown(Issue.__doc__ or "")]
     for config in PACKAGES.values():
         source = ROOT / config["source"]
-        for path in sorted(source.rglob("codes.py")):
+        for path in sorted(source.rglob("*.py")):
+            if not CODES.search(path.read_text(encoding="utf-8")):
+                continue
             module = import_module(".".join(path.relative_to(source.parent).with_suffix("").parts))
             for enum in vars(module).values():
                 if not (isinstance(enum, type) and issubclass(enum, IssueCode) and enum.__module__ == module.__name__):

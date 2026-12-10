@@ -148,7 +148,7 @@ schedules layer generation on separate single-worker executors:
 
 The controller also applies independent publication backpressure per layer. If the previous publication for a
 layer is still in flight, that layer's new result is dropped without affecting the other layer. This produces the
-best achievable preview rate without allowing generation or transport queues to grow unbounded.
+best achievable live frame rate without allowing generation or transport queues to grow unbounded.
 
 `set_viewport()` normally affects subsequent frames. While the camera is idle, it can instead regenerate a
 viewport layer from the cached raw frame.

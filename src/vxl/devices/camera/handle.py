@@ -28,7 +28,6 @@ from vxl.live import LiveViewport
 from vxl.storage import ImageLocation, StorageSpec
 
 _IMAGE_LOCATION_ADAPTER = TypeAdapter(ImageLocation)
-_REMOTE_STORES_ADAPTER = TypeAdapter(dict[str, str])
 _FRAME_RANGES_ADAPTER = TypeAdapter(list[FrameRange])
 
 _RECHECK_S = 5.0
@@ -38,13 +37,13 @@ _RECHECK_S = 5.0
 class CameraHandle[D: Camera](DeviceHandle[D]):
     """Any camera's handle: its node's storage."""
 
-    async def check_writable(self, storage: StorageSpec) -> None:
-        """Preflight: prove this camera's node can write ``storage``. Raise if it cannot."""
-        await self.call("check_writable", storage=storage)
+    async def check_writable(self, storage: StorageSpec) -> str | None:
+        """Why this camera's node cannot write to ``storage``, or ``None`` when it can."""
+        return await self.call("check_writable", storage=storage)
 
-    async def remote_stores(self) -> dict[str, str]:
-        """Return this camera host's configured object stores as name-to-fingerprint mappings."""
-        return _REMOTE_STORES_ADAPTER.validate_python(await self.call("remote_stores"))
+    async def folder_exists(self, storage: StorageSpec, folder: PurePosixPath) -> bool:
+        """Whether ``folder`` is already in ``storage`` as this camera's node reaches it."""
+        return bool(await self.call("folder_exists", storage=storage, folder=folder))
 
 
 class AreaCameraHandle(CameraHandle[AreaCamera]):

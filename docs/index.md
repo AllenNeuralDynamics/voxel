@@ -14,15 +14,15 @@ To try it without hardware, [open a simulated instrument](overview/first-run.md)
 
 A light-sheet microscope may combine cameras, illumination sources, stages, filter wheels, beam-routing devices, synchronization hardware, and storage. Preview and acquisition require these parts to be coordinated as an instrument rather than operated independently.
 
-Vendor SDKs and communication protocols describe how to operate individual products. Operating a microscope also requires an understanding of the role each device plays and its relationship to the rest of the instrument. Successful communication with each device does not establish that coordination.
+Vendor SDKs and communication protocols describe how to operate individual products. Operating an instrument also requires an understanding of the role each device plays and its relationship to the rest of the instrument. Successful communication with each device does not establish that coordination.
 
 ### Instruments Differ
 
 Light-sheet microscopes vary in their devices, optical paths, synchronization schemes, and acquisition requirements. Software tied to one bill of materials or wiring arrangement is difficult to reuse when the instrument changes.
 
-Some microscopes can be operated from one computer. Others place cameras or other hardware on additional computers because of physical connections, vendor software, or the rate at which images must be captured and stored. Voxel must support both arrangements without treating them as different kinds of instruments.
+Some instruments can be operated from one computer. Others place cameras or other hardware on additional computers because of physical connections, vendor software, or the rate at which images must be captured and stored. Voxel must support both arrangements without treating them as different kinds of instruments.
 
-The instrument description must capture meaningful physical relationships without embedding the assumptions of one microscope into every other configuration.
+The instrument description must capture meaningful physical relationships without embedding the assumptions of one instrument into every other configuration.
 
 ### Acquisition Needs Context
 

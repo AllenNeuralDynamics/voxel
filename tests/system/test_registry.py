@@ -8,14 +8,16 @@ from pathlib import Path
 
 import pytest
 
+from vxl.settings import MachineSettings
 from vxl.system import System
 
 _GIB = 1024**3
 _OTHER_PROCESS = """
 import sys
+from vxl.settings import MachineSettings
 from vxl.system import System
 
-system = System()
+system = System(MachineSettings(max_ram_fraction=0.5))
 system.registry.join("other")
 budget = system.ram
 budget.reserve("cam_b", weight=float(sys.argv[1]))
@@ -31,9 +33,8 @@ if sys.stdin.readline().strip() == "release":
 def system(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> System:
     """A system with its own home, 8 GiB of available RAM, and half of it as its budget."""
     monkeypatch.setenv("VOXEL_HOME", str(tmp_path))
-    monkeypatch.setenv("VOXEL_MAX_RAM_FRACTION", "0.5")
     monkeypatch.setattr(System, "available_ram_bytes", staticmethod(lambda: 8 * _GIB))
-    return System()
+    return System(MachineSettings(max_ram_fraction=0.5))
 
 
 @pytest.fixture

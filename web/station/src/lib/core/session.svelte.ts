@@ -20,7 +20,8 @@ import type {
   TuningKnobView,
   ProfileDeviceFields,
   ProfileFields,
-  SpecimenAxis
+  SpecimenAxis,
+  StorageSpec
 } from './types';
 
 /** A laser with the modulators and shutters only its light passes. */
@@ -115,6 +116,11 @@ export class InstrumentSession<I extends Instrument = Instrument> {
 
   get alerts(): Alert[] {
     return this.#topics.get<Alert[]>('alerts') ?? [];
+  }
+
+  /** Whether the instrument is checking that each camera of the plan can write to the storage. */
+  get storageChecking(): boolean {
+    return this.#topics.get<boolean>('storage_checking') ?? false;
   }
 
   /** The alerts at `loc` or inside it, such as `['plan', 2]` for 1 task. */
@@ -217,6 +223,16 @@ export class InstrumentSession<I extends Instrument = Instrument> {
     return this.edits.run(() => this.call('set_metadata_class', { cls: path }));
   }
 
+  /** Where the next run writes. The instrument checks it in the background; each failure is an alert. */
+  setStorage(storage: StorageSpec): Promise<void> {
+    return this.edits.run(() => this.call('set_storage', { storage }));
+  }
+
+  /** Checks the storage again, for example after a computer got new keys. Returns once the alerts show the result. */
+  refreshStorageCheck(): Promise<void> {
+    return this.call('refresh_storage_check', {});
+  }
+
   selectProfile(id: string): Promise<void> {
     return this.edits.run(() => this.call('select_profile', { profile_id: id }));
   }
@@ -270,7 +286,6 @@ export class InstrumentSession<I extends Instrument = Instrument> {
     return this.edits.run(() => this.call('set_position_rule', { device_id: device, rule }));
   }
 
-  /** Properties by name, plus the position under `position`. Empty when the profile sets nothing on the device. */
   /**
    * The position the instrument puts the device `id` at now: the active profile's, else the one for every profile, or
    * the pick of its stage rule at the stage's position. Undefined when the instrument places it nowhere.

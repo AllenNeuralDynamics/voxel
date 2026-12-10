@@ -2,7 +2,7 @@ import asyncio
 import inspect
 import logging
 import math
-from collections.abc import AsyncGenerator, Collection, Hashable, Mapping, Sequence
+from collections.abc import AsyncGenerator, Callable, Collection, Hashable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -19,10 +19,10 @@ from rigup.build import dependencies
 from rigup.device import PropResults, Result
 from rigup.device.handle import NotObservedError
 from rigup.interface import OperationInfo, OperationParamsError, action, bind_operations, failsafe, query
-from vxlib.asyncio import gather_all
+from vxlib.asyncio import gather_all, spawn
 from vxlib.history import Change, HistoryState, UndoHistory
 from vxlib.issues import Alert, Issue, KeyPath, Level, Problem, Problems
-from vxlib.reactivity import Cell, Computed, Derived, Emitter, Readable, Subscribable
+from vxlib.reactivity import AsyncComputed, Cell, Computed, Derived, Emitter, Readable, Subscribable
 from vxlib.schema import FrozenModel, check_identifier
 from vxlib.units import Quantity
 from vxlib.vector import Span, StagePosition
@@ -32,7 +32,8 @@ from vxl.devices.axes.discrete.base import DiscreteAxisState
 from vxl.devices.axes.discrete.handle import DiscreteAxisHandle
 from vxl.devices.base import DeviceId, DeviceType
 from vxl.devices.signals.generator.base import Cycle, InputEdges, OwnClock, SampleEnvelope
-from vxl.instrument.codes import FileIssueCode, ProfileIssueCode, TaskIssueCode
+from vxl.errors import NotFoundError, RejectedError, StartupError
+from vxl.instrument.codes import FileIssueCode, ProfileIssueCode, StorageIssueCode, TaskIssueCode
 from vxl.instrument.config import InstrumentConfig, InstrumentId
 from vxl.instrument.geometry import camera_frame
 from vxl.instrument.hal import HAL, DeviceView
@@ -57,21 +58,30 @@ from vxl.live import LiveSourceEmission, LiveStreamEnded, LiveViewport
 from vxl.metadata import ExperimentMetadata, MetadataCls, resolve_metadata_class
 from vxl.optics import AxisPosition, SpecimenAxis
 from vxl.records import Records
-from vxl.station.errors import NotFoundError, RejectedError, StartupError
-from vxl.storage import PathTemplate
-from vxl.system import Remote, System, remote_store_fingerprint
+from vxl.settings import StoreSettings
+from vxl.storage import PathTemplate, StorageSpec, StoreAddress
+from vxl.system import System
 from vxl.wiring import WireName
 
 if TYPE_CHECKING:
     from vxlib.vector import Transform
 
-    from vxl.devices.camera import CameraHandle
     from vxl.instrument.folder import InstrumentFolder
 
 logger = logging.getLogger(__name__)
 
 _OPEN_EDIT: ContextVar["Instrument.StateEdit | None"] = ContextVar("open_edit", default=None)
 """The state edit that the current command is inside, which an edit opened in it joins."""
+
+_STORAGE_CHECK_WAIT_S = 30.0
+"""How long the write check waits for 1 camera. A camera's own S3 check gives up sooner: this is for a node that does
+not answer at all."""
+
+type StorageTarget = tuple[StorageSpec, frozenset[DeviceId]]
+"""What the write check needs: the storage with its store's address, and the cameras of the plan."""
+
+type WriteFailures = tuple[StorageTarget | None, Mapping[DeviceId, str]]
+"""The storage target that the write check last checked, and each camera that could not write, with the reason."""
 
 
 class AcquisitionFolders(FrozenModel):
@@ -133,9 +143,9 @@ class KeyedTopics:
 
 class InstrumentView[C: InstrumentConfig, S: InstrumentState](FrozenModel):
     """The open instrument as a screen sees it: its ``rig.yaml``, its saved state and default state, the next edit to
-    undo and to redo, the profile its devices are set to, the power mode in use, what runs, its devices, the object
-    stores that every camera can write to, the live image, the JSON Schema of the form that each task's metadata
-    has, the name of the operation that runs now, and what is wrong now. ``config`` and the states keep every field
+    undo and to redo, the profile its devices are set to, the power mode in use, what runs, its devices, the live
+    image, the JSON Schema of the form that each task's metadata has, the name of the operation that runs now, what
+    is wrong now, and whether the storage check runs. ``config`` and the states keep every field
     of the kind of instrument. A kind with more to show adds fields in its own class."""
 
     config: SerializeAsAny[C]
@@ -146,12 +156,12 @@ class InstrumentView[C: InstrumentConfig, S: InstrumentState](FrozenModel):
     power_mode: PowerMode
     activities: tuple[SerializeAsAny[ActivityInfo], ...]
     devices: dict[DeviceId, DeviceView]
-    remote_stores: dict[str, Remote]
     live: LiveView
     metadata_schema: dict[str, Any]
     operation: str | None
     alerts: tuple[Alert, ...]
     tuning: tuple[TuningKnobView, ...]
+    storage_checking: bool
 
 
 class Instrument[C: InstrumentConfig, S: InstrumentState, V: InstrumentView = InstrumentView[C, S]]:
@@ -190,13 +200,13 @@ class Instrument[C: InstrumentConfig, S: InstrumentState, V: InstrumentView = In
         *,
         records: Records,
         system: System,
-        run_folder: str = PathTemplate.RUN_FOLDER,
+        stores: Readable[Mapping[str, StoreSettings]] | None = None,
     ) -> None:
-        """Construct the instrument of ``folder`` without opening hardware. ``run_folder`` names the folder of each
-        of its runs under the storage root. Raise :class:`StartupError` when the folder has a fatal problem, and
-        :class:`TypeError` when another class runs it. A rig with no ``id`` is refused:
-        :meth:`InstrumentFolder.instrument` writes one first. Its errors are issues of the open instrument, which
-        refuse a start."""
+        """Construct the instrument of ``folder`` without opening hardware. Its runs can write to ``stores``, the S3
+        stores that the station offers now; without them, only to each computer's own store. Raise
+        :class:`StartupError` when the folder has a fatal problem, and :class:`TypeError` when another class runs it. A
+        rig with no ``id`` is refused: :meth:`InstrumentFolder.instrument` writes one first. Its errors are issues of
+        the open instrument, which refuse a start."""
         config, default = folder.rig.model, folder.default.model
         if (blocking := folder.problems.fatal()) or config is None or default is None:
             raise StartupError(blocking)
@@ -211,10 +221,9 @@ class Instrument[C: InstrumentConfig, S: InstrumentState, V: InstrumentView = In
         self._store = InstrumentStore(folder.home, config, default, folder.state.model or default)
         self._records = records
         self._system = system
-        self._run_folder = PathTemplate(run_folder)
+        self._stores = stores if stores is not None else Cell[Mapping[str, StoreSettings]]({})
         self._hal = HAL(config, folder.name)
         self._scheduler = ActivityScheduler(self._devices_resource_map(config))
-        self._remote_stores = Cell[dict[str, Remote]]({})
         self._history = UndoHistory()
         self._operations = bind_operations(self)
         self._active_profile = Cell[ProfileId](next(iter(self._store.value.profiles)))
@@ -229,6 +238,12 @@ class Instrument[C: InstrumentConfig, S: InstrumentState, V: InstrumentView = In
         self._alerts: Computed[tuple[Alert, ...]] | None = None
         self._tuning: Computed[tuple[TuningKnobView, ...]] | None = None
         self._view: Computed[V] | None = None
+        self._storage_target = Computed[StorageTarget | None](
+            self._store, self._stores, fn=self._work_out_storage_target
+        )
+        self._write_failures = AsyncComputed[WriteFailures](
+            self._storage_target, initial=(None, {}), fn=self._check_writes
+        )
 
     @property
     def name(self) -> str:
@@ -278,7 +293,6 @@ class Instrument[C: InstrumentConfig, S: InstrumentState, V: InstrumentView = In
         problem found, such as a saved position that names a slot that its device does not have."""
         async with self._scheduler.run("opening instrument", requires=()):
             await self._hal.open()
-            await self._discover_remote_stores()
             if errors := (await self._open_problems()).errors():
                 await self._hal.close()
                 raise StartupError(errors.as_fatal())
@@ -296,6 +310,7 @@ class Instrument[C: InstrumentConfig, S: InstrumentState, V: InstrumentView = In
             self._planes = Computed(*triggers, fn=self._work_out_planes)
             self._planes.subscribe(self._on_planes)
             await self._apply_profile(self._active_profile.value)
+            spawn(self._write_failures.refresh(), name="storage check", log=logger)
 
     async def close(self) -> None:
         """End every activity, then turn off every laser and close the devices."""
@@ -306,11 +321,11 @@ class Instrument[C: InstrumentConfig, S: InstrumentState, V: InstrumentView = In
                 if self._planes is not None:
                     self._planes.close()
                     self._planes = None
+                self._write_failures.close()
                 self._boxes.clear()
                 if self._live is not None:
                     self._live.stop()
                     self._live = None
-                await self._remote_stores.set({})
                 await self._history.clear()
                 await self._hal.close()
 
@@ -418,8 +433,8 @@ class Instrument[C: InstrumentConfig, S: InstrumentState, V: InstrumentView = In
             PathTemplate.INSTRUMENT: self._name,
         }
         placeholders = {PathTemplate.START_TIME: "{start time}"} if started is None else None
-        run = self._run_folder.fill(run_values, placeholders)
-        inside_template = PathTemplate(state.metadata_cls.path_template)
+        run = PathTemplate(state.metadata_cls.run_folder).fill(run_values, placeholders)
+        inside_template = PathTemplate(state.metadata_cls.task_folder)
         problems, inside = Problems(), {}
         for index, task in enumerate(state.plan):
             folder = inside_template.fill({**task.metadata, **run_values, PathTemplate.TASK: task.id}, placeholders)
@@ -723,6 +738,21 @@ class Instrument[C: InstrumentConfig, S: InstrumentState, V: InstrumentView = In
         async with self._state_edit("Change the metadata form") as edit:
             await edit.record({("metadata_cls",): form, ("plan",): self._fit_plan(form)})
 
+    @action(on="storage", verb="set")
+    async def set_storage(self, storage: StorageSpec) -> None:
+        """Choose where the next run writes. The storage checks run again in the background, and each failure is an
+        alert."""
+        if (remote := storage.remote) is not None and remote.address is not None:
+            storage = storage.model_copy(update={"remote": remote.model_copy(update={"address": None})})
+        async with self._state_edit("Choose storage") as edit:
+            await edit.record({("storage",): storage})
+
+    @action(on="storage", verb="refresh_check")
+    async def refresh_storage_check(self) -> None:
+        """Check again that each camera of the plan can write to the storage, for example after its computer got new
+        keys, and return once the alerts show the result."""
+        await self._write_failures.refresh()
+
     @action(on="defaults", verb="restore")
     async def restore_default_state(self, paths: Sequence[KeyPath] | None = None) -> None:
         """Set the state at each key path back to the default state, or each field that can be a default. A path
@@ -772,12 +802,12 @@ class Instrument[C: InstrumentConfig, S: InstrumentState, V: InstrumentView = In
             "power_mode": self._power_mode,
             "activities": self._scheduler.activities,
             "devices": self._hal.device_views,
-            "remote_stores": self._remote_stores,
             "live": self._live_view,
             "metadata_schema": self._metadata_schema,
             "operation": self._scheduler.operation,
             "alerts": self._alerts,
             "tuning": self._tuning,
+            "storage_checking": self._write_failures.running,
         }
 
     def _work_out_tuning(self) -> tuple[TuningKnobView, ...]:
@@ -814,7 +844,7 @@ class Instrument[C: InstrumentConfig, S: InstrumentState, V: InstrumentView = In
 
     def _issue_triggers(self) -> tuple[Readable[Any], ...]:
         """What :meth:`_live_issues` reads. A kind of instrument whose issues read more adds it to these."""
-        return (self._store, self._active_profile, self._hal.device_views)
+        return (self._store, self._active_profile, self._hal.device_views, self._stores, self._write_failures)
 
     def _start_errors(self) -> Problems:
         """The issues now that refuse a start, worked out again rather than taken from the view."""
@@ -835,6 +865,7 @@ class Instrument[C: InstrumentConfig, S: InstrumentState, V: InstrumentView = In
             *self._store.value.problems(self._config),
             *self._metadata_problems(),
             *self._settings_problems(self._store.value),
+            *self._storage_problems(),
         ]
         for (device, name), value in wanted.items():
             if device not in views or (found := self._last_value(views[device], name)) is None:
@@ -924,12 +955,7 @@ class Instrument[C: InstrumentConfig, S: InstrumentState, V: InstrumentView = In
             if known and (failed := (await hal.device(device).execute_many(known)).errors):
                 reasons = "; ".join(f"{name}: {error}" for name, error in sorted(failed.items()))
                 raise RejectedError(f"A setup command of profile '{profile_id}' failed on '{device}': {reasons}")
-        cycles = {
-            generator: self._generator_cycle(generator, timeline, OwnClock())
-            for generator, timeline in profile.timelines.items()
-        }
-        loads = (hal.signal_generator(generator).load(cycle) for generator, cycle in cycles.items())
-        await gather_all(*loads, message="timelines")
+        await self._load_profile_timelines(profile)
         await self._apply_light(profile)
         await self._active_profile.set(profile_id)
         await self._reset_live(())
@@ -1052,6 +1078,16 @@ class Instrument[C: InstrumentConfig, S: InstrumentState, V: InstrumentView = In
             )
         finally:
             _OPEN_EDIT.reset(token)
+
+    async def _load_profile_timelines(
+        self, profile: Profile, start: Callable[[DeviceId], OwnClock | InputEdges] = lambda _generator: OwnClock()
+    ) -> dict[DeviceId, Cycle]:
+        """Load each generator of ``profile`` with its timeline's cycle, which starts as ``start`` gives for that
+        generator: by default on its own clock, playing until stopped. Give back the cycles."""
+        hal = self._hal
+        cycles = {g: self._generator_cycle(g, timeline, start(g)) for g, timeline in profile.timelines.items()}
+        await gather_all(*(hal.signal_generator(g).load(cycle) for g, cycle in cycles.items()), message="timelines")
+        return cycles
 
     async def _load_timeline(self, generator: DeviceId, timeline: Timeline) -> None:
         """Load a timeline into a signal generator and save it into the active profile, then set what controls each
@@ -1264,26 +1300,78 @@ class Instrument[C: InstrumentConfig, S: InstrumentState, V: InstrumentView = In
             fitted.append(task.model_copy(update={"metadata": metadata}))
         return fitted
 
-    async def _discover_remote_stores(self) -> None:
-        """Keep each object store that every camera's computer has with the same connection as this computer."""
-        local = self._system.remotes
-        cameras: dict[DeviceId, CameraHandle[Any]] = {**self._hal.area_cameras, **self._hal.line_cameras}
-        reported = await asyncio.gather(
-            *(camera.remote_stores() for camera in cameras.values()), return_exceptions=True
-        )
-        for device_id, stores in zip(cameras, reported, strict=True):
-            if isinstance(stores, BaseException):
-                logger.warning("Could not discover remote stores for camera %s: %s", device_id, stores)
-        shared = {
-            name: remote
-            for name, remote in sorted(local.items())
-            if all(
-                not isinstance(stores, BaseException)
-                and stores.get(name) == remote_store_fingerprint(remote.connection)
-                for stores in reported
-            )
+    def _with_store_address(self, storage: StorageSpec) -> StorageSpec:
+        """``storage`` with its store's address, which each camera's computer needs to reach it. Raise
+        :class:`RejectedError` when the station has no store of that name, or the store does not list the root."""
+        if (remote := storage.remote) is None:
+            return storage
+        stores = self._stores.value
+        if (store := stores.get(remote.store)) is None:
+            known = ", ".join(sorted(stores)) or "none"
+            raise RejectedError(f"No store '{remote.store}' here: the stores are {known}")
+        if remote.root not in store.roots.values():
+            known = ", ".join(sorted(store.roots.values())) or "none"
+            raise RejectedError(f"The store '{remote.store}' has no root '{remote.root}': its roots are {known}")
+        address = StoreAddress(endpoint=store.endpoint, region=store.region)
+        return storage.model_copy(update={"remote": remote.model_copy(update={"address": address})})
+
+    def _work_out_storage_target(self) -> StorageTarget | None:
+        """What the write check needs: the storage with its store's address, and each camera that a profile of the
+        plan uses. ``None`` when the storage names a store or root that the station does not offer."""
+        state = self._store.value
+        try:
+            storage = self._with_store_address(state.storage)
+        except RejectedError:
+            return None
+        cameras = {
+            camera
+            for task in state.plan
+            for profile in task.profiles
+            if profile in state.profiles
+            for camera in state.profiles[profile].lights()
         }
-        await self._remote_stores.set(shared)
+        return storage, frozenset(cameras)
+
+    async def _check_writes(self) -> WriteFailures:
+        """Each camera of the storage target that cannot write to its storage, with the reason, and the target that
+        was checked. A camera that is not open yet is left out."""
+        target = self._storage_target.value
+        if target is None:
+            return target, {}
+        storage, cameras = target
+        handles = self._hal.area_cameras
+        used = sorted(camera for camera in cameras if camera in handles)
+
+        async def ask(camera: DeviceId) -> str | None:  # the call starts inside: a check stopped before it asks none
+            return await asyncio.wait_for(handles[camera].check_writable(storage), _STORAGE_CHECK_WAIT_S)
+
+        results = await asyncio.gather(*(ask(camera) for camera in used), return_exceptions=True)
+        failures: dict[DeviceId, str] = {}
+        for camera, result in zip(used, results, strict=True):
+            if isinstance(result, TimeoutError):
+                failures[camera] = f"its computer did not answer in {_STORAGE_CHECK_WAIT_S:g} s"
+            elif isinstance(result, Exception):  # the camera's node could not be asked
+                failures[camera] = str(result) or type(result).__name__
+            elif isinstance(result, str):
+                failures[camera] = result
+        return target, failures
+
+    def _storage_problems(self) -> Problems:
+        """A problem when the station does not offer the storage, else 1 for each camera that the last write check
+        found unable to write to it. A check of an older storage target shows nothing."""
+        problems = Problems()
+        try:
+            self._with_store_address(self._store.value.storage)
+        except RejectedError as error:
+            problems.add(StorageIssueCode.STORAGE_UNKNOWN, f"{error}.", "storage")
+            return problems
+        checked, failures = self._write_failures.value
+        if checked is None or checked != self._storage_target.value:
+            return problems
+        for camera, reason in failures.items():
+            msg = f"{camera} cannot write to the storage: {reason}"
+            problems.add(StorageIssueCode.STORAGE_NOT_WRITABLE, msg, "storage", camera)
+        return problems
 
     @staticmethod
     def _devices_resource_map(config: InstrumentConfig) -> dict[Resource, set[Resource]]:

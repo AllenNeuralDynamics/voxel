@@ -259,7 +259,7 @@ export function docsPages(): Plugin {
       const refresh = (changed: string): void => {
         const file = normalizePath(changed);
         if (
-          file === CONTENT + 'reference/config-files/station.yaml' ||
+          file === CONTENT + 'reference/config-files/voxel.yaml' ||
           file === normalizePath(join(REPOSITORY, 'instruments/spim/src/vxl_spim/templates/z-step.yaml'))
         ) {
           const config = generate('config');

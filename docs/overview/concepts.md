@@ -13,9 +13,9 @@ An instrument is a folder of three files. Voxel keeps the hardware description a
 
 | File | What it owns |
 | --- | --- |
-| [`rig.yaml`](../configuration/instrument-files.md) | The instrument's identity, kind, devices, stage, optics, and wiring. |
-| `default.yaml` | The starting profiles and other defaults, such as the region overlap for new SPIM tasks. |
-| `state.json` | The operator's saved settings and plan. Voxel writes it at the first saved edit and leaves both YAML files intact. |
+| [`rig.yaml`](../configuration/instrument-files.md) | The instrument's identity, kind, devices, stage, optics, and wiring. Voxel writes only its `id`, at the first open of a rig that has none. |
+| `default.yaml` | The starting profiles and other defaults, such as the region overlap for new SPIM tasks. Saving the defaults rewrites it and keeps a copy in `backups/`. |
+| `state.json` | The operator's saved settings and plan. Voxel writes it at the first saved edit. |
 
 Until that first save, an open instrument runs on its defaults, held in memory. On later opens, Voxel loads the saved
 state and checks it against the rig. Live readings such as stage position and camera frames come from the open

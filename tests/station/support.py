@@ -9,6 +9,7 @@ from vxl.instrument.config import InstrumentConfig
 from vxl.instrument.folder import InstrumentFolder
 from vxl.instrument.state import InstrumentState
 from vxl.records import Records
+from vxl.settings import MachineSettings
 from vxl.system import System
 
 _IDENTITY: dict[str, Any] = {
@@ -167,5 +168,5 @@ def basic(data: dict[str, Any], tmp_path: Path) -> BasicInstrument:
     """A :class:`BasicInstrument` made from ``data`` as a template, in ``tmp_path``. It is not open yet."""
     folder = InstrumentFolder.create(template(data), "left", tmp_path)
     records = Records(tmp_path / "records.sqlite3", resolve_root=lambda _spec: tmp_path)
-    system = System(store=tmp_path / "data", scratch=tmp_path / "scratch", remotes={}, max_ram_fraction=0.1)
+    system = System(MachineSettings(store=tmp_path / "data", scratch=tmp_path / "scratch", max_ram_fraction=0.1))
     return BasicInstrument(folder, records=records, system=system)

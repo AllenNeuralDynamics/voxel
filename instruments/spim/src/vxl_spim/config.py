@@ -11,6 +11,7 @@ from vxlib.units import Portion
 
 from vxl.devices.base import DeviceId
 from vxl.devices.camera import AreaROI
+from vxl.devices.signals.generator.base import InputEdges, OwnClock
 from vxl.instrument.codes import FileIssueCode
 from vxl.instrument.config import InstrumentConfig, Stage
 from vxl.instrument.state import Profile
@@ -87,6 +88,12 @@ class TriggerChain:
     starters: tuple[DeviceId, ...]
     waits: Mapping[DeviceId, Wire]
     unstarted: tuple[DeviceId, ...]
+
+    def start_of(self, generator: DeviceId, count: int) -> OwnClock | InputEdges:
+        """How ``generator`` starts each cycle of a scan of ``count`` frames: on the pulses of the wire that triggers
+        it, whose sender counts them, or ``count`` cycles on its own clock when nothing does."""
+        wire = self.waits.get(generator)
+        return OwnClock(count=count) if wire is None else InputEdges(pin=wire.inputs_on(generator)[0])
 
 
 class SPIMConfig(InstrumentConfig, frozen=True):

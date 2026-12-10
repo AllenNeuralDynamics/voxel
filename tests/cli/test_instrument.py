@@ -1,117 +1,65 @@
-"""``vxl instrument`` and ``vxl station check``: the station's instruments, by name."""
+"""`vxl instrument` and `vxl check` without a person."""
 
 import json
-from importlib import resources
 from pathlib import Path
 
-import pytest
-from typer.testing import CliRunner, Result
+from vxl.cli.instrument import Templates
 
-from vxl.cli.main import app
-
-
-def _vxl(*args: str) -> Result:
-    return CliRunner().invoke(app, list(args))
-
-
-@pytest.fixture
-def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """A Voxel home of the test's own, with no station.yaml and no instruments."""
-    monkeypatch.setenv("VOXEL_HOME", str(tmp_path))
-    return tmp_path
-
-
-def _folder(home: Path, name: str, rig: str) -> Path:
-    folder = home / "instruments" / f"{name}.voxel"
-    folder.mkdir(parents=True)
-    (folder / "rig.yaml").write_text(rig, encoding="utf-8")
-    return folder
+from .support import vxl
 
 
 def test_the_shipped_templates_are_named_by_package() -> None:
-    result = _vxl("instrument", "templates")
+    shipped = Templates.shipped()
 
-    assert result.exit_code == 0
-    assert any(line.split()[0] == "vxl_spim/z-step" for line in result.stdout.splitlines())
-
-
-def test_create_makes_an_instrument_that_list_shows_and_passes_its_checks(home: Path) -> None:
-    assert _vxl("instrument", "create", "demo", "--template", "vxl_spim/z-step").exit_code == 0
-    assert (home / "instruments" / "demo.voxel" / "rig.yaml").is_file()
-
-    assert _vxl("instrument", "list").stdout.split() == ["demo", "valid"]
-    assert _vxl("instrument", "check", "demo").exit_code == 0
+    assert "vxl_spim/z-step" in shipped
+    assert Templates.describe("vxl_spim/z-step")
 
 
-@pytest.mark.parametrize(
-    ("name", "template", "message"),
-    [
-        ("bad name", "vxl_spim/z-step", "may use only"),
-        ("other", "vxl_spim/nope", "No template 'vxl_spim/nope'"),
-        ("other", "spim/z-step", "No template 'spim/z-step'"),
-    ],
-    ids=["name", "template", "old-alias"],
-)
-@pytest.mark.usefixtures("home")
-def test_create_refuses_a_bad_name_or_template(name: str, template: str, message: str) -> None:
-    result = _vxl("instrument", "create", name, "--template", template)
+def test_an_added_instrument_is_listed_and_passes_the_check(tmp_path: Path) -> None:
+    vxl(tmp_path, "setup", "--station", "--station-name", "rig-5", "--no-input")
 
-    assert result.exit_code == 2
-    assert message in result.stderr
+    added = vxl(tmp_path, "instrument", "add", "bench", "--from", "vxl_spim/z-step", "--no-input")
+    listed = vxl(tmp_path, "instrument", "--json")
+    checked = vxl(tmp_path, "check", "--json")
+
+    assert added.returncode == 0, added.stderr
+    assert (tmp_path / "instruments" / "bench.voxel" / "rig.yaml").is_file()
+    assert json.loads(listed.stdout) == [{"name": "bench", "problems": 0}]
+    assert checked.returncode == 0, checked.stdout + checked.stderr
 
 
-@pytest.mark.usefixtures("home")
-def test_create_refuses_a_name_that_exists() -> None:
-    _vxl("instrument", "create", "demo", "--template", "vxl_spim/z-step")
+def test_a_name_in_use_is_refused(tmp_path: Path) -> None:
+    vxl(tmp_path, "setup", "--station", "--station-name", "rig-5", "--no-input")
+    vxl(tmp_path, "instrument", "add", "bench", "--from", "vxl_spim/z-step", "--no-input")
 
-    result = _vxl("instrument", "create", "demo", "--template", "vxl_spim/z-step")
+    again = vxl(tmp_path, "instrument", "add", "bench", "--from", "vxl_spim/z-step", "--no-input")
 
-    assert result.exit_code == 2
-    assert "already exists" in result.stderr
-
-
-@pytest.mark.usefixtures("home")
-def test_create_takes_a_template_file(tmp_path: Path) -> None:
-    template = tmp_path / "mine.yaml"
-    template.write_bytes((resources.files("vxl_spim") / "templates" / "z-step.yaml").read_bytes())
-
-    assert _vxl("instrument", "create", "mine", "--template", str(template)).exit_code == 0
+    assert again.returncode == 2
+    assert "bench is in use already" in again.stderr
 
 
-def test_create_reads_the_package_named_in_the_template(home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    package = home / "lab_scopes"
-    templates = package / "templates"
-    templates.mkdir(parents=True)
-    (package / "__init__.py").touch()
-    (templates / "sheet.yaml").write_bytes((resources.files("vxl_spim") / "templates" / "z-step.yaml").read_bytes())
-    monkeypatch.syspath_prepend(home)
+def test_check_shows_a_task_form_that_does_not_load_as_a_warning(tmp_path: Path) -> None:
+    vxl(tmp_path, "setup", "--station", "--station-name", "rig-5", "--no-input")
+    with (tmp_path / "voxel.yaml").open("a") as file:
+        file.write("lab:\n  metadata:\n    Broken: no_such_module.Form\n")
 
-    result = _vxl("instrument", "create", "demo", "--template", "lab_scopes/sheet")
+    checked = vxl(tmp_path, "check", "--json")
 
-    assert result.exit_code == 0
-    assert _vxl("instrument", "check", "demo").exit_code == 0
-
-
-def test_check_reports_an_unreadable_rig_with_its_code(home: Path) -> None:
-    _folder(home, "scope", "target: no.such.Instrument\n")
-    result = _vxl("instrument", "check", "scope", "--json")
-
-    assert result.exit_code == 1
-    payload = json.loads(result.stdout)
-    assert payload["targets"][0]["violations"][0]["code"].startswith("rig.")
+    assert checked.returncode == 0, checked.stderr
+    [warning] = json.loads(checked.stdout)["targets"][0]["violations"]
+    assert warning["loc"] == ["lab", "metadata", "Broken"]
+    assert warning["level"] == "warning"
 
 
-@pytest.mark.usefixtures("home")
-def test_check_exits_2_for_a_name_with_no_folder() -> None:
-    result = _vxl("instrument", "check", "ghost")
+def test_a_node_port_leaves_room_for_the_next_port(tmp_path: Path) -> None:
+    (tmp_path / "voxel.yaml").write_text(
+        "schema_version: 1\nid: 00000000-0000-0000-0000-000000000001\n"
+        "nodes:\n  camera_2: {address: 'tcp://127.0.0.1:65535'}\n"
+    )
 
-    assert result.exit_code == 2
-    assert "target.not_found" in result.stdout
+    checked = vxl(tmp_path, "check", "--json")
 
-
-@pytest.mark.usefixtures("home")
-def test_station_check_without_a_station_yaml_is_invalid() -> None:
-    result = _vxl("station", "check")
-
-    assert result.exit_code == 1
-    assert "station.load" in result.stdout
+    assert checked.returncode == 1
+    [problem] = json.loads(checked.stdout)["targets"][0]["violations"]
+    assert problem["loc"] == ["nodes", "camera_2", "address"]
+    assert "Give a port from 1 to 65534: a node also uses the next port" in problem["msg"]

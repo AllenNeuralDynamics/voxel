@@ -21,6 +21,7 @@ from vxl.instrument.samples import render
 from vxl.instrument.signals import Timeline, TuningField
 from vxl.metadata import ExperimentMetadata, MetadataCls, get_path_from_class
 from vxl.optics import AxisPosition, SpecimenAxis
+from vxl.storage import StorageSpec
 from vxl.wiring import PinRef, Wire, WireName
 
 ProfileId = Annotated[str, identifier("Profile id")]
@@ -100,7 +101,7 @@ class Power(FrozenModel):
 
 
 class TuningKnob(FrozenModel):
-    """Expose one field of a profile's timeline in live preview. The generator and wire
+    """Expose one field of a profile's timeline in the live view. The generator and wire
     identify the signal. For a start or end edge, the knob changes its offset from the reference edge.
     """
 
@@ -406,7 +407,8 @@ class InstrumentState(BaseModel, frozen=True):
 
     Each task's metadata is validated against ``metadata_cls``. Declare a device position
     here to share a fixed setting or stage-follow rule across profiles. To vary the setting
-    by profile, declare it on each profile whose light paths use the device.
+    by profile, declare it on each profile whose light paths use the device. ``storage`` is where the next run
+    writes: each computer's own store until one is chosen.
     """
 
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
@@ -415,6 +417,7 @@ class InstrumentState(BaseModel, frozen=True):
     profiles: Mapping[ProfileId, Profile] = Field(min_length=1)
     positions: dict[DeviceId, PositionRule] = Field(default_factory=dict)
     plan: Annotated[Sequence[Task], NotDefault] = Field(default_factory=list)
+    storage: StorageSpec = Field(default_factory=StorageSpec)
 
     @field_validator("plan")
     @classmethod

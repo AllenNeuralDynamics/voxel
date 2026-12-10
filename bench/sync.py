@@ -17,7 +17,7 @@ import boto3
 from botocore.config import Config
 
 from bench.config import BENCH_S3_BUCKET, BENCH_S3_ENDPOINT, BENCH_S3_PREFIX, BENCH_S3_REGION, HOST, RESULTS_DIR
-from vxl.system import load_voxel_env
+from vxl.settings import load_voxel_env
 
 if TYPE_CHECKING:
     from mypy_boto3_s3 import S3Client

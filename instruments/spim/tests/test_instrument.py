@@ -16,10 +16,11 @@ from vxl_spim.state import SPIMProfileFields, WriterFields
 from vxl_spim.task import SPIMTask, SPIMTaskFields
 
 from vxl.devices.camera import AreaROI
+from vxl.errors import RejectedError, StartupError
 from vxl.instrument.folder import InstrumentFolder
 from vxl.live import LiveSourceEmission, LiveStreamEnded, LiveViewport, live_source_header
 from vxl.records import Records
-from vxl.station.errors import RejectedError, StartupError
+from vxl.settings import MachineSettings
 from vxl.system import System
 
 from .support import objective_turret, simulated, template, two_cameras
@@ -28,7 +29,7 @@ from .support import objective_turret, simulated, template, two_cameras
 def _microscope(config_data: dict[str, Any], tmp_path: Path) -> Microscope:
     folder = InstrumentFolder.create(template(config_data), "left", tmp_path)
     records = Records(tmp_path / "records.sqlite3", resolve_root=lambda _spec: tmp_path)
-    system = System(store=tmp_path / "data", scratch=tmp_path / "scratch", remotes={}, max_ram_fraction=0.1)
+    system = System(MachineSettings(store=tmp_path / "data", scratch=tmp_path / "scratch", max_ram_fraction=0.1))
     return Microscope(folder, records=records, system=system)
 
 

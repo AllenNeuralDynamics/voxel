@@ -2,7 +2,9 @@ from pathlib import Path
 
 import pytest
 
-from vxl.cli.devices.session import Session, load_configs
+from vxl.cli.session import Session, load_configs
+
+from .support import vxl
 
 
 def test_load_configs_reads_the_devices_of_the_rig_and_its_nodes(tmp_path: Path) -> None:
@@ -43,3 +45,16 @@ def test_session_opens_devices_that_share_an_open_wiring_one_after_another(tmp_p
         assert session.open("laser_561") == (["laser_561"], {})
     finally:
         assert session.close() == {}
+
+
+def test_the_devices_shell_reads_sets_and_refuses_values(tmp_path: Path) -> None:
+    vxl(tmp_path, "setup", "--station", "--station-name", "rig-5", "--no-input")
+    vxl(tmp_path, "instrument", "add", "bench", "--from", "vxl_spim/z-step", "--no-input")
+    typed = "x_axis.acceleration = 5\nx_axis.acceleration\nx_axis.acceleration = 1e9\nexit()\n"
+
+    shell = vxl(tmp_path, "devices", "bench", typed=typed)
+
+    assert shell.returncode == 0, shell.stderr
+    assert "bench> 5.0" in shell.stdout
+    assert "ValueError: 1000000000.0 is above the limit" in shell.stderr
+    assert (tmp_path / "devices-history").is_file()

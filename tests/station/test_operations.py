@@ -35,6 +35,8 @@ _EXAMPLES: dict[str, Mapping[str, Any] | Callable[[BasicInstrument], Mapping[str
     "acquisition_folders": {"name": "beads"},
     "set_position_rule": {"device_id": "fw", "rule": "GFP"},
     "set_metadata_class": {"cls": "vxl.metadata.ExperimentMetadata"},
+    "set_storage": {"storage": {"remote": None}},
+    "refresh_storage_check": {},
     "save_as_default_state": {"paths": [["positions"]]},
     "restore_default_state": {"paths": [["positions"]]},
     "move_stage": {"x": 10.0, "wait": True},

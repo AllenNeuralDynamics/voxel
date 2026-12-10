@@ -695,7 +695,14 @@ class DatasetWriter:
         via the future."""
         try:
             with batch.transferring.measure():
-                bytes_up = run_s5cmd(jobs, self._store, numworkers=tuning.numworkers, retry_count=tuning.retry_count)
+                bytes_up = run_s5cmd(
+                    jobs,
+                    self._store,
+                    numworkers=tuning.numworkers,
+                    retry_count=tuning.retry_count,
+                    batch_tries=tuning.batch_tries,
+                    batch_wait_s=tuning.batch_wait_s,
+                )
                 batch.transfered_bytes = bytes_up
             with batch.evicting.measure():
                 for job in jobs:

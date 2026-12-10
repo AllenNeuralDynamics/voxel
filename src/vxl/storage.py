@@ -18,13 +18,22 @@ if TYPE_CHECKING:
     from vxl.devices.camera.base import CameraSizing
 
 
+class StoreAddress(FrozenModel):
+    """Where an S3 store is: its ``endpoint`` and ``region``, both ``None`` for AWS."""
+
+    endpoint: str | None = None
+    region: str | None = None
+
+
 class RemoteTarget(FrozenModel):
-    """Select a configured connection by ``store`` and supply the bucket or bucket/prefix in ``root``. With
-    ``stage`` enabled, each writer uses its machine's scratch disk before uploading."""
+    """Select a store of the lab by ``store`` and supply the bucket or bucket/prefix in ``root``. The instrument fills
+    in ``address`` from the station's stores, so each writer's computer needs only its keys; a writer refuses a target
+    without it. With ``stage`` enabled, each writer uses its machine's scratch disk before uploading."""
 
     store: str = Field(min_length=1)
     root: str = Field(min_length=1)
     stage: bool = False
+    address: StoreAddress | None = None
 
 
 class StorageSpec(FrozenModel):
@@ -49,7 +58,7 @@ class PathTemplate:
     RUN_VALUES = frozenset({START_TIME, ACQUISITION, INSTRUMENT})
     """The values of a run that every template may use: when it started, its name, and the instrument."""
     RUN_FOLDER = "{__instrument__}_{__start_time__}_{__acquisition__}"
-    """The folder of a run when a station names none."""
+    """The folder of a run when a metadata class names none."""
     TIME_FORMAT = "%Y%m%d-%H%M%S"
     MAX_LEVEL_BYTES = 255
     """The longest folder name that common file systems take."""

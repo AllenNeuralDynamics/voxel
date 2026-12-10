@@ -14,20 +14,21 @@ storage, and records operational history through a web interface.
 
 ## Highlights
 
-- **One microscope application** — operate a station through the Svelte web interface; use the unified CLI to
+- **One instrument application** — operate a station through the Svelte web interface; use the unified CLI to
   configure and launch the station and its device nodes.
 - **Local or distributed hardware** — [rigup](rigup/) presents in-process devices and devices hosted on remote nodes
   through the same typed asynchronous API.
 - **Acquisition-aware state** — configure imaging profiles, optical routing, specimen metadata, traversal, and
   acquisition tasks as validated instrument state.
-- **Streaming data and preview** — deliver live preview frames while writing multiscale OME-Zarr acquisitions.
+- **Streaming data and preview** — stream live frames during preview and acquisition, and write each acquisition
+  as multiscale OME-Zarr.
 - **Durable records** — retain acquisition manifests and structured operational logs in SQLite.
-- **Hardware-free exploration** — run a complete simulated microscope before connecting physical devices.
+- **Hardware-free exploration** — run a complete simulated instrument before connecting physical devices.
 
 ## Quick start
 
 [Install a station](docs/configuration/install-a-station.md) to set up Voxel and open the station app.
-Then follow [First run](docs/overview/first-run.md) to acquire data with a simulated microscope.
+Then follow [First run](docs/overview/first-run.md) to acquire data with a simulated instrument.
 
 ## Read the docs
 
@@ -37,7 +38,7 @@ checks, Git hooks, and [running the docs locally](CONTRIBUTING.md#work-on-the-do
 
 ## Workspace packages
 
-Voxel is a uv workspace. The root `vxl` distribution provides microscope orchestration and the application
+Voxel is a uv workspace. The root `vxl` distribution provides instrument orchestration and the application
 interfaces; the other distributions have narrower library boundaries.
 
 | Package | Responsibility |

@@ -2,17 +2,18 @@
 
 from collections.abc import Awaitable, Callable
 from functools import partial
+from pathlib import Path
 from types import TracebackType
 from typing import TYPE_CHECKING, Annotated, Any, Self
 
 from fastapi import Body, FastAPI, Request, Response
 from starlette.types import Receive, Scope, Send
 
+from vxl.errors import BusyError
 from vxl.instrument.folder import InstrumentInspection
 from vxl.metadata import resolve_metadata_class
 from vxl.records import Records
-from vxl.station.config import StationConfig
-from vxl.station.errors import BusyError
+from vxl.settings import VoxelSettings
 from vxl.station.station import SessionInfo, Station, StationStatus
 from vxl.web.feed import FeedPublisher
 from vxl.web.problems import ProblemDetails
@@ -23,6 +24,8 @@ from vxl.web.station.topics import StationTopics
 if TYPE_CHECKING:
     from uuid import UUID
 
+BUILT_APP = Path(__file__).parent / "static"
+"""Where web/station builds the station app; the web server serves it when it is there."""
 DEFAULT_PORT = 5600
 """The local port of the station service, when none is given."""
 
@@ -34,18 +37,20 @@ class StationService:
     the station.
 
     Under ``/api/stations/<id>`` it serves the feed sockets (``/feed/state``, ``/feed/frames``), the installed
-    instruments (``GET /instruments``), the session's open and close (``POST /session:open`` with the name as
+    instruments (``GET /instruments``, and 1 of them with ``GET /instruments/<name>:inspect``), the task forms
+    (``GET /metadata-forms``), the session's open and close (``POST /session:open`` with the name as
     ``instrument``, ``POST /session:close``), and the routes of the open instrument under ``/instrument``. Each answer
     to a request that is not a read carries ``Vxl-Feed-Cursor``, the place in the state feed at which the change is
     visible."""
 
-    def __init__(self, config: StationConfig, *, port: int = DEFAULT_PORT, records: Records | None = None) -> None:
-        self.station = Station(config, records=records)
-        self._publisher = FeedPublisher(f"stations.{config.id}")
+    def __init__(self, settings: VoxelSettings, *, port: int = DEFAULT_PORT, records: Records | None = None) -> None:
+        self.station = Station(settings, records=records)
+        info = self.station.info
+        self._publisher = FeedPublisher(f"stations.{info.id}")
         self._topics: StationTopics | None = None
         self._router: tuple[UUID, InstrumentRouter] | None = None
-        self._prefix = f"/api/stations/{config.id}"
-        app = FastAPI(title=config.name, responses=ProblemDetails.described(), redirect_slashes=False)
+        self._prefix = f"/api/stations/{info.id}"
+        app = FastAPI(title=info.name, responses=ProblemDetails.described(), redirect_slashes=False)
         ProblemDetails.install(app, InstrumentRouter.statuses)
         app.router.routes.extend(FeedSockets(self._publisher).routes(self._prefix))
         app.add_api_route(f"{self._prefix}/instruments", self._instruments, methods=["GET"])
@@ -72,7 +77,7 @@ class StationService:
             await self._listener.__aexit__(None, None, None)
             raise
         self._topics = StationTopics(
-            self.station.config.info, self.station.view, self.station.live, self.station.records, self._publisher
+            self.station.info, self.station.view, self.station.live, self.station.records, self._publisher
         )
         await self._topics.show_newest()
         return self
@@ -101,7 +106,7 @@ class StationService:
         ``schema``."""
         return {
             name: {"path": path, "schema": resolve_metadata_class(path).model_json_schema()}
-            for name, path in self.station.config.metadata_menu().items()
+            for name, path in self.station.settings.metadata_menu().items()
         }
 
     async def _open(self, instrument: Annotated[str, Body(embed=True)]) -> SessionInfo:
@@ -138,4 +143,4 @@ class StationService:
         return response
 
 
-__all__ = ["DEFAULT_PORT", "StationService"]
+__all__ = ["BUILT_APP", "DEFAULT_PORT", "StationService"]

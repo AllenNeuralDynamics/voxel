@@ -1,7 +1,7 @@
 # Style
 
 The look of every Voxel app: the fonts, the sizes, the colors and the theme settings. A theme sets the colors of the app. Each theme defines 50 tokens, once for light mode and once for dark mode.
-`themes/default.css` adds 5 data tokens that all themes share, and `surfaces.css` derives 8 more tokens and defines the frames
+`themes/default.css` adds 4 data tokens that all themes share, and `surfaces.css` derives 2 more tokens and defines the frames
 and notes.
 
 ## Rules
@@ -23,7 +23,7 @@ In the tables below, "every layer" means the 5 solid layers: `--canvas`, `--pane
 | `index.css`                              | The 1 entry an app imports, after `tailwindcss`. It imports the fonts and the files below |
 | `tokens.css`                             | The fonts, control sizes, spacing, corners, and the Tailwind classes that read the colors |
 | `global.css`                             | The page colors, the thin scrollbars, and the open and close animations                   |
-| `themes/default.css`                     | The Default theme, under `:root` (light) and `.dark`, and the 5 shared data tokens        |
+| `themes/default.css`                     | The Default theme, under `:root` (light) and `.dark`, and the 4 shared data tokens        |
 | `themes/<id>.light.css`, `<id>.dark.css` | A theme, under `[data-theme='<id>']` and `[data-theme='<id>'].dark`                       |
 | `surfaces.css`                           | The derived tokens, the frames and the notes                                              |
 | `theme.svelte.ts`                        | The theme list, the saved mode, theme and density choices, and the code that applies them |
@@ -220,8 +220,7 @@ Tailwind classes such as `bg-raised` and `text-fg-muted` read the tokens through
 
 ## Modes and density
 
-| Setting     | Values                             | Effect                                                                                                                                                                |
-| ----------- | ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Mode        | Light, Dark, Auto                  | Toggles the `.dark` class on the root element. Auto follows the system.                                                                                               |
-| Density     | 12, 13, 14 or 15 px. Default 14    | Sets the root font size to 75%, 81.25%, 87.5% or 93.75%. Sizes in rem scale with it. Saved as the size. Each size has a label: Compact, Cozy, Comfortable or Spacious |
-| Mark colors | Stage mark, X axis, Y axis, Z axis | Overrides the theme for these tokens                                                                                                                                  |
+| Setting | Values                          | Effect                                                                                                                                                                |
+| ------- | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Mode    | Light, Dark, Auto               | Toggles the `.dark` class on the root element. Auto follows the system.                                                                                               |
+| Density | 12, 13, 14 or 15 px. Default 14 | Sets the root font size to 75%, 81.25%, 87.5% or 93.75%. Sizes in rem scale with it. Saved as the size. Each size has a label: Compact, Cozy, Comfortable or Spacious |

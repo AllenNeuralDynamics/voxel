@@ -70,7 +70,7 @@ class SimulatedContinuousAxis(ContinuousAxis):
 
             def join() -> None:
                 wiring.register(self)
-                wiring.listen(self.id, "ttl_in", lambda on: self.pulse_in("ttl_in") if on else None)
+                wiring.listen(self.id, "ttl_in", lambda on, _at: self.pulse_in("ttl_in") if on else None)
 
             wiring.call_soon(join)
 
@@ -182,9 +182,9 @@ class SimulatedContinuousAxis(ContinuousAxis):
         for at in times:
             if ended.wait(max(0.0, began + at - time.monotonic())):
                 return
-            # This thread is not a device's: hand each turn to the wiring's own thread.
-            wiring.call_soon(lambda: wiring.send(self.id, pin, True))
-            wiring.call_soon(lambda: wiring.send(self.id, pin, False))
+            # This thread is not a device's: hand each turn to the wiring's own thread, with the time it was due.
+            wiring.call_soon(lambda due=began + at: wiring.send(self.id, pin, True, due))
+            wiring.call_soon(lambda due=began + at: wiring.send(self.id, pin, False, due))
 
     def _end_pulses(self) -> None:
         if self._pulsing is not None:

@@ -12,7 +12,7 @@ Batches rotate through the loaded blocks (batch b uses block b % len) so success
 real data. `--batches > --slots` forces ring rotation, so a slow flush shows up as effective fps dropping
 below target. Concurrency caps read from the environment (`VOXEL_NUMBA_THREADS`, `VOXEL_TS_CONCURRENCY`,
 `VOXEL_ZARRS_SHARD_WORKERS`) are recorded with each run. Writes to a local temp dir + VAST scratch, cleaned
-before and after (unless `--keep`). Needs VAST creds from ~/.voxel/.env via `vxl.system.load_voxel_env`.
+before and after (unless `--keep`). Needs VAST creds from ~/.voxel/.env via `vxl.settings.load_voxel_env`.
 
 `bench.write.sweep` reuses the functions here to sweep a parameter grid; analyse with `bench.write.report`.
 """
@@ -59,7 +59,7 @@ from bench.write.constants import (
     SCRATCH,
     VAST,
 )
-from vxl.system import load_voxel_env
+from vxl.settings import load_voxel_env
 
 if TYPE_CHECKING:
     from mypy_boto3_s3 import S3Client

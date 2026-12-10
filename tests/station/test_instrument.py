@@ -16,6 +16,7 @@ from vxlib.issues import Level
 
 from vxl._utils.files import load_yaml
 from vxl.devices.signals.generator.base import OwnClock
+from vxl.errors import NotFoundError, RejectedError, StartupError
 from vxl.instrument.basic import BasicInstrument
 from vxl.instrument.folder import InstrumentFolder, InstrumentInspection
 from vxl.instrument.samples import render
@@ -23,7 +24,7 @@ from vxl.instrument.signals import Timeline
 from vxl.instrument.state import InstrumentState, StageFollowRule, Task
 from vxl.instrument.store import ABSENT, InstrumentStore, Merge
 from vxl.records import Records
-from vxl.station.errors import NotFoundError, RejectedError, StartupError
+from vxl.settings import MachineSettings
 from vxl.system import System
 
 from .support import basic, codes, load, problems, profile, rig, simulated, template
@@ -62,7 +63,7 @@ def test_a_handwritten_rig_gets_its_id_the_first_time_it_opens(tmp_path: Path) -
     assert (folder.ok, folder.rig.data.get("id")) == (True, None)
 
     records = Records(tmp_path / "records.sqlite3", resolve_root=lambda _spec: tmp_path)
-    system = System(store=tmp_path / "data", scratch=tmp_path / "scratch", remotes={}, max_ram_fraction=0.1)
+    system = System(MachineSettings(store=tmp_path / "data", scratch=tmp_path / "scratch", max_ram_fraction=0.1))
     first = folder.instrument(records=records, system=system)
     again = InstrumentFolder.read(home).instrument(records=records, system=system)
     assert first.interface.id == again.interface.id == load_yaml(rig_file)["id"]
@@ -134,7 +135,7 @@ def test_a_template_has_no_id(tmp_path: Path) -> None:
 
 
 def test_a_default_has_no_plan(tmp_path: Path) -> None:
-    assert InstrumentState.default_fields() == {"metadata_cls", "positions", "profiles"}
+    assert InstrumentState.default_fields() == {"metadata_cls", "positions", "profiles", "storage"}
 
     data = rig()
     data["default"]["plan"] = []

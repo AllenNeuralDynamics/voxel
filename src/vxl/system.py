@@ -1,78 +1,57 @@
-"""Machine configuration and the registry used by local Voxel processes to share resources."""
+"""This computer at run time: its Voxel home, its RAM budget, where its writers write, and the registry used by local
+Voxel processes to share resources. Its settings come from ``voxel.yaml`` (:mod:`vxl.settings`)."""
 
 import logging
 import os
+import signal
 import socket
 import sqlite3
+import stat
 import sys
+import threading
 from collections.abc import Generator
 from contextlib import contextmanager
-from hashlib import sha256
 from pathlib import Path, PurePosixPath
+from typing import TYPE_CHECKING
 
 import psutil
 from cloudpathlib import S3Path
-from dotenv import load_dotenv
 from ome_zarr_writer import DirectS3, Local, StagedS3, Storage
-from pydantic import BaseModel, ConfigDict, Field, field_validator
-from pydantic_settings import (
-    BaseSettings,
-    InitSettingsSource,
-    PydanticBaseSettingsSource,
-    SettingsConfigDict,
-)
-from vxlib.s3 import S3Store
+from vxlib.s3 import EnvCredentials, S3Store
 from vxlib.schema import FrozenModel
 
-from vxl._utils.files import load_yaml
-from vxl.storage import ImageLocation, LocalLocation, LocationRole, ObjectLocation, StorageSpec
+from vxl.settings import voxel_home
+from vxl.storage import (
+    ImageLocation,
+    LocalLocation,
+    LocationRole,
+    ObjectLocation,
+    StorageSpec,
+)
+
+if TYPE_CHECKING:
+    from vxl.settings import MachineSettings
 
 log = logging.getLogger(__name__)
 
 
-def voxel_home() -> Path:
-    """Return the config and state home: ``$VOXEL_HOME`` when it is set, otherwise ``~/.voxel``.
+def end_with_parent() -> None:
+    """Stop this program (SIGTERM, as `vxl start` stops a child) when the program that started it ends, also when
+    that one is killed. `vxl start` gives each child a pipe (or a socket) as its stdin, which closes when `vxl start`
+    ends. A program whose stdin is neither (a terminal, or /dev/null under a service manager) keeps running."""
+    try:
+        mode = os.fstat(0).st_mode
+    except OSError:  # no stdin at all
+        return
+    if not (stat.S_ISFIFO(mode) or stat.S_ISSOCK(mode)):  # asyncio gives a socket pair on macOS
+        return
 
-    It holds the machine config and ``instruments/``. Move the data roots independently with ``VOXEL_STORE`` and
-    ``VOXEL_SCRATCH``."""
-    home = os.environ.get("VOXEL_HOME")
-    return Path(home).expanduser() if home else Path.home() / ".voxel"
+    def wait() -> None:
+        while os.read(0, 4096):  # b"" when the pipe closes; os.read takes no lock that blocks the exit
+            pass
+        os.kill(os.getpid(), signal.SIGTERM)
 
-
-def yaml_source(settings_cls: type[BaseSettings], path: Path) -> InitSettingsSource:
-    """Machine YAML as a settings source, read like every other Voxel YAML file; a missing file adds nothing."""
-    return InitSettingsSource(settings_cls, (load_yaml(path) if path.is_file() else None) or {})
-
-
-def load_voxel_env() -> None:
-    """Load ``.env`` of the Voxel home into the process environment if present (a no-op when absent;
-    existing vars win). A per-machine escape hatch for ambient settings the file layer can't
-    reach: the ``VOXEL_*`` knobs *and* the AWS chain (``AWS_*``, ``S3_ENDPOINT_URL``) that
-    s5cmd / boto3 / TensorStore read. ``VOXEL_HOME`` itself cannot be set there, because the file is found
-    through it. Call once at startup, before constructing :class:`System` or any S3 client."""
-    load_dotenv(voxel_home() / ".env", override=False)
-
-
-class Remote(BaseModel):
-    """Each entry under `remotes` describes one S3-compatible store and the destinations operators can select there."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    connection: S3Store = S3Store()
-    roots: dict[str, str] = Field(
-        default_factory=dict,
-        description="Each destination label maps to a bucket or a bucket and prefix, such as `imaging/scans`.",
-    )
-
-
-def remote_store_fingerprint(store: S3Store) -> str:
-    """Return a non-secret identity for matching one object store across machines.
-
-    Roots and credential strategies are deliberately excluded: machines may expose different selectable roots and
-    use different credentials while addressing the same S3-compatible service.
-    """
-    identity = f"{store.endpoint or ''}\0{store.region or ''}".encode()
-    return f"s3:{sha256(identity).hexdigest()}"
+    threading.Thread(target=wait, name="end-with-parent", daemon=True).start()
 
 
 _REGISTRY_VERSION = 1
@@ -231,63 +210,24 @@ class RamBudget:
         return int(self._machine.ram_budget_bytes * own / sum(registry.claims(self._RESOURCE).values()))
 
 
-class System(BaseSettings):
-    """Machine settings use constructor arguments first, then ``VOXEL_*`` environment variables, then the selected
-    machine YAML. Local store and scratch paths default to directories under the Voxel home. Writers create them."""
+class System:
+    """This computer at run time, with its machine settings. Local store and scratch paths default to directories under
+    the Voxel home. Writers create them."""
 
-    model_config = SettingsConfigDict(env_prefix="VOXEL_", extra="ignore")
+    def __init__(self, machine: "MachineSettings") -> None:
+        self.machine = machine
 
-    store: Path = Field(
-        default_factory=lambda: voxel_home() / "store",
-        description="Local image data folder. Defaults to `store/` under the Voxel home. Override with `VOXEL_STORE`.",
-    )
-    scratch: Path = Field(
-        default_factory=lambda: voxel_home() / "scratch",
-        description=(
-            "Local staging folder for uploads. Defaults to `scratch/` under the Voxel home. "
-            "Override with `VOXEL_SCRATCH`."
-        ),
-    )
-    max_ram_fraction: float = Field(
-        default=0.75,
-        gt=0.0,
-        le=1.0,
-        description=(
-            "Share of currently available RAM that Voxel divides among registered consumers by weight. "
-            "Override with `VOXEL_MAX_RAM_FRACTION`."
-        ),
-    )
-    remotes: dict[str, Remote] = Field(
-        default_factory=dict,
-        description="Remote stores available for image data, keyed by the name used in storage settings.",
-    )
+    @property
+    def store(self) -> Path:
+        return self.machine.store
 
-    @classmethod
-    def config_path(cls) -> Path:
-        """Use station.yaml when present in the Voxel home. Nodes without it use system.yaml."""
-        station = voxel_home() / "station.yaml"
-        return station if station.is_file() else voxel_home() / "system.yaml"
-
-    @classmethod
-    def settings_customise_sources(
-        cls,
-        settings_cls: type[BaseSettings],
-        init_settings: PydanticBaseSettingsSource,
-        env_settings: PydanticBaseSettingsSource,
-        dotenv_settings: PydanticBaseSettingsSource,
-        file_secret_settings: PydanticBaseSettingsSource,
-    ) -> tuple[PydanticBaseSettingsSource, ...]:
-        del dotenv_settings, file_secret_settings
-        return (init_settings, env_settings, yaml_source(settings_cls, cls.config_path()))
+    @property
+    def scratch(self) -> Path:
+        return self.machine.scratch
 
     @property
     def dir(self) -> Path:
         return voxel_home()
-
-    @field_validator("store", "scratch", mode="after")
-    @classmethod
-    def _expand(cls, p: Path) -> Path:
-        return p.expanduser()
 
     @staticmethod
     def cpu_count() -> int:
@@ -312,7 +252,7 @@ class System(BaseSettings):
     @property
     def ram_budget_bytes(self) -> int:
         """Available RAM times ``max_ram_fraction``, read now."""
-        return int(self.available_ram_bytes() * self.max_ram_fraction)
+        return int(self.available_ram_bytes() * self.machine.max_ram_fraction)
 
     @property
     def registry(self) -> "MachineRegistry":
@@ -338,16 +278,17 @@ class System(BaseSettings):
 
     def resolve_storage(self, spec: StorageSpec, subpath: PurePosixPath | None = None) -> Storage:
         """Use this machine's store for local output and its scratch root for staged uploads. A remote destination
-        must name a connection configured on this machine."""
+        carries its store's address, which the instrument adds; this machine gives only the keys. Raise ``ValueError``
+        for a remote destination without its address."""
         relpath = subpath or PurePosixPath()
-        if spec.remote is None:
+        if (remote := spec.remote) is None:
             return Local(target=self.store / relpath)
-
-        if spec.remote.store not in self.remotes:
-            raise KeyError(f"unknown remote store '{spec.remote.store}'; configured: {sorted(self.remotes)}")
-        store = self.remotes[spec.remote.store].connection
-        target = S3Path(f"s3://{spec.remote.root}") / relpath.as_posix()
-        if spec.remote.stage:
+        if remote.address is None:
+            raise ValueError(f"The target in store '{remote.store}' has no address: the instrument adds it first")
+        credentials = self.machine.store_credentials.get(remote.store, EnvCredentials())
+        store = S3Store(endpoint=remote.address.endpoint, region=remote.address.region, credentials=credentials)
+        target = S3Path(f"s3://{remote.root}") / relpath.as_posix()
+        if remote.stage:
             return StagedS3(scratch=self.scratch / relpath, target=target, store=store)
         return DirectS3(target=target, store=store)
 
@@ -377,10 +318,6 @@ __all__ = [
     "MachineRegistry",
     "ProcessEntry",
     "RamBudget",
-    "Remote",
     "System",
-    "load_voxel_env",
-    "remote_store_fingerprint",
-    "voxel_home",
-    "yaml_source",
+    "end_with_parent",
 ]

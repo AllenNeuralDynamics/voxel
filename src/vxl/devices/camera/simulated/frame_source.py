@@ -17,7 +17,7 @@ from vxlib.vector import IVec2D, Span, Vec2D, Vec3D
 
 from vxl.devices.camera.area import AreaROI
 from vxl.live import ValidBits
-from vxl.system import System
+from vxl.settings import voxel_home
 
 DEFAULT_REFERENCE_PATH = Path(__file__).with_name("default_reference.png")
 DEFAULT_SENSOR_SIZE_PX = IVec2D(y=10_640, x=14_192)
@@ -365,7 +365,7 @@ def _resolve_asset(asset_id: str) -> tuple[Path, _Asset]:
     except KeyError as exc:
         raise ValueError(f"Unknown simulated-camera asset {asset_id!r}; available: {', '.join(_ASSETS)}") from exc
 
-    asset_dir = System().dir / "assets" / "simulated-camera" / asset_id
+    asset_dir = voxel_home() / "assets" / "simulated-camera" / asset_id
     frame_path = asset_dir / "frame.npy"
     if not frame_path.is_file() or frame_path.stat().st_size != asset.frame_size:
         asset_dir.mkdir(parents=True, exist_ok=True)

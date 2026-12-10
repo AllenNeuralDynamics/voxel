@@ -25,70 +25,82 @@ vp -C web install --frozen-lockfile
 vp -C web/station build
 ```
 
-## Initialize the station
+## Set up the computer
 
-Initializing is a one-time step that writes `~/.voxel/station.yaml` with the station's name and a new ID:
+`vxl setup` asks what this computer runs and writes `~/.voxel/voxel.yaml`, 1 file for the whole computer:
 
 ```bash
-uv run vxl station init my-microscope
+uv run vxl setup
 ```
 
-A computer that only hosts remote device nodes needs no station. It reads an optional `~/.voxel/system.yaml`,
-`VOXEL_*` environment variables, or the defaults.
+It asks 1 question at a time and shows the file before it writes it. Run it again to change an answer: the file's
+answers are the defaults, so Enter keeps them. Each question also has a flag, for scripts:
 
-These environment variables move parts of the Voxel folder:
+```bash
+uv run vxl setup --station --station-name imaging-01 --no-input
+```
 
-| Environment variable | Moves | Default |
-| --- | --- | --- |
-| `VOXEL_HOME` | The whole folder | `~/.voxel` |
-| `VOXEL_STORE` | Image data | `~/.voxel/store` |
-| `VOXEL_SCRATCH` | Data staged here before upload to an object store | `~/.voxel/scratch` |
+A computer runs 1 of these:
 
-## Station settings
+- **A station**, optionally with the lab's settings next to it (`--lab`).
+- **Device nodes** (`--nodes`) for a station on another computer. A node computer has no station and no lab.
 
-`station.yaml` starts with the station's name and ID and the local `store` and `scratch` folders. Edit it to change
-where runs are written and what operators can choose when they start one:
+`VOXEL_HOME` moves the whole folder, which holds `voxel.yaml`, `.env`, the instruments, and the records. Keys for
+object stores go in `.env` in that folder or in a named AWS profile, never in `voxel.yaml`.
+
+## Settings
+
+`vxl setup edit` opens `voxel.yaml` in your editor, checks it when you close the editor, and shows the changes
+before it saves them. A station with the lab's settings looks like this:
 
 ```yaml
-name: my-microscope
+schema_version: 1
 id: 3f0c6a52-6d5e-4b8e-9a3c-1f2b7d9e4c10
-store: /data/voxel
-scratch: /scratch/voxel
 
-remotes:
-  lab-s3:
-    connection:
+machine:
+  store: /data/voxel
+  scratch: /scratch/voxel
+  store_credentials:
+    lab-s3: { kind: profile, name: imaging }
+
+lab:
+  name: Imaging Lab
+  metadata:
+    Brain sample: my_lab.metadata.BrainSampleMetadata
+  stores:
+    lab-s3:
       endpoint: https://s3.example.org
-      credentials: { kind: environment }
-    roots: { Shared scans: imaging/scans }
+      roots: { Shared scans: imaging/scans }
 
-run_folder: "{__instrument__}_{__start_time__}_{__acquisition__}"
-
-metadata_schemas:
-  Brain sample: my_lab.metadata.BrainSampleMetadata
+station:
+  name: imaging-01
 ```
 
-- `remotes` names S3-compatible object stores. Each `roots` entry gives operators a label for a bucket or a
-  bucket and prefix. `credentials` says where Voxel finds the keys, such as the standard AWS environment variables or
-  a named AWS profile; the file never holds the keys themselves.
-- `run_folder` names the folder of each run under the storage root. It may use the instrument name, the start time,
-  and the run's name, and it must use the start time so that each run gets its own folder.
-- `metadata_schemas` adds metadata forms to the menu that operators fill in for a task, each from a metadata class.
-  The station always offers the base form. A class that cannot be loaded is left out of the menu with a warning, and
-  the station still starts.
+- `machine` is this computer: where image data goes (`store`), where data waits before an upload (`scratch`), and
+  the keys this computer uses for each object store. A store with no entry uses the standard AWS environment
+  variables.
+- `lab.stores` names S3-compatible object stores. Each `roots` entry gives operators a label for a bucket, or a
+  bucket and prefix. A run takes the store's endpoint with it, so a node computer needs only its keys.
+- `lab.metadata` adds metadata forms to the menu that operators fill in for a task, each from a metadata class. The
+  station always offers the base form. A class that cannot be loaded is left out of the menu with a warning, and the
+  station still starts.
+- A metadata class also names the folders of a run. Its `run_folder` names the folder of each run under the storage
+  root. It may use the instrument name, the start time, and the run's name, and it must use the start time so that
+  each run gets its own folder. Its `task_folder` names the folders of each task inside the run's folder.
 
-Check the settings and every installed instrument with:
+Check the file and every installed instrument with:
 
 ```bash
-uv run vxl station check
+uv run vxl check
 ```
 
 ## Start it
 
 ```bash
-uv run vxl station start
+uv run vxl start
 ```
 
-Then open [http://localhost:8000](http://localhost:8000). The port is `server.port` in `station.yaml`.
+`vxl start` checks every part first: ports, node addresses, and the web extra. If 1 part cannot start, nothing starts.
+Then open [http://localhost:8000](http://localhost:8000). The port is `station.server.port` in `voxel.yaml`.
 [Create an instrument](create-an-instrument.md) adds an instrument, and [First run](../overview/first-run.md) tries a
-simulated microscope.
+simulated instrument.

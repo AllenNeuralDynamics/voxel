@@ -105,6 +105,9 @@ flake8-bugbear.extend-immutable-calls = [
 # marimo notebooks (bench/<name>/analysis.py): cells are `def _()` with local imports and a trailing bare
 # expression to display; the import bootstrap runs before imports.
 "bench/*/analysis.py" = ["PLC0415", "B018", "ARG001", "F811", "E402"]
+# These vxl commands import the instrument code (~0.9 s), rigup (~0.4 s) and the web extra when they run, so vxl -h
+# stays fast and works without the web extra.
+"src/vxl/cli/{instrument,devices,start}.py" = ["PLC0415"]
 "**/scripts/**" = ["EXE001", "PLW1510", "S108", "S110", "PLR0912", "S104", "TRY401"]  # Utility scripts
 "**/tests/manual/**" = ["EXE001"]  # Manual test scripts
 

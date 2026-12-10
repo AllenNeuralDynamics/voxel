@@ -294,6 +294,7 @@ class AreaCameraController(CameraController["AreaCamera"], streaming={"fast": 0.
         self._mode = CameraMode.ACQUISITION
         self._frame_idx = 0
         self._live.reset_stream()
+        self._live.health.reset()  # count this image's frames, not the preview's before it
         self._task = None
         self._task_kind = None
         try:
@@ -352,20 +353,20 @@ class AreaCameraController(CameraController["AreaCamera"], streaming={"fast": 0.
             await self._run(self.device.free_buffer)
             self._mode = CameraMode.IDLE
         log.info("Image closed for %s", self.device.id)
-        # Preview health for the image: how many frames got an overview vs were dropped (best-effort),
+        # Live health for the image: how many frames got an overview vs were dropped (best-effort),
         # overview gen-time, and publish drops. overview_busy_drops climbing means gen can't hold 6fps.
-        pv = self._live.health.snapshot()
+        health = self._live.health.snapshot()
         log.info(
-            "Preview health %s: frames=%d overview_gen=%d overview_busy_drops=%d "
+            "Live health %s: frames=%d overview_gen=%d overview_busy_drops=%d "
             "gen_ms(avg=%.1f max=%.1f) | publish_sent=%d publish_busy_drops=%d",
             self.device.id,
-            pv.frames,
-            pv.overviews_generated,
-            pv.overview_busy_drops,
-            pv.generation_ms_average,
-            pv.generation_ms_max,
-            pv.publish_sent,
-            pv.publish_busy_drops,
+            health.frames,
+            health.overviews_generated,
+            health.overview_busy_drops,
+            health.generation_ms_average,
+            health.generation_ms_max,
+            health.publish_sent,
+            health.publish_busy_drops,
         )
 
     @action()
@@ -374,8 +375,9 @@ class AreaCameraController(CameraController["AreaCamera"], streaming={"fast": 0.
         for the preview and the next acquisition, which allocates them again.
 
         The buffers are otherwise held from the first ``open_image`` until ``close``; releasing them here
-        (e.g. once an acquisition run ends) avoids holding ~hundreds of GB resident while idle. No-op
-        if a capture task is still active — freeing a ring mid-flush would corrupt in-flight writes.
+        (e.g. once an acquisition run ends) avoids holding ~hundreds of GB resident while idle. Raises
+        :class:`RuntimeError` while a capture task is still active — freeing a ring mid-flush would corrupt in-flight
+        writes.
         """
         if self._task is not None and not self._task.done():
             raise RuntimeError("Cannot release writer while a capture task is in progress.")
@@ -407,7 +409,7 @@ class AreaCameraController(CameraController["AreaCamera"], streaming={"fast": 0.
         batch's number in :attr:`capture`.
 
         Waits for a free writer slot, then arms the camera before returning — so the caller can start
-        the AO/triggers as soon as this resolves. Poll :meth:`capture_state` for completion; frame and
+        the AO/triggers as soon as this resolves. Follow :attr:`capture` for completion; frame and
         pipeline progress stream via ``progress``. Must call ``open_image`` first.
         """
         if self._writer is None:
@@ -495,8 +497,7 @@ class AreaCameraController(CameraController["AreaCamera"], streaming={"fast": 0.
     @query()
     async def capture_state(self) -> CaptureState:
         """Lifecycle of the most recent :meth:`begin_batch`/:meth:`close_image` task. Non-mutating: the
-        terminal state persists until the next task starts. Raises if the task failed. Kept for the legacy loop; new
-        code follows :attr:`capture`."""
+        terminal state persists until the next task starts. Raises if the task failed."""
         task = self._task
         if task is None:
             return CaptureState.IDLE

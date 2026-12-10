@@ -30,6 +30,6 @@ export type DocsAddress =
   | '/reference/config-files'
   | '/reference/config-files/rig'
   | '/reference/config-files/state'
-  | '/reference/config-files/station'
+  | '/reference/config-files/voxel'
   | '/reference/problem-codes'
   | '/usage/run-history-and-data';

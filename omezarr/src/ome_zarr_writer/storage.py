@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Self
 
 from cloudpathlib import S3Client, S3Path
-from pydantic import model_validator
+from pydantic import Field, model_validator
 from vxlib.s3 import AnonymousCredentials, ProfileCredentials, S3Store
 from vxlib.schema import FrozenModel
 
@@ -27,7 +27,9 @@ class StagingConfig(FrozenModel):
 
     max_pending: int = 4  # batches uploaded-or-queued before the flush blocks (bounds scratch growth)
     numworkers: int = 256  # s5cmd parallelism per invocation
-    retry_count: int = 10  # s5cmd per-object retries
+    retry_count: int = 10  # s5cmd per-object retries; s5cmd does not retry some network errors
+    batch_tries: int = Field(default=3, ge=1)  # s5cmd runs per batch: a failed run is run again after a wait
+    batch_wait_s: float = Field(default=5.0, ge=0)  # the wait before the 2nd try, doubled before each later one
 
 
 class Local(FrozenModel):

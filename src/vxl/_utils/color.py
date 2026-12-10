@@ -1,7 +1,7 @@
 """Color utilities and colormap registry for Voxel.
 
 Provides a Color class for hex color manipulation and a registry of named
-colormaps for fluorescence microscopy channels. Used by the preview system
+colormaps for fluorescence microscopy channels. Used by the live view
 to apply false-color LUTs to grayscale camera frames.
 
 Usage:

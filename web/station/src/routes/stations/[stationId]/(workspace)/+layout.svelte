@@ -60,7 +60,7 @@
   const live = new LiveDock(() => params.stationId);
   onDestroy(() => live.dispose());
   // Kept here, so a return to the Run pages shows the last answers at once.
-  const nextRun = provideNextRun(station, () => station.sessionOf(SpimSession) ?? undefined);
+  const nextRun = provideNextRun(() => station.sessionOf(SpimSession) ?? undefined);
   onDestroy(() => nextRun.dispose());
 
   const home = $derived(`/stations/${params.stationId}`);
@@ -180,7 +180,7 @@
   }
 
   const alerts = $derived(station.session?.alerts ?? []);
-  // A station problem's loc is in station.yaml, not in the instrument, so it has no place to link to.
+  // A station problem's loc is in voxel.yaml, not in the instrument, so it has no place to link to.
   const alertRows = $derived([
     ...station.problems.map((problem) => ({ problem, place: null })),
     ...alerts.map((alert) => ({ problem: alert, place: selection.placeOf(alert.loc) }))

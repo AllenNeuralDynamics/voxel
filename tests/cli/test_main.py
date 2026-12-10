@@ -1,53 +1,45 @@
-"""The ``vxl`` command: its help, its version, station init, and a missing web extra."""
+"""The root command: its help, its version, the hint for an old command name, and the style of every command."""
 
 from pathlib import Path
 
 import pytest
-from typer.testing import CliRunner
+import rich_toolkit.utils.colors
 
-from vxl.cli import station
-from vxl.cli.main import app
+from vxl.cli.kit.style import Style
 
-
-def test_a_bare_vxl_prints_its_commands() -> None:
-    result = CliRunner().invoke(app, [])
-
-    assert result.exit_code == 2
-    for command in ("station", "instrument", "node", "devices"):
-        assert command in result.stdout
+from .support import vxl
 
 
-def test_version_prints_the_installed_version() -> None:
-    result = CliRunner().invoke(app, ["--version"])
+def test_a_bare_vxl_lists_its_commands_in_order_of_use(tmp_path: Path) -> None:
+    result = vxl(tmp_path)
 
-    assert result.exit_code == 0
-    assert result.stdout.startswith("vxl ")
-
-
-def test_missing_optional_web_extra_has_an_actionable_error(monkeypatch: pytest.MonkeyPatch) -> None:
-    def missing_dependency(_module: str) -> None:
-        raise ModuleNotFoundError("No module named 'fastapi'", name="fastapi")
-
-    monkeypatch.setattr(station, "import_module", missing_dependency)
-
-    result = CliRunner().invoke(app, ["station", "start"])
-
-    assert result.exit_code == 2
-    assert "fastapi" in result.stderr
-    assert "vxl[web]" in result.stderr
+    assert result.returncode == 0
+    commands = result.stdout.partition("Commands:")[2]
+    places = [commands.find(f"\n  {name} ") for name in ("setup", "check", "start", "instrument", "devices")]
+    assert -1 not in places
+    assert places == sorted(places)
 
 
-def test_a_mistyped_subcommand_gets_a_suggestion() -> None:
-    result = CliRunner().invoke(app, ["instrument", "lst"])
+def test_version_prints_the_installed_version(tmp_path: Path) -> None:
+    result = vxl(tmp_path, "--version")
 
-    assert result.exit_code == 2
-    assert "Did you mean 'list'?" in result.stderr
+    assert result.returncode == 0
+    assert (result.stdout + result.stderr).startswith("vxl ")
 
 
-def test_station_init_writes_station_yaml_with_the_name(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("VOXEL_HOME", str(tmp_path))
+def test_an_unknown_command_points_to_the_help(tmp_path: Path) -> None:
+    result = vxl(tmp_path, "init")
 
-    result = CliRunner().invoke(app, ["station", "init", "My station"])
+    assert result.returncode == 2
+    assert "No such command 'init'" in result.stderr
+    assert "Run vxl -h to see help" in result.stderr
 
-    assert result.exit_code == 0
-    assert "name: My station" in (tmp_path / "station.yaml").read_text()
+
+def test_the_style_does_not_ask_the_terminal_for_its_colors(monkeypatch: pytest.MonkeyPatch) -> None:
+    asked: list[str] = []
+    monkeypatch.setattr(rich_toolkit.utils.colors, "_get_terminal_color", lambda kind, _default: asked.append(kind))
+
+    style = Style()
+
+    assert asked == []
+    assert (style.background_color, style.text_color) == ("#000000", "#FFFFFF")

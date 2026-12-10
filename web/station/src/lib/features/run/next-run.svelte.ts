@@ -1,8 +1,7 @@
 import { untrack } from 'svelte';
 
-import type { SpimSession, StorageSpace, StorageSpec } from '$lib/core/spim.svelte';
-import type { Station } from '$lib/core/station.svelte';
-import type { AcquisitionFolders } from '$lib/core/types';
+import type { SpimSession } from '$lib/core/spim.svelte';
+import type { AcquisitionFolders, StorageSpec } from '$lib/core/types';
 import { Prefs } from '$lib/ui/prefs';
 
 interface Answer<T> {
@@ -11,21 +10,18 @@ interface Answer<T> {
 }
 
 /**
- * Preview the open session's acquisition folders and disk usage. Folders keep `{start time}` until acquisition starts.
- * Each preview refreshes immediately on its first request and debounces changes once it has an answer.
- * Only the newest request started for each preview can supply a result, and only its session can display it.
+ * The open session's acquisition folders, shown before Start. They keep `{start time}` until acquisition starts.
+ * They are asked for at once on the first request, and changes are debounced once there is an answer.
+ * Only the newest request can supply a result, and only its session can display it.
  */
 export class NextRun {
   static readonly #DELAY_MS = 250;
 
-  readonly #station: Station;
   readonly #session: () => SpimSession | undefined;
   readonly #stop: () => void;
   #folders = $state.raw<Answer<AcquisitionFolders> | null>(null);
-  #spaces = $state.raw<Answer<StorageSpace[]> | null>(null);
 
-  constructor(station: Station, session: () => SpimSession | undefined) {
-    this.#station = station;
+  constructor(session: () => SpimSession | undefined) {
     this.#session = session;
     this.#stop = $effect.root(() => {
       this.#follow(
@@ -36,16 +32,6 @@ export class NextRun {
         },
         () => this.#own(this.#folders),
         (answer) => (this.#folders = answer)
-      );
-      this.#follow(
-        (current) => {
-          const state = current.instrument.state;
-          void [state.get('plan'), state.get('profiles'), state.get('writer')];
-          const storage = this.storage;
-          return () => current.acquisitionSpace(storage);
-        },
-        () => this.#own(this.#spaces),
-        (answer) => (this.#spaces = answer)
       );
     });
   }
@@ -63,32 +49,13 @@ export class NextRun {
     Prefs.nameDrafts.set(value ? { ...drafts, [instrument]: value } : drafts);
   }
 
-  /**
-   * This browser's unstarted pick, else where the last run wrote, else local. A pick that names a store or root the
-   * station no longer has is passed over.
-   */
+  /** Where the instrument writes the next run: its saved choice, the same in every browser. */
   get storage(): StorageSpec {
-    const session = this.#session();
-    const stores = session?.remoteStores ?? {};
-    const usable = (spec: StorageSpec | undefined): StorageSpec | undefined =>
-      spec && (!spec.remote || Object.values(stores[spec.remote.store]?.roots ?? {}).includes(spec.remote.root))
-        ? spec
-        : undefined;
-    const pick = session ? Prefs.destinationDrafts.get()[session.instrument.name] : undefined;
-    return usable(pick) ?? usable(this.#station.lastRun?.storage) ?? { remote: null };
-  }
-
-  set storage(spec: StorageSpec) {
-    const instrument = this.#session()?.instrument.name;
-    if (instrument) Prefs.destinationDrafts.set({ ...Prefs.destinationDrafts.get(), [instrument]: spec });
+    return this.#session()?.instrument.state.get('storage') ?? { remote: null };
   }
 
   get folders(): AcquisitionFolders | undefined {
     return this.#own(this.#folders);
-  }
-
-  get spaces(): StorageSpace[] | undefined {
-    return this.#own(this.#spaces);
   }
 
   dispose(): void {

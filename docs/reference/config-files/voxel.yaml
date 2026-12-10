@@ -1,0 +1,25 @@
+schema_version: 1
+id: 3f0c6a52-6d5e-4b8e-9a3c-1f2b7d9e4c10
+
+machine:
+  store: /data/voxel
+  scratch: /scratch/voxel
+  store_credentials:
+    lab-s3:
+      kind: profile
+      name: imaging
+
+lab:
+  name: Imaging Lab
+  metadata:
+    Brain sample: my_lab.metadata.BrainSampleMetadata
+  stores:
+    lab-s3:
+      endpoint: https://s3.example.org
+      roots:
+        Shared scans: imaging/scans
+
+station:
+  name: imaging-01
+  server:
+    port: 8000

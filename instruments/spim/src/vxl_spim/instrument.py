@@ -11,30 +11,32 @@ from dataclasses import dataclass
 from functools import partial
 from typing import TYPE_CHECKING, Annotated, Any, Unpack
 
+from ome_zarr_writer import WriterSettings
 from rigup.activity import Activity, ActivityInfo
 from rigup.device.handle import NotObservedError
-from rigup.interface import action, create, failsafe, query, update
-from vxlib.asyncio import gather_all, gather_in_order
+from rigup.interface import action, create, failsafe, update
+from vxlib.asyncio import gather_all, gather_in_order, spawn
 from vxlib.imaging.writer import WriterProgress
 from vxlib.issues import Issue, Level, Problems
-from vxlib.reactivity import Cell, Computed, Derived, Readable
+from vxlib.reactivity import AsyncComputed, Cell, Computed, Derived, Readable
 from vxlib.vector import Span
 
 from vxl.devices.axes.continuous.base import AxisResolution, Pulses, Sweep
 from vxl.devices.axes.discrete.handle import DiscreteAxisHandle
 from vxl.devices.base import DeviceId
 from vxl.devices.camera import AreaROI, CameraSensor
-from vxl.devices.camera.base import CameraSizing
+from vxl.devices.camera.base import CameraSizing, ImageSpec
 from vxl.devices.camera.handle import AreaCameraHandle
 from vxl.devices.signals.generator.base import Cycle, InputEdges, OwnClock
+from vxl.errors import RejectedError, StaleError
 from vxl.instrument.base import Instrument, InstrumentView, KeyedTopics
 from vxl.instrument.config import Stage
 from vxl.instrument.state import ProfileId, StageFollowRule, TaskId
 from vxl.instrument.store import ABSENT
 from vxl.optics import AxisPosition, SpecimenAxis
 from vxl.records import Acquisition, Image, Records, Visit, VisitRecording
-from vxl.station.errors import RejectedError, StaleError
-from vxl.storage import PathTemplate, StorageSpace, StorageSpec
+from vxl.settings import StoreSettings
+from vxl.storage import StorageSpace, StorageSpec
 from vxl.system import System
 
 from .codes import SPIMIssueCode
@@ -66,6 +68,12 @@ type DeviceIds = Sequence[DeviceId]
 
 type Cameras = Mapping[DeviceId, AreaCameraHandle]
 
+type SpaceTarget = tuple[StorageSpec, Mapping[DeviceId, list[ImageSpec]], WriterSettings]
+"""What the space check needs: the storage with its store's address, each camera's images, and the writer settings."""
+
+type Sizings = tuple[SpaceTarget | None, Mapping[DeviceId, CameraSizing]]
+"""The space target that the space check last worked out, and what writing it takes on each camera."""
+
 _STOP_WAIT_S = 30.0
 """How long a stop waits for the acquisition's cleanup before it goes on without it."""
 
@@ -96,19 +104,21 @@ class _Acquisition:
 
 
 class SPIMView(InstrumentView[SPIMConfig, SPIMState]):
-    """A SPIM microscope as a screen sees it: also the channels that a preview of the active profile shows, by camera,
+    """A SPIM instrument as a screen sees it: also the channels that a preview of the active profile shows, by camera,
     whether or not a preview runs, and the plan before a run.
 
     ``planned_tasks`` gives each task's plan, or why it has none, and ``footprints`` the footprints that they name.
     ``plan_fingerprint`` is what Start compares with the plan that a person saw; it is ``None`` while a task has no
     plan. ``new_task_tile_um`` is the area on each tiled axis that 1 capture of the active profile surely covers, with
-    the devices where they are now, around the stage position; ``None`` while it cannot be worked out."""
+    the devices where they are now, around the stage position; ``None`` while it cannot be worked out.
+    ``storage_space`` is what the plan needs on each disk of the storage, and its free space, as last worked out."""
 
     preview_channels: tuple[DeviceId, ...]
     footprints: Annotated[dict[FootprintId, Footprint], KeyedTopics()]
     planned_tasks: Annotated[dict[TaskId, PlannedTask | Unplanned], KeyedTopics()]
     plan_fingerprint: str | None
     new_task_tile_um: dict[SpecimenAxis, tuple[float, float]] | None
+    storage_space: tuple[StorageSpace, ...]
 
 
 class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
@@ -126,9 +136,9 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
         *,
         records: Records,
         system: System,
-        run_folder: str = PathTemplate.RUN_FOLDER,
+        stores: Readable[Mapping[str, StoreSettings]] | None = None,
     ) -> None:
-        super().__init__(folder, records=records, system=system, run_folder=run_folder)
+        super().__init__(folder, records=records, system=system, stores=stores)
         self._preview_choices: dict[ProfileId, frozenset[DeviceId]] = {}
         self._preview_channels = Cell[tuple[DeviceId, ...]](self._preview_choice(self._active_profile.value))
         self._preview: _Preview | None = None
@@ -137,6 +147,10 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
         self._new_task_tile = Computed[dict[SpecimenAxis, tuple[float, float]] | None](
             self._store, self._active_profile, fn=self._work_out_new_task_tile
         )
+        self._space_target = Computed[SpaceTarget | None](
+            self._store, self._plan, self._stores, fn=self._work_out_space_target
+        )
+        self._sizings = AsyncComputed[Sizings](self._space_target, initial=(None, {}), fn=self._work_out_sizings)
         self._device_unsubs: list[Teardown] = []
 
     async def open(self) -> None:
@@ -152,11 +166,13 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
         ]
         await self._plan.refresh()
         await self._new_task_tile.refresh()
+        spawn(self._sizings.refresh(), name="space check", log=logger)
 
     async def close(self) -> None:
         for unsub in self._device_unsubs:
             unsub()
         self._device_unsubs = []
+        self._sizings.close()
         await super().close()
 
     @action(on="preview", verb="start")
@@ -172,29 +188,19 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
         async with self._scheduler.run("stopping preview", requires=()):
             await self._end_preview()
 
-    @query(on="acquisition", verb="space")
-    async def acquisition_space(self, storage: StorageSpec) -> list[StorageSpace]:
-        """Estimate how much space the current plan needs on each disk.
-
-        Each estimate gives the uncompressed image size, the peak space needed on that disk, and its free space.
-        """
-        state = self._store.value
-        images = self._plan.value.images(state.profiles)
-        return StorageSpace.of(await self._hal.write_sizings(storage, images, state.writer))
-
     @action(on="acquisition", verb="start")
     async def start_acquisition(
-        self, storage: StorageSpec, operator: str, name: str | None = None, plan_fingerprint: str | None = None
+        self, operator: str, name: str | None = None, plan_fingerprint: str | None = None
     ) -> uuid.UUID:
-        """Start the current plan and return the acquisition ID once its record exists.
+        """Start the current plan into the chosen storage and return the acquisition ID once its record exists.
 
         The acquisition runs in the background. Pass the displayed plan's ``plan_fingerprint`` to reject a start
         if that plan has changed. The run folder template can include the optional ``name``.
 
-        Start checks the planned stops, stage travel (including sweep run-up), required metadata, folder names,
-        writer memory and disk space. An existing run folder also blocks Start. Before imaging, the instrument
-        stops preview and checks that every participating camera can write to ``storage``. The acquisition holds
-        all instrument devices and the saved state until it ends.
+        Start runs the storage checks again, so that each camera of the plan can write to the storage and each disk
+        has the space. Then it checks the alerts, stage travel (including sweep run-up), folder names and writer
+        memory. An existing run folder also blocks Start. The acquisition holds all instrument devices and the saved
+        state until it ends.
         """
         async with self._scheduler.run("starting acquisition", requires=()):
             if self._acquisition is not None:
@@ -202,11 +208,16 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
             state, plan = self._store.value, self._plan.value
             if not state.plan:
                 raise RejectedError("The plan has no tasks")
+            storage = self._with_store_address(state.storage)
+            await asyncio.gather(self._write_failures.refresh(), self._sizings.refresh())
             started = datetime.datetime.now().astimezone()
             run_folder, task_folders, folder_problems = self._folders(name, started)
             problems = self._start_errors()
             problems += folder_problems
-            if await asyncio.to_thread(self._system.resolve_storage(storage, run_folder).target.exists):
+            cameras = self._hal.area_cameras
+            used = sorted({camera for volume in plan.volumes for camera in volume.transforms})
+            found = await gather_all(*(cameras[c].folder_exists(storage, run_folder) for c in used), message="storage")
+            if any(found):
                 problems.add(SPIMIssueCode.ACQUISITION_FOLDER_EXISTS, f"The run folder {run_folder} already exists.")
             limits: dict[SpecimenAxis, Span] = {axis: await self._hal.stage[axis].get_limits() for axis in Stage.axes()}
             speeds = {volume.scan.speed for volume in plan.volumes if volume.scan.speed is not None}
@@ -218,23 +229,19 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
                 for found in self._travel_problems(plan, limits, run_ups)
                 if (found.code, found.loc, found.msg) not in shown
             )
-            sizings = await self._hal.write_sizings(storage, plan.images(state.profiles), state.writer)
+            _, sizings = self._sizings.value
             problems += self._memory_problems(sizings, plan.volumes)
-            problems += self._space_problems(StorageSpace.of(sizings))
             if problems:
                 raise RejectedError(str(problems), problems)
             volumes = plan.volumes
             if plan_fingerprint is not None and plan_fingerprint != plan.fingerprint:
                 raise StaleError("The plan changed since it was shown; look at it again")
             await self._end_preview()
-            cameras = self._hal.area_cameras
             if self._config.scan.motion == "sweep":
                 if short := sorted({v.task for v in volumes if v.scan.speed is None or v.scan.count < 2}):
                     raise RejectedError(f"A sweep needs a speed and at least 2 frames; {', '.join(short)} has fewer")
                 for profile_id in {v.profile for v in volumes}:
                     self._pulse_pin(state.profiles[profile_id].trigger_chain(self._config))
-            used = sorted({camera for volume in volumes for camera in volume.transforms})
-            await gather_all(*(cameras[c].check_writable(storage) for c in used), message="storage")
             visits = [  # 1 image for each camera of each channel of the visit's profile
                 Visit(
                     task=volume.task,
@@ -395,7 +402,8 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
 
     async def _begin_preview(self) -> None:
         """Start the preview's devices, in order: the scan axis disarmed when it scans, the chosen channels' cameras
-        with a new live stream each, the light of their lasers, every generator of the profile. Then hold the active
+        with a new live stream each, the light of their lasers, every generator of the profile on its own clock (a run
+        leaves its own cycles loaded). Then hold the active
         profile, those devices, and every device on a path that the lasers' light can take, so a change to one of them
         lights the sample again. A laser whose light has no way to the sample now stays off, and the preview runs
         without it. When a step fails, turn every light off and stop what started."""
@@ -412,6 +420,7 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
             await gather_all(*(hal.area_camera(c).start_preview() for c in cameras), message="cameras")
             await self._reset_live(cameras)  # a camera starts a new stream when it starts; frames before the light drop
             lit = await hal.lights_on(sources)
+            await self._load_profile_timelines(profile)
             await gather_all(*(hal.signal_generator(g).start() for g in generators), message="generators")
         except BaseException:
             await self._stop_preview_devices(cameras, generators)
@@ -434,7 +443,28 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
             "planned_tasks": Derived(self._plan, fn=lambda plan: plan.tasks),
             "plan_fingerprint": Derived(self._plan, fn=lambda plan: plan.fingerprint),
             "new_task_tile_um": self._new_task_tile,
+            "storage_space": Derived(self._sizings, fn=lambda sizings: tuple(StorageSpace.of(sizings[1]))),
         }
+
+    def _work_out_space_target(self) -> SpaceTarget | None:
+        """What the space check needs. ``None`` when the storage names a store or root that the station does not
+        offer, which is an alert of its own."""
+        state = self._store.value
+        try:
+            storage = self._with_store_address(state.storage)
+        except RejectedError:
+            return None
+        return storage, self._plan.value.images(state.profiles), state.writer
+
+    async def _work_out_sizings(self) -> Sizings:
+        """What writing the space target takes on each camera, and the target. Nothing before every camera is open."""
+        target = self._space_target.value
+        if target is None:
+            return target, {}
+        storage, images, writer = target
+        if not images.keys() <= self._hal.area_cameras.keys():
+            return target, {}
+        return target, await self._hal.write_sizings(storage, images, writer)
 
     def _sensors(self) -> dict[DeviceId, CameraSensor]:
         """The sensor that each area camera last reported. A camera that has not reported it is left out."""
@@ -480,8 +510,8 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
         return {axis: (span.low, span.high) for axis, span in tile.items()}
 
     def _issue_triggers(self) -> tuple[Readable[Any], ...]:
-        """Also the plan, which updates after the state when the cameras report."""
-        return (*super()._issue_triggers(), self._plan)
+        """Also the plan, which updates after the state when the cameras report, and the space check."""
+        return (*super()._issue_triggers(), self._plan, self._sizings)
 
     def _live_issues(self) -> list[Issue]:
         """Also each task with no plan or no stop, and each run past the stage limits the axes last reported. A
@@ -493,7 +523,12 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
             prop = view.props.get("limits") if view else None
             if prop is not None and prop.value is not None:
                 limits[axis] = Span(*prop.value)
-        return [*super()._live_issues(), *self._plan_problems(plan), *self._travel_problems(plan, limits, {})]
+        return [
+            *super()._live_issues(),
+            *self._plan_problems(plan),
+            *self._travel_problems(plan, limits, {}),
+            *self._space_problems(),
+        ]
 
     def _plan_problems(self, plan: TaskPlans) -> Problems:
         """A problem for each task that has no plan or no stop, and a warning for each profile whose spacing the scan
@@ -540,10 +575,14 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
                 problems.add(SPIMIssueCode.WRITER_MEMORY, msg, "writer")
         return problems
 
-    @staticmethod
-    def _space_problems(spaces: Sequence[StorageSpace]) -> Problems:
+    def _space_problems(self) -> Problems:
+        """A problem for each disk that the last space check found too small for the plan. A check of an older space
+        target shows nothing."""
         problems = Problems()
-        for space in spaces:
+        checked, sizings = self._sizings.value
+        if checked is None or checked != self._space_target.value:
+            return problems
+        for space in StorageSpace.of(sizings):
             if not space.fits:
                 msg = (
                     f"The run needs up to {space.needed_bytes / 1e9:.1f} GB on {space.disk} of {space.host}"
@@ -712,8 +751,18 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
                     else:
                         await self._step_scan(volume, profile, cameras)
                 finally:
+                    # Every light dark, generators, the scan axis, then each camera's batch ended (a grab that waits
+                    # for a trigger gives up after its timeout), so its image can close.
+                    stop = (
+                        ((hal.lights_off(),), "lights off"),
+                        ((hal.signal_generator(g).stop() for g in profile.timelines), "generators"),
+                        ((hal.stage[scan.axis].halt(),), "scan axis"),
+                        ((c.wait_until_collected() for c in cameras.values()), "cameras"),
+                    )
                     try:
-                        await self._after_scan(self._stop_scan_devices(profile, cameras), "stopping the scan")
+                        await self._after_scan(
+                            gather_in_order(stop, "The scan did not stop cleanly"), "stopping the scan"
+                        )
                     finally:
                         await self._after_scan(self._save_counts(visit, opened), "saving the frame counts")
         finally:
@@ -780,7 +829,7 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
         done = 0
         while done < run.count:
             count = min(batch, run.count - done)
-            cycles = await self._load_generators(profile, chain, count)
+            cycles = await self._load_profile_timelines(profile, partial(chain.start_of, count=count))
             batches = await gather_all(*(c.begin_batch(count) for c in cameras.values()), message="arm the cameras")
             self._check_spacing(await axis.arm_steps(run.spacing, count, step_pin), run.spacing)
             if done == 0:
@@ -796,7 +845,7 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
         hal, config = self._hal, self._config
         axis = hal.stage[config.scan.axis]
         chain = profile.trigger_chain(config)
-        cycles = await self._load_generators(profile, chain, 1)
+        cycles = await self._load_profile_timelines(profile, partial(chain.start_of, count=1))
         run, batch = volume.scan, await self._batch_frames(cameras)
         done = 0
         while done < run.count:
@@ -821,7 +870,7 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
         run = volume.scan
         if run.speed is None:  # refused at Start; narrows the type
             raise RejectedError(f"A sweep of '{volume.task}' has no speed")
-        cycles = await self._load_generators(profile, chain, run.count)
+        cycles = await self._load_profile_timelines(profile, partial(chain.start_of, count=run.count))
         batches = await gather_all(*(c.begin_batch(run.count) for c in cameras.values()), message="arm the cameras")
         await self._lights_on(profile)
         await self._start_generators(cycles, chain)
@@ -860,17 +909,6 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
         camera."""
         return min(await gather_all(*(c.batch_frames() for c in cameras.values()), message="batch sizes"))
 
-    async def _load_generators(self, profile: SPIMProfile, chain: TriggerChain, count: int) -> dict[DeviceId, Cycle]:
-        """Load each generator of ``profile`` and give back the cycles: on the pulses of the wire that ``chain`` says
-        starts it, whose sender counts them, or ``count`` cycles on its own clock when nothing does."""
-        cycles: dict[DeviceId, Cycle] = {}
-        for generator, timeline in profile.timelines.items():
-            wire = chain.waits.get(generator)
-            start = OwnClock(count=count) if wire is None else InputEdges(pin=wire.inputs_on(generator)[0])
-            cycles[generator] = self._generator_cycle(generator, timeline, start)
-            await self._hal.signal_generator(generator).load(cycles[generator])
-        return cycles
-
     async def _start_generators(self, cycles: Mapping[DeviceId, Cycle], chain: TriggerChain) -> None:
         """Start each generator of ``cycles``: those that wait for pulses first, then the starters of ``chain``."""
         first = set(chain.starters)
@@ -902,15 +940,3 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
         lit = await self._hal.lights_on(dict.fromkeys(profile.lights().values()))
         if blocked := sorted(source for source, paths in lit.items() if not paths):
             raise RejectedError(f"The light of {', '.join(blocked)} has no way to the specimen now")
-
-    async def _stop_scan_devices(self, profile: SPIMProfile, cameras: Cameras) -> None:
-        """Stop a scan's devices, in order: every light dark, generators, the scan axis, then wait until each camera's
-        batch has ended (a grab that waits for a trigger gives up after its timeout), so its image can close."""
-        hal = self._hal
-        steps = (
-            ((hal.lights_off(),), "lights off"),
-            ((hal.signal_generator(g).stop() for g in profile.timelines), "generators"),
-            ((hal.stage[self._config.scan.axis].halt(),), "scan axis"),
-            ((c.wait_until_collected() for c in cameras.values()), "cameras"),
-        )
-        await gather_in_order(steps, "The scan did not stop cleanly")

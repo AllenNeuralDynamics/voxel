@@ -9,8 +9,7 @@ from pydantic import BaseModel, JsonValue
 from vxl.instrument.base import KeyedTopics
 from vxl.live import LiveLayer, LiveSourceEmission, LiveStreamEnded
 from vxl.records import Acquisition, LogEntry, Records
-from vxl.station.config import StationInfo
-from vxl.station.station import StationStatus, StationView
+from vxl.station.station import StationInfo, StationStatus, StationView
 from vxl.web.feed import FeedPublisher
 
 if TYPE_CHECKING:
@@ -110,6 +109,7 @@ class StationTopics:
             "status": view.status,
             "error": view.error,
             "problems": view.problems,
+            "stores": view.stores,
         }
         if view.session is not None:
             parts["session"] = view.session.info

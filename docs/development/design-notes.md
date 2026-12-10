@@ -13,7 +13,7 @@ Voxel defines common contracts for the capabilities an instrument needs, while d
 ## Describe Instruments Instead of Hard-Coding Them
 
 The [instrument configuration](../configuration/instrument-files.md) describes the stage, optical paths, and wiring.
-Microscopes with different devices and physical arrangements can use the same application.
+Instruments with different devices and physical arrangements can use the same application.
 
 ## Build the Application from Focused Components
 
@@ -33,7 +33,7 @@ Instrument behavior uses the same device-control contract whether a driver runs 
 
 ## Match Delivery Behavior to the Information
 
-Commands and committed state require definite, ordered handling. Live preview is more useful when stale frames can be replaced, while acquisition data needs bounded flow control so that processing and storage do not exhaust memory. Each path preserves the delivery behavior its information requires.
+Commands and committed state require definite, ordered handling. The live view is more useful when stale frames can be replaced, while acquisition data needs bounded flow control so that processing and storage do not exhaust memory. Each path preserves the delivery behavior its information requires.
 
 ## Exercise Simulation Through the Same Application Path
 

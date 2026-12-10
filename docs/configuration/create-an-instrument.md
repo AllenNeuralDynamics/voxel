@@ -4,18 +4,19 @@ state: draft
 
 # Create an instrument
 
-An instrument starts from a template: a `rig.yaml` and its defaults for one kind of instrument. List the templates
-that come with Voxel, then create an instrument from one:
+An instrument starts from a template: a `rig.yaml` and its defaults for one kind of instrument. `vxl instrument add`
+asks for a name and lists the templates that come with Voxel. Flags give the same answers:
 
 ```bash
-uv run vxl instrument templates
-uv run vxl instrument create demo --template vxl_spim/z-step
+uv run vxl instrument add
+uv run vxl instrument add demo --from vxl_spim/z-step
 ```
 
-The name may use letters, digits, `_` and `-`, and must not be taken. Creation writes the instrument's folder under
+The name may use letters, digits, `_` and `-`, and must not be taken. Adding writes the instrument's folder under
 the station's `instruments/` directory, normally `~/.voxel/instruments/demo.voxel/`, and gives the instrument its
 own ID. A name such as `vxl_spim/z-step` loads `templates/z-step.yaml` from the installed Python package
-`vxl_spim`. `--template` also takes the path of your own template file, which holds a `rig` and a `default`.
+`vxl_spim`. `--from` also takes one of your instruments, to copy it, or the path of your own template file, which
+holds a `rig` and a `default`.
 
 ## Pick a template
 
@@ -46,20 +47,21 @@ first time the instrument opens. [Instrument files](instrument-files.md) explain
 Run a check after each edit:
 
 ```bash
-uv run vxl instrument check demo
+uv run vxl check
 ```
 
-The check reads the files without opening any device. It reports each problem with its level, its code, and the
-place in the file it refers to:
+The check reads `voxel.yaml` and every instrument without opening any device. It reports each problem with the place
+in the file it refers to; `vxl check --json` adds its level and code:
 
 ```text
-~/.voxel/instruments/demo.voxel: invalid
-  - error [rig.optics.node_unknown] rig.optics.camera: 'camera' is not a device or a part; declare it in 'parts'.
+■ demo has 1 problem
+  rig.optics.camera_x  'camera_x' is not a device or a part; declare it in 'parts'.
 ```
 
 When the instrument opens, Voxel checks the devices it opened against the configuration, such as their capabilities
 and pins. No software check can find a crossed cable or confirm that an optical part sits where the configuration
 says it does.
 
-`uv run vxl instrument list` shows every instrument of the station and whether each passes its checks. The station
+`uv run vxl instrument` lists every instrument of the station with its problem count. `vxl instrument edit` changes
+a file in your editor and checks it before it saves. The station
 app lists a new instrument the next time it loads its instruments.

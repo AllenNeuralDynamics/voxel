@@ -19,7 +19,7 @@ SOURCE_ENCODING = "u16-zstd-byte-shuffle-v1"
 SOURCE_PREFIX = Struct(">4sBI")
 MAX_SOURCE_HEADER_BYTES = 64 * 1024
 
-# Level 1 is the measured low-latency point for real preview frames. The frame checksum lets
+# Level 1 is the measured low-latency point for real live frames. The frame checksum lets
 # consumers reject corruption before uploading pixels; it is part of the v1 encoding contract.
 _ZSTD = Zstd(level=1, checksum=True)
 
@@ -29,15 +29,15 @@ type ValidBits = Literal[8, 10, 12, 14, 16]
 def byte_shuffle_u16(frame: np.ndarray, *, valid_bits: ValidBits) -> bytes:
     """Return canonical low-byte-plane/high-byte-plane bytes for a 2-D image."""
     if frame.ndim != 2:
-        raise ValueError(f"preview frame must be 2-D, got shape {frame.shape}")
+        raise ValueError(f"live frame must be 2-D, got shape {frame.shape}")
     if frame.dtype.kind != "u" or frame.dtype.itemsize not in {1, 2}:
-        raise TypeError(f"preview frame must contain uint8 or uint16 samples, got {frame.dtype}")
+        raise TypeError(f"live frame must contain uint8 or uint16 samples, got {frame.dtype}")
     if valid_bits not in {8, 10, 12, 14, 16}:
         raise ValueError(f"unsupported valid_bits: {valid_bits}")
     if frame.dtype.itemsize == 1 and valid_bits != 8:
         raise ValueError("uint8 input requires valid_bits=8")
     if frame.size and int(frame.max()) >= 1 << valid_bits:
-        raise ValueError(f"preview frame contains samples outside {valid_bits}-bit range")
+        raise ValueError(f"live frame contains samples outside {valid_bits}-bit range")
 
     canonical = np.ascontiguousarray(frame, dtype="<u2")
     interleaved = canonical.view(np.uint8).reshape(-1, 2)
@@ -170,24 +170,24 @@ def _parse_preview_source(
 ) -> tuple[memoryview, LiveSourceHeader, int]:
     packet = memoryview(packed)
     if len(packet) < SOURCE_PREFIX.size:
-        raise ValueError("preview source packet is truncated before its prefix")
+        raise ValueError("live source packet is truncated before its prefix")
     magic, framing_version, header_length = SOURCE_PREFIX.unpack_from(packet)
     if magic != SOURCE_MAGIC:
-        raise ValueError("invalid preview source magic")
+        raise ValueError("invalid live source magic")
     if framing_version != SOURCE_FRAMING_VERSION:
-        raise ValueError(f"unsupported preview source framing version: {framing_version}")
+        raise ValueError(f"unsupported live source framing version: {framing_version}")
     if not 0 < header_length <= MAX_SOURCE_HEADER_BYTES:
-        raise ValueError(f"invalid preview source header length: {header_length}")
+        raise ValueError(f"invalid live source header length: {header_length}")
 
     payload_offset = SOURCE_PREFIX.size + header_length
     if len(packet) <= payload_offset:
-        raise ValueError("preview source packet is truncated before its payload")
+        raise ValueError("live source packet is truncated before its payload")
     try:
         unpacked = msgpack.unpackb(packet[SOURCE_PREFIX.size : payload_offset], raw=False)
     except (msgpack.ExtraData, msgpack.FormatError, msgpack.StackError, ValueError) as exc:
-        raise ValueError("invalid preview source MessagePack header") from exc
+        raise ValueError("invalid live source MessagePack header") from exc
     if not isinstance(unpacked, dict):
-        raise ValueError("preview source header must be a MessagePack map")
+        raise ValueError("live source header must be a MessagePack map")
     return packet, LiveSourceHeader.model_validate(unpacked), payload_offset
 
 
@@ -219,9 +219,9 @@ class LiveFrame:
     ) -> Self:
         """Crop, resize, shuffle, and compress a sensor frame into one decodable source frame."""
         if source.ndim != 2:
-            raise ValueError(f"preview source must be 2-D, got shape {source.shape}")
+            raise ValueError(f"live source must be 2-D, got shape {source.shape}")
         if not source.size:
-            raise ValueError("preview source must not be empty")
+            raise ValueError("live source must not be empty")
         if target_width <= 0:
             raise ValueError(f"target_width must be positive, got {target_width}")
 
@@ -267,7 +267,7 @@ class LiveFrame:
         """Serialize prefix, MessagePack source header, and compressed payload."""
         header = cast("bytes", msgpack.packb(self.header.model_dump(mode="json"), use_bin_type=True))
         if not 0 < len(header) <= MAX_SOURCE_HEADER_BYTES:
-            raise ValueError(f"preview source header is too large: {len(header)} bytes")
+            raise ValueError(f"live source header is too large: {len(header)} bytes")
         return SOURCE_PREFIX.pack(SOURCE_MAGIC, SOURCE_FRAMING_VERSION, len(header)) + header + self.payload
 
     def decode(self) -> np.ndarray:
@@ -275,7 +275,7 @@ class LiveFrame:
         try:
             shuffled = _ZSTD.decode(self.payload)
         except Exception as exc:
-            raise ValueError("invalid Zstandard preview payload") from exc
+            raise ValueError("invalid Zstandard live payload") from exc
         if len(shuffled) != self.header.uncompressed_byte_length:
             raise ValueError(
                 f"decoded payload is {len(shuffled)} bytes; expected {self.header.uncompressed_byte_length}"

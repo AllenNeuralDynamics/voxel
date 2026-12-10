@@ -39,9 +39,9 @@ from starlette.convertors import Convertor, register_url_convertor
 from starlette.exceptions import HTTPException
 from vxlib.schema import key_field
 
+from vxl.errors import BusyError, NotFoundError, StaleError, VoxelError
 from vxl.instrument.base import Instrument
 from vxl.instrument.interface import Target, in_state
-from vxl.station.errors import BusyError, NotFoundError, StaleError, VoxelError
 from vxl.web.problems import ProblemDetails, Statuses
 from vxl.web.station.interface import HttpInstrumentInterface
 

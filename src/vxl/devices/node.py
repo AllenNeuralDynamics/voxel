@@ -12,7 +12,8 @@ from rigup.device import Device, DeviceController, DeviceHandle
 from rigup.device.handle import Adapter, PropView
 from rigup.interface import fact, stream
 
-from vxl.system import ProcessEntry, System, remote_store_fingerprint
+from vxl.settings import MachineSettings
+from vxl.system import ProcessEntry, System
 
 _GIB = 1024**3
 
@@ -27,7 +28,7 @@ class NodeMonitor(Device, kind="node_monitor", controller=NodeMonitorController)
 
     def __init__(self, device_id: str) -> None:
         super().__init__(device_id=device_id)
-        self._system = System()
+        self._system = System(MachineSettings.load())
         self._system.registry.join(device_id)
 
     def dispose(self) -> None:
@@ -71,12 +72,7 @@ class NodeMonitor(Device, kind="node_monitor", controller=NodeMonitorController)
     @property
     @fact(desc="Fraction of the available RAM that Voxel may use on the machine")
     def max_ram_fraction(self) -> float:
-        return self._system.max_ram_fraction
-
-    @property
-    @fact(desc="Object stores configured on the machine, each with a non-secret fingerprint of its connection")
-    def object_stores(self) -> dict[str, str]:
-        return {name: remote_store_fingerprint(remote.connection) for name, remote in self._system.remotes.items()}
+        return self._system.machine.max_ram_fraction
 
     @property
     @stream("slow", units="GiB", desc="RAM that Voxel may use on the machine, rounded down to a quarter GiB")

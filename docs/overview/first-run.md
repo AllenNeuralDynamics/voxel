@@ -4,16 +4,16 @@ state: draft
 
 # First run
 
-Try the simulated microscope to see how Voxel separates the hardware description from the work an operator saves.
+Try the simulated instrument to see how Voxel separates the hardware description from the work an operator saves.
 This example uses the shipped `z-step.yaml` template. Its camera, stage, lights, and signal generator run in software.
 
 ## Create the simulated instrument
 
-After [initializing the station](../configuration/install-a-station.md#initialize-the-station), create `demo`
+After [setting up the computer](../configuration/install-a-station.md#set-up-the-computer), create `demo`
 from the repository root. If the station is already running, use a second terminal.
 
 ```bash
-uv run vxl instrument create demo --template vxl_spim/z-step
+uv run vxl instrument add demo --from vxl_spim/z-step
 ```
 
 ## Open it and save an edit

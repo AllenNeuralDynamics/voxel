@@ -48,11 +48,15 @@ nodes:
         target: vxl.devices.camera.simulated.SimulatedCamera
 ```
 
-Start a remote node on its own computer before the station opens the instrument, with the node ID from the rig:
+Set up each node computer with the node IDs and addresses from the rig, then start its nodes before the station opens
+the instrument:
 
 ```bash
-uv run vxl node start camera_2 --address tcp://0.0.0.0:5555
+uv run vxl setup --nodes --node-address camera_2=tcp://10.0.0.12:5555
+uv run vxl start
 ```
+
+`vxl start` runs each node of `voxel.yaml` in its own process and starts it again when it stops.
 
 The `vxl_spim/z-step-4-nodes` template runs each of its four cameras in its own node.
 [Running a remote node](../packages/rigup/index.md#running-a-remote-node) covers the ports a node needs and what its

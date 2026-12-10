@@ -16,7 +16,7 @@ start work, such as relative moves, buffered loads, and scan starts, are marked 
 
 Command lines are assembled by helpers in [`../protocol/linefmt.py`](../protocol/linefmt.py): `_line(verb, payload=None, addr=None)` joins the verb, an optional payload, and an optional card address, terminating with `\r`. When an operation targets a specific card, its hex address is prepended to the verb (e.g. `V` → `31V`).
 
-Replies are parsed by `asi_parse` (see [Parser](#parser)) into a `Reply`. Operation decoders enforce their own reply
+Replies are parsed by `asi_parse` (see the Parser section below) into a `Reply`. Operation decoders enforce their own reply
 contract and raise `ASIDecodeError` when the response cannot be interpreted. The shared helpers in
 [`../protocol/replies.py`](../protocol/replies.py) distinguish missing, error, acknowledgement, and data replies.
 

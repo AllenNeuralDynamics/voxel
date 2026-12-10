@@ -7,8 +7,9 @@ state: draft
 ## Find the record and images
 
 For a run written to the station's default local storage, find its run folder under `~/.voxel/store/`. The station
-can use a different storage root or run folder naming rule. Inside the run folder, open `.voxel/acquisition.json`.
-The adjacent `acquisition.log.jsonl` holds the run log. Enable hidden files in your file browser to see `.voxel`.
+can use a different storage root, and its lab's metadata form can name run folders another way. Inside the run
+folder, open `.voxel/acquisition.json`. The adjacent `acquisition.log.jsonl` holds the run log. Enable hidden files in
+your file browser to see `.voxel`.
 
 ```text
 <run folder>/

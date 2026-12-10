@@ -1,4 +1,3 @@
-import type { StorageSpec } from '$lib/core/spim.svelte';
 import { layoutPrefs } from '@voxel/kit/pane';
 import { PrefGroup } from '@voxel/kit/pref';
 import { appearancePrefs } from '@voxel/kit/style';
@@ -25,7 +24,7 @@ export class Prefs {
     { group: Prefs.colormaps, label: 'Default colormaps and groups' },
     { group: Prefs.channelDisplay, label: 'Channel display' },
     { group: layoutPrefs, label: 'Layout' },
-    { group: Prefs.picks, label: 'Picked wires, nodes, devices, timing lanes, destinations and run names' },
+    { group: Prefs.picks, label: 'Picked wires, light path nodes, devices, timing lanes and run names' },
     { group: Prefs.stageView, label: 'Stage view' },
     { group: Prefs.liveView, label: 'Live view' },
     { group: Prefs.timingView, label: 'Timing view' },
@@ -49,8 +48,6 @@ export class Prefs {
   static readonly lightPicks = Prefs.picks.pref<Record<string, string>>('light', {});
   static readonly devicePicks = Prefs.picks.pref<Record<string, string>>('devices', {});
   static readonly timingPicks = Prefs.picks.pref<Record<string, string>>('timing', {});
-  /** A destination picked on the run card and not yet started, by instrument. A started run clears it. */
-  static readonly destinationDrafts = Prefs.picks.pref<Record<string, StorageSpec>>('destinations', {});
   /** A run name typed on the run card and not yet started, by instrument. A started run clears it. */
   static readonly nameDrafts = Prefs.picks.pref<Record<string, string>>('run-names', {});
 

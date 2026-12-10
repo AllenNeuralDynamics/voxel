@@ -158,18 +158,6 @@ export interface SpimProfileFields extends ProfileFields {
 /** Adds nothing; exists so code can test whether an instrument is a SPIM. */
 export class SpimInstrument extends Instrument<SpimConfig, SpimState> {}
 
-/** An object store and a root in it. With `stage`, each computer writes to its own disk first and copies after. */
-export interface RemoteTarget {
-  store: string;
-  root: string;
-  stage: boolean;
-}
-
-/** Where a run writes: each computer's own storage root, or `remote`. The run's folders come from its templates. */
-export interface StorageSpec {
-  remote?: RemoteTarget | null;
-}
-
 /**
  * What a run puts on 1 disk of 1 computer: the images' bytes without compression, and the most they fill the disk at
  * once. `disk` is null and `free_bytes` -1 when the cameras write straight to an object store.
@@ -181,11 +169,6 @@ export interface StorageSpace {
   raw_bytes: number;
   needed_bytes: number;
   free_bytes: number;
-}
-
-/** An object store every camera can write to. `roots` maps a label to a bucket or `bucket/prefix`. */
-export interface RemoteStore {
-  roots: Record<string, string>;
 }
 
 export class SpimSession extends InstrumentSession<SpimInstrument> {
@@ -218,6 +201,11 @@ export class SpimSession extends InstrumentSession<SpimInstrument> {
     return this.view<Footprint>(`footprints.${id}`);
   }
 
+  /** What the plan needs on each disk of the storage, as the instrument last worked it out. */
+  get storageSpace(): StorageSpace[] {
+    return this.view<StorageSpace[]>('storage_space') ?? [];
+  }
+
   /** Null while a task has no plan. Start compares it with the plan it runs. */
   get planFingerprint(): string | null {
     return this.view<string | null>('plan_fingerprint') ?? null;
@@ -226,10 +214,6 @@ export class SpimSession extends InstrumentSession<SpimInstrument> {
   /** The span, in µm, that 1 capture of the active profile covers on each tiled axis with the stage at 0. */
   get newTaskTile(): Partial<Record<SpecimenAxis, [number, number]>> | null {
     return this.view<Partial<Record<SpecimenAxis, [number, number]>> | null>('new_task_tile_um') ?? null;
-  }
-
-  get remoteStores(): Record<string, RemoteStore> {
-    return this.view<Record<string, RemoteStore>>('remote_stores') ?? {};
   }
 
   /** The visits of every planned task, in the order a run takes them. A task with no plan adds none. */
@@ -331,20 +315,12 @@ export class SpimSession extends InstrumentSession<SpimInstrument> {
     return this.edits.run(() => this.call('reorder_tasks', { task_ids: ids }));
   }
 
-  /** Refused when the plan is no longer the one `fingerprint` names. Returns the new acquisition's id. */
-  /** `name` is the run's own, which its folder can carry. */
-  startAcquisition(
-    storage: StorageSpec,
-    operator: string,
-    name: string | null,
-    fingerprint: string | null
-  ): Promise<string> {
-    return this.call<string>('start_acquisition', { storage, operator, name, plan_fingerprint: fingerprint });
-  }
-
-  /** What the plan would put on each disk if it started now into `storage`. */
-  acquisitionSpace(storage: StorageSpec): Promise<StorageSpace[]> {
-    return this.call<StorageSpace[]>('acquisition_space', { storage });
+  /**
+   * Runs into the instrument's storage. Refused when the plan is no longer the one `fingerprint` names. `name` is the
+   * run's own, which its folder can carry. Returns the new acquisition's id.
+   */
+  startAcquisition(operator: string, name: string | null, fingerprint: string | null): Promise<string> {
+    return this.call<string>('start_acquisition', { operator, name, plan_fingerprint: fingerprint });
   }
 
   /** A running preview restarts. */

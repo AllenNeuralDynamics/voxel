@@ -2,6 +2,7 @@
 called."""
 
 from collections.abc import Iterable
+from pathlib import Path
 from typing import ClassVar
 
 from vxlib.issues import Problem, Problems
@@ -43,16 +44,22 @@ class BusyError(VoxelError):
     phase."""
 
 
-class StationNotConfiguredError(VoxelError):
-    """There is no ``station.yaml``."""
+class NotSetUpError(VoxelError):
+    """This computer has no ``voxel.yaml``: ``vxl setup`` writes it."""
+
+    HINT = "Run vxl setup to set up this computer"
+
+    def __init__(self, home: Path) -> None:
+        super().__init__(f"No voxel.yaml in {home}. {self.HINT}.")
+        self.home = home
 
 
 __all__ = [
     "BusyError",
     "NotFoundError",
+    "NotSetUpError",
     "RejectedError",
     "StaleError",
     "StartupError",
-    "StationNotConfiguredError",
     "VoxelError",
 ]

@@ -53,6 +53,11 @@ class LiveHealth:
 
     def snapshot(self) -> "LiveHealth":
         snapshot = replace(self)
+        self.reset()
+        return snapshot
+
+    def reset(self) -> None:
+        """Count from zero again."""
         self.frames = 0
         self.overviews_generated = 0
         self.overview_busy_drops = 0
@@ -60,7 +65,6 @@ class LiveHealth:
         self.generation_ms_max = 0.0
         self.publish_sent = 0
         self.publish_busy_drops = 0
-        return snapshot
 
 
 type _OverviewFuture = asyncio.Future[LiveFrame]
@@ -79,7 +83,7 @@ class _LiveSource:
     def retain(self) -> "_LiveSource":
         with self._lock:
             if self._references <= 0:
-                raise RuntimeError("preview source is closed")
+                raise RuntimeError("live source is closed")
             self._references += 1
         return self
 
@@ -87,7 +91,7 @@ class _LiveSource:
         lease: FrameLease | None = None
         with self._lock:
             if self._references <= 0:
-                raise RuntimeError("preview source released too many times")
+                raise RuntimeError("live source released too many times")
             self._references -= 1
             if self._references == 0:
                 lease, self._lease = self._lease, None
@@ -121,7 +125,7 @@ class LiveGenerator:
 
         self._viewport_task: asyncio.Task[None] | None = None
         self._overview_future: _OverviewFuture | None = None
-        self._overview_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="PreviewOverview")
+        self._overview_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="LiveOverview")
         self._viewport_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="LiveViewport")
 
         self.health = LiveHealth()
@@ -205,7 +209,7 @@ class LiveGenerator:
             source.release()
 
     def cancel_pending(self) -> None:
-        """Cancel preview work without shutting down the reusable worker executors."""
+        """Cancel live work without shutting down the reusable worker executors."""
         self._work_epoch += 1
         self._cancel_viewport_task()
         if self._overview_future is not None and not self._overview_future.done():

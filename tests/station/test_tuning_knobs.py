@@ -11,11 +11,11 @@ from rigup.activity import ActivityBusyError, ActivityInfo
 from vxlib.issues import Level
 from vxlib.vector import Span
 
+from vxl.errors import NotFoundError, RejectedError
 from vxl.instrument.basic import BasicInstrument
 from vxl.instrument.samples import tune
 from vxl.instrument.signals import AnalogWave, DigitalOn, TuningField
 from vxl.instrument.state import TuningKnob
-from vxl.station.errors import NotFoundError, RejectedError
 
 from .support import basic, load, problems, profile, rig, signals, simulated
 

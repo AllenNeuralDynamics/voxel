@@ -7,6 +7,7 @@ import logging
 from collections.abc import Awaitable, Callable
 from typing import Any, Protocol, cast, final, overload
 
+from vxlib.asyncio import spawn
 from vxlib.lifecycle import Teardown
 
 log = logging.getLogger(__name__)
@@ -167,92 +168,89 @@ class Computed[T](_Computed[T]):
             super().__init__(*triggers, initial=step(cast("T", initial)), fn=step)
 
 
-class ReactiveQuery[T](Subscribable[T]):
-    """Serialize calls to the async query. Each :meth:`get` reads afresh and publishes the first result
-    and subsequent changes. Triggers coalesce background reads. A trigger during a read schedules another pass."""
+class AsyncComputed[T](Subscribable[T]):
+    """Like :class:`Computed`, for an async ``fn``: work out the value again in the background each time a trigger
+    emits, or now with :meth:`refresh`. A new run cancels the run in progress, whose answer would be for old inputs.
+    The first run starts at the first trigger or :meth:`refresh`, and the value is ``initial`` until it ends.
+    Subscribers receive only changes to the result. A run that raises keeps the last value: the error is logged, and
+    :meth:`refresh` raises it too. :attr:`running` says whether a run is in progress."""
 
-    def __init__(self, *triggers: Subscribable[Any], fn: Callable[[], Awaitable[T]]) -> None:
+    def __init__(
+        self, *triggers: Subscribable[Any] | Readable[Any], initial: T, fn: Callable[[], Awaitable[T]]
+    ) -> None:
         super().__init__()
         self._fn = fn
-        self._value: T | _UnsetType = _UNSET
-        self._lock = asyncio.Lock()
-        self._dirty = False
-        self._closed = False
-        self._task: asyncio.Task[None] | None = None
-        self._unsubs: list[Teardown] = []
-        self.add_triggers(*triggers)
+        self._value = initial
+        self._run: asyncio.Task[None] | None = None
+        self._running = Cell(False)
+        self._running_view = ReadableView(self._running)
+        self._unsubs: list[Teardown] = [trigger.subscribe(self._on_trigger) for trigger in triggers]
+
+    async def refresh(self) -> None:
+        """Work out the value again now, and return once it is set. When a trigger starts a newer run meanwhile, wait
+        for that one instead."""
+        run = await self._restart()
+        while True:
+            try:
+                await asyncio.shield(run)
+                return
+            except asyncio.CancelledError:
+                caller = asyncio.current_task()
+                if not run.cancelled() or (caller is not None and caller.cancelling()):
+                    raise
+                if self._run is None:  # close() cancelled the run
+                    return
+                run = self._run
 
     @property
-    def cache(self) -> T | None:
-        """Last completed value (may be stale); ``None`` until the first compute."""
-        return None if isinstance(self._value, _UnsetType) else self._value
+    def value(self) -> T:
+        return self._value
 
-    async def get(self) -> T:
-        """Recompute now; emit if the completed value changed; return the fresh value."""
-        async with self._lock:
-            new = await self._fn()
-            current = self._value
-            if current is _UNSET or new != current:
-                self._value = new
-                await self._notify(new)
-            return new
-
-    def add_trigger(self, trigger: Subscribable[Any]) -> Teardown:
-        """Subscribe to one trigger and return a teardown for that trigger."""
-        if self._closed:
-            raise RuntimeError(f"{type(self).__name__} is closed")
-        unsub = trigger.subscribe(self._on_trigger)
-        active = True
-
-        def teardown() -> None:
-            nonlocal active
-            if not active:
-                return
-            active = False
-            unsub()
-            with contextlib.suppress(ValueError):
-                self._unsubs.remove(teardown)
-
-        self._unsubs.append(teardown)
-        return teardown
-
-    def add_triggers(self, *triggers: Subscribable[Any]) -> list[Teardown]:
-        return [self.add_trigger(trigger) for trigger in triggers]
-
-    def clear_triggers(self) -> None:
-        """Detach all triggers and cancel any pending background refresh. Idempotent."""
-        for unsub in list(self._unsubs):
-            unsub()
-        self._unsubs = []
-        self._dirty = False
-        if self._task is not None and not self._task.done():
-            self._task.cancel()
-        self._task = None
+    @property
+    def running(self) -> Readable[bool]:
+        """Whether a run is in progress: true from its start until the last run ends."""
+        return self._running_view
 
     def close(self) -> None:
-        """Detach triggers, cancel the background refresh, and reject new triggers. Explicit reads remain available."""
-        self._closed = True
-        self.clear_triggers()
+        """Detach from all triggers and cancel the run in progress. Idempotent. :meth:`refresh` still works."""
+        for unsub in self._unsubs:
+            unsub()
+        self._unsubs = []
+        if self._run is not None:
+            self._run.cancel()
+            self._run = None
+            spawn(self._running.set(False), name=f"{type(self).__name__} close", log=log)
 
-    def _on_trigger(self, _value: Any) -> None:
-        if self._closed:
-            return
-        self._dirty = True
-        if self._task is None or self._task.done():
-            self._task = asyncio.create_task(self._drain())
+    async def _on_trigger(self, _value: object) -> None:
+        await self._restart()
 
-    async def _drain(self) -> None:
+    async def _restart(self) -> asyncio.Task[None]:
+        if self._run is not None:
+            self._run.cancel()
+        run = self._run = spawn(self._work_out(), name=f"{type(self).__name__} run", log=log)
+        await self._running.set(True)
+        if self._run is None:  # every run ended while the subscribers heard of this one's start
+            await self._running.set(False)
+        return run
+
+    async def _work_out(self) -> None:
         try:
-            while self._dirty and not self._closed:
-                self._dirty = False
-                await self.get()
-        except asyncio.CancelledError:
-            raise
+            new = await self._fn()
         except Exception:
-            log.exception("Error refreshing %s", type(self).__name__)
+            if self._run is asyncio.current_task():
+                self._run = None
+                await self._running.set(False)
+            raise
+        if self._run is not asyncio.current_task():  # an fn that swallowed its cancel: the answer is for old inputs
+            return
+        self._run = None  # from here on, a trigger starts a new run and leaves this delivery alone
+        await self._running.set(False)
+        if new != self._value:
+            self._value = new
+            await self._notify(new)
 
     def __repr__(self) -> str:
-        return f"ReactiveQuery(cached={self._value is not _UNSET}, subs={len(self._subs)})"
+        return f"{type(self).__name__}({self._value!r}, running={self._run is not None}, subs={len(self._subs)})"
 
 
 class Derived[S, T](Subscribable[T]):

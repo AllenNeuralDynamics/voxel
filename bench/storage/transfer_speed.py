@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 import boto3
 from botocore.config import Config
 from numpy.random import default_rng
+from ome_zarr_writer.storage import StagingConfig
 from ome_zarr_writer.transfer import TransferJob, run_s5cmd
 from pydantic import BaseModel
 from rich import box
@@ -19,7 +20,7 @@ from rich.table import Table
 from bench.config import HOST, RESULTS_DIR
 from bench.harness import Results, new_run_id
 from bench.storage.constants import S3_BUCKET, S3_PREFIX, S3_ROOT, SCRATCH, VAST
-from vxl.system import load_voxel_env
+from vxl.settings import load_voxel_env
 
 if TYPE_CHECKING:
     from mypy_boto3_s3 import S3Client
@@ -90,11 +91,19 @@ def run(*, total_gb: float, obj_mb: int, numworkers: tuple[int, ...], retry_coun
     for col in ("numworkers", "GB", "s", "GB/s"):
         table.add_column(col, justify="right")
 
+    staging = StagingConfig()
     try:
         for nw in numworkers:
             jobs = [TransferJob(src=p, dest=S3_ROOT / f"nw{nw}" / p.name) for p in files]
             t0 = time.perf_counter()
-            moved = run_s5cmd(jobs, VAST, numworkers=nw, retry_count=retry_count)
+            moved = run_s5cmd(
+                jobs,
+                VAST,
+                numworkers=nw,
+                retry_count=retry_count,
+                batch_tries=staging.batch_tries,
+                batch_wait_s=staging.batch_wait_s,
+            )
             dt = time.perf_counter() - t0
             results.append(
                 TransferRun(

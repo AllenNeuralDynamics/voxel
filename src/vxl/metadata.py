@@ -48,13 +48,16 @@ class ExperimentMetadata(BaseModel):
     in before one starts. A nested model is a group of fields. At most 1
     field is made with ``key()``; a class with more raises :class:`TypeError` when it is defined.
 
-    ``path_template`` names the folders of each task inside the run's folder, as a :class:`~vxl.storage.PathTemplate`
-    of the run's values, ``{__task__}`` and the class's own fields, dotted into groups. A class whose template uses
-    another name raises :class:`TypeError` when it is defined.
+    The class also names the folders of a run, as :class:`~vxl.storage.PathTemplate` text. ``run_folder`` names the
+    run's folder under the storage root: 1 level of the run's values, with ``{__start_time__}`` so that each run has
+    its own folder. ``task_folder`` names the folders of each task inside it: the run's values, ``{__task__}`` and the
+    class's own fields, dotted into groups. A class whose templates break these rules raises :class:`TypeError` when
+    it is defined.
     """
 
     model_config = {"extra": "forbid"}
-    path_template: ClassVar[str] = "{__task__}"
+    run_folder: ClassVar[str] = PathTemplate.RUN_FOLDER
+    task_folder: ClassVar[str] = "{__task__}"
 
     notes: str = annotation(default="", description="Experiment notes")
 
@@ -63,13 +66,26 @@ class ExperimentMetadata(BaseModel):
         super().__pydantic_init_subclass__(**kwargs)
         if len(keys := cls._marked("isKey")) > 1:
             raise TypeError(f"{cls.__name__} has more than 1 key field: {sorted(keys)}")
-        try:
-            template = PathTemplate(cls.path_template)
-        except ValueError as error:
-            raise TypeError(f"{cls.__name__}.path_template: {error}") from error
+        run, task = cls._template("run_folder"), cls._template("task_folder")
+        if run.depth != 1:
+            raise TypeError(f"{cls.__name__}.run_folder names more than 1 folder")
+        if unknown := sorted(run.names - PathTemplate.RUN_VALUES):
+            values = ", ".join(sorted(PathTemplate.RUN_VALUES))
+            raise TypeError(f"{cls.__name__}.run_folder: {', '.join(unknown)} are not values of a run: use {values}")
+        if PathTemplate.START_TIME not in run.names:
+            start = f"{{{PathTemplate.START_TIME}}}"
+            raise TypeError(f"{cls.__name__}.run_folder needs {start}, so that each run has its own folder")
         allowed = PathTemplate.RUN_VALUES | {PathTemplate.TASK}
-        if unknown := sorted(name for name in template.names if name not in allowed and not cls._has_field(name)):
-            raise TypeError(f"{cls.__name__}.path_template names no field {', '.join(unknown)}")
+        if unknown := sorted(name for name in task.names if name not in allowed and not cls._has_field(name)):
+            raise TypeError(f"{cls.__name__}.task_folder names no field {', '.join(unknown)}")
+
+    @classmethod
+    def _template(cls, name: str) -> PathTemplate:
+        """The class's template ``name``. Raise :class:`TypeError` for text that is not a template."""
+        try:
+            return PathTemplate(getattr(cls, name))
+        except ValueError as error:
+            raise TypeError(f"{cls.__name__}.{name}: {error}") from error
 
     @classmethod
     def _has_field(cls, dotted: str) -> bool:

@@ -46,8 +46,8 @@ from rigup.interface import action, fact, number, stream
 
 
 class Laser(Device, kind="laser"):
-    def __init__(self, id: str) -> None:
-        super().__init__(id)
+    def __init__(self, device_id: str) -> None:
+        super().__init__(device_id)
         self._power = 0.0
         self._enabled = False
 

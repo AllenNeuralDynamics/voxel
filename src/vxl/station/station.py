@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Mapping
 from contextlib import AsyncExitStack, asynccontextmanager
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Self
@@ -13,23 +14,32 @@ from vxlib.issues import Problem
 from vxlib.reactivity import Cell, Emitter, Readable
 from vxlib.schema import FrozenModel, check_identifier
 
+from vxl.errors import BusyError, NotFoundError, RejectedError
 from vxl.instrument.base import Instrument, InstrumentView
 from vxl.instrument.folder import InstrumentFolder
 from vxl.live import LiveSourceEmission, LiveStreamEnded
 from vxl.records import Records
-from vxl.station.errors import BusyError, NotFoundError, RejectedError
+from vxl.settings import StoreSettings, instruments_dir, voxel_home
+from vxl.system import System
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncGenerator, Mapping
+    from collections.abc import AsyncGenerator
     from pathlib import Path
 
     from vxlib.lifecycle import Teardown
     from vxlib.reactivity import Subscribable
 
-    from vxl.station.config import StationConfig
+    from vxl.settings import VoxelSettings
 
 
 type AnyInstrument = Instrument[Any, Any]
+
+
+class StationInfo(FrozenModel):
+    """Stable public identity of a Voxel control station."""
+
+    id: UUID
+    name: str
 
 
 class StationStatus(StrEnum):
@@ -58,13 +68,14 @@ class SessionView(FrozenModel):
 
 
 class StationView(FrozenModel):
-    """The live station as a screen sees it: its phase, its open session, its last error, and what is wrong with its
-    config that it works around."""
+    """The live station as a screen sees it: its phase, its open session, its last error, what is wrong with its
+    config that it works around, and the S3 stores that its runs can write to, by name."""
 
     status: StationStatus = StationStatus.IDLE
     session: SessionView | None = None
     error: str | None = None
     problems: list[Problem] = Field(default_factory=list[Problem])
+    stores: dict[str, StoreSettings] = Field(default_factory=dict[str, StoreSettings])
 
     @model_validator(mode="after")
     def _validate_session_lifecycle(self) -> Self:
@@ -81,7 +92,7 @@ def _describe_error(error: BaseException) -> str:
 
 
 class Station:
-    """Own one station configuration and at most one instrument.
+    """Own the station of ``voxel.yaml`` and at most one instrument.
 
     Lifecycle methods are serialized so hardware ownership and the published
     station projection change in one deterministic order. Instrument behavior
@@ -91,25 +102,30 @@ class Station:
 
     def __init__(
         self,
-        config: StationConfig,
+        settings: VoxelSettings,
         *,
         records: Records | None = None,
         lease_drain_timeout_s: float = 10.0,
     ) -> None:
         if lease_drain_timeout_s <= 0:
             raise ValueError("lease_drain_timeout_s must be positive")
-        self._config = config
+        if settings.station is None:
+            raise ValueError("voxel.yaml has no station")
+        self._settings = settings
+        self._station = settings.station
+        self._system = System(settings.machine)
+        self._stores = Cell[Mapping[str, StoreSettings]](settings.stores)
         self.instruments_dir.mkdir(parents=True, exist_ok=True)
         self._records = records or Records(
-            self._config.station_dir() / "records.sqlite3",
-            resolve_root=lambda spec: self._config.resolve_storage(spec).target,
+            voxel_home() / "records.sqlite3", resolve_root=lambda spec: self._system.resolve_storage(spec).target
         )
         self._log_capture: AsyncExitStack | None = None
         self._instrument: AnyInstrument | None = None
         self._session_info: SessionInfo | None = None
         self._session_teardowns: list[Teardown] = []
-        self._problems = list(config.problems())
+        self._problems = list(settings.problems())
         self._view = Cell(self._viewed())
+        self._stores.subscribe(self._show_stores)
         self._live = Emitter[LiveSourceEmission | LiveStreamEnded]()
         self._lifecycle_lock = asyncio.Lock()
         self._leases_released = asyncio.Condition(self._lifecycle_lock)
@@ -117,9 +133,14 @@ class Station:
         self._lease_drain_timeout_s = lease_drain_timeout_s
 
     @property
-    def config(self) -> StationConfig:
-        """The durable configuration injected into this live station."""
-        return self._config
+    def settings(self) -> VoxelSettings:
+        """This computer's settings, which hold the station's."""
+        return self._settings
+
+    @property
+    def info(self) -> StationInfo:
+        """The bounded station identity safe to expose to clients."""
+        return StationInfo(id=self._settings.id, name=self._station.name)
 
     @property
     def records(self) -> Records:
@@ -132,8 +153,11 @@ class Station:
         return self._view
 
     def _viewed(self, **fields: Any) -> StationView:
-        """A view of the station with ``fields``, keeping the config's problems."""
-        return StationView(problems=self._problems, **fields)
+        """A view of the station with ``fields``, keeping the problems of ``voxel.yaml`` and the stores."""
+        return StationView(problems=self._problems, stores=dict(self._stores.value), **fields)
+
+    async def _show_stores(self, stores: Mapping[str, StoreSettings]) -> None:
+        await self._view.set(self._view.value.model_copy(update={"stores": dict(stores)}))
 
     @property
     def live(self) -> Subscribable[LiveSourceEmission | LiveStreamEnded]:
@@ -143,7 +167,7 @@ class Station:
     @property
     def instruments_dir(self) -> Path:
         """Root holding the station's ``<name>.voxel`` instrument directories."""
-        return self._config.station_dir() / "instruments"
+        return instruments_dir()
 
     def discover_instruments(self) -> dict[str, InstrumentFolder]:
         """Inspect every installed instrument without opening hardware."""
@@ -218,7 +242,9 @@ class Station:
             try:
                 folder = self.inspect(instrument_name)
                 instrument = folder.instrument(
-                    records=self._records, system=self._config, run_folder=self._config.run_folder
+                    records=self._records,
+                    system=self._system,
+                    stores=self._stores,
                 )
                 await instrument.open()
                 self._instrument = instrument
@@ -415,6 +441,7 @@ __all__ = [
     "SessionInfo",
     "SessionView",
     "Station",
+    "StationInfo",
     "StationStatus",
     "StationView",
 ]

@@ -8,8 +8,8 @@ from typing import Any
 
 import pytest
 
+from vxl.errors import RejectedError
 from vxl.instrument.basic import BasicInstrument
-from vxl.station.errors import RejectedError
 
 from .support import basic, rig, simulated
 

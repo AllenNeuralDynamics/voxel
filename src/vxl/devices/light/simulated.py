@@ -41,7 +41,7 @@ class SimulatedDimmable(Dimmable):
 
             wiring.call_soon(join)
 
-    def _on_gate(self, on: bool) -> None:
+    def _on_gate(self, on: bool, _at: float) -> None:
         self._gate = on
 
     @property

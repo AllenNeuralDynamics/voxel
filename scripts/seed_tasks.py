@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 from vxl_spim.instrument import Microscope, SPIMView
 from vxl_spim.task import SPIMTask
 
-from vxl.station.config import StationConfig
+from vxl.settings import VoxelSettings
 from vxl.station.station import AnyInstrument, Station
 
 if TYPE_CHECKING:
@@ -44,7 +44,7 @@ class Seeder:
         parser.add_argument("names", nargs="*", help="the instruments to seed; every one when left out")
         parser.add_argument("--replace", action="store_true", help="remove the tasks this script made before")
         args = parser.parse_args()
-        seeder = cls(Station(StationConfig.load()), replace=args.replace)
+        seeder = cls(Station(VoxelSettings.load()), replace=args.replace)
         asyncio.run(seeder.run(args.names))
 
     async def run(self, names: list[str]) -> None:

@@ -237,7 +237,7 @@ class SimulatedCamera(AreaCamera):
     def pins(self) -> list[Pin]:
         return [Pin(name="trigger_in", direction="in", kind="digital")]
 
-    def _on_trigger(self, on: bool) -> None:
+    def _on_trigger(self, on: bool, _at: float) -> None:
         if on:
             self._triggers.release()
 

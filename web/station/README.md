@@ -1,7 +1,6 @@
 # @voxel/station
 
-The new station app, for the new core (`vxl.instrument`, `vxl.station`). Its design is the Lab
-prototype, linked from `notes/plans/station-ui.md`.
+The station app, for the core (`vxl.instrument`, `vxl.station`).
 
 From the repository root:
 
@@ -12,4 +11,4 @@ vp -C web/station run check
 vp -C web/station build
 ```
 
-The build is a single-page app in `web/station/build/`. Where the gateway serves it from is not decided yet.
+The build is a single-page app in `src/vxl/web/station/static/`, inside the Python package. `vxl start` serves it.

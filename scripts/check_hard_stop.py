@@ -1,5 +1,5 @@
-"""What a hard stop of the station leaves running. A stand-in station starts the 3 kinds of child that ``vxl station
-start`` can have (the server, a rigup device node, a writer worker with its shared memory). Then it is killed with
+"""What a hard stop of the station leaves running. A stand-in station starts the 3 kinds of child that ``vxl start``
+can have (the server, a rigup device node, a writer worker with its shared memory). Then it is killed with
 SIGKILL, and this script lists what is left, and removes it.
 
 Run from the repo root: ``uv run python scripts/check_hard_stop.py``

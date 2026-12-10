@@ -10,6 +10,7 @@ from vxl_spim.instrument import Microscope
 
 from vxl.instrument.folder import InstrumentFolder
 from vxl.records import Records
+from vxl.settings import MachineSettings
 from vxl.system import System
 
 from .support import simulated, template
@@ -73,7 +74,7 @@ async def microscope(config_data: dict[str, Any], tmp_path: Path) -> AsyncIterat
 
     folder = InstrumentFolder.create(template(data), "left", tmp_path)
     records = Records(tmp_path / "records.sqlite3", resolve_root=lambda _spec: tmp_path)
-    system = System(store=tmp_path / "data", scratch=tmp_path / "scratch", remotes={}, max_ram_fraction=0.1)
+    system = System(MachineSettings(store=tmp_path / "data", scratch=tmp_path / "scratch", max_ram_fraction=0.1))
     microscope = Microscope(folder, records=records, system=system)
     await microscope.open()
     yield microscope

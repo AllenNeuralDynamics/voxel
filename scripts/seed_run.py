@@ -16,7 +16,7 @@ from vxl_spim.instrument import Microscope, SPIMView
 from vxlib.issues import Failure
 
 from vxl.records import Acquisition, Image, Visit
-from vxl.station.config import StationConfig
+from vxl.settings import VoxelSettings
 from vxl.station.station import AnyInstrument, Station
 from vxl.storage import StorageSpec
 
@@ -35,7 +35,7 @@ class RunSeeder:
         parser = argparse.ArgumentParser(description=__doc__)
         parser.add_argument("name", help="the instrument whose plan the run takes")
         args = parser.parse_args()
-        asyncio.run(cls(Station(StationConfig.load())).run(args.name))
+        asyncio.run(cls(Station(VoxelSettings.load())).run(args.name))
 
     async def run(self, name: str) -> None:
         info = await self._station.open_session(name)

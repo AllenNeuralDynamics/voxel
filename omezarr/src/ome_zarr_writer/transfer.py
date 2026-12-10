@@ -1,7 +1,7 @@
 """s5cmd-backed file upload to S3.
 
-`run_s5cmd` moves a group of files via one parallel ``s5cmd run`` -- pure mechanism, no
-queue, threads, or state. Orchestration (queuing, backpressure, eviction) lives in the
+`run_s5cmd` moves a group of files via a parallel ``s5cmd run``, run again after a wait when it
+fails -- pure mechanism, no queue, threads, or state. Orchestration (queuing, backpressure, eviction) lives in the
 caller (the writer), which is the pipeline owner.
 
 The `S3Store` selects the connection: its endpoint and credential profile are passed as
@@ -11,10 +11,12 @@ AWS chain (the profile, an instance role, or ambient env). The binary ships with
 dependency.
 """
 
+import logging
 import os
 import shlex
 import shutil
 import subprocess
+import time
 from dataclasses import dataclass
 from functools import cache
 from importlib.metadata import distribution
@@ -22,6 +24,8 @@ from pathlib import Path
 
 from cloudpathlib import S3Path
 from vxlib.s3 import AnonymousCredentials, ProfileCredentials, S3Store
+
+log = logging.getLogger(__name__)
 
 
 @cache
@@ -45,13 +49,24 @@ class TransferJob:
 
 
 class TransferError(RuntimeError):
-    """An s5cmd upload failed (after its per-object retries)."""
+    """An s5cmd upload failed (after its per-object retries and every run of the group)."""
 
 
-def run_s5cmd(jobs: list[TransferJob], store: S3Store | None, *, numworkers: int, retry_count: int) -> int:
-    """Upload one group via a single ``s5cmd run``, reaching S3 via `store` (an empty/``None``
-    store falls back to the ambient AWS environment); returns total bytes moved. Raises
-    `TransferError` if s5cmd exits non-zero. Blocks until the group is durable in S3."""
+def run_s5cmd(
+    jobs: list[TransferJob],
+    store: S3Store | None,
+    *,
+    numworkers: int,
+    retry_count: int,
+    batch_tries: int,
+    batch_wait_s: float,
+) -> int:
+    """Upload one group via ``s5cmd run``, reaching S3 via `store` (an empty/``None`` store falls
+    back to the ambient AWS environment); returns total bytes moved. s5cmd retries each object
+    ``retry_count`` times, but not after every network error (such as macOS running out of socket
+    buffers), so a failed run is run again for the whole group, up to ``batch_tries`` runs: after
+    ``batch_wait_s``, doubled before each later run. Uploading a file again replaces it. Raises
+    `TransferError` when the last run fails. Blocks until the group is durable in S3."""
     if not jobs:
         return 0
     total_bytes = sum(j.src.stat().st_size for j in jobs if j.src.exists())
@@ -73,14 +88,25 @@ def run_s5cmd(jobs: list[TransferJob], store: S3Store | None, *, numworkers: int
         "run",
     ]
     env = os.environ | ({"AWS_REGION": store.region} if store and store.region else {})
-    proc = subprocess.run(  # noqa: S603 - resolved executable, argument list, and no shell
-        args,
-        input=script,
-        capture_output=True,
-        text=True,
-        check=False,
-        env=env,
-    )
-    if proc.returncode != 0:
-        raise TransferError(f"upload failed:\n{proc.stderr or proc.stdout}")
-    return total_bytes
+    attempt = 1
+    while True:
+        proc = subprocess.run(  # noqa: S603 - resolved executable, argument list, and no shell
+            args,
+            input=script,
+            capture_output=True,
+            text=True,
+            check=False,
+            env=env,
+        )
+        if proc.returncode == 0:
+            return total_bytes
+        failure = proc.stderr or proc.stdout
+        if attempt == batch_tries:
+            raise TransferError(f"upload failed after {batch_tries} tries:\n{failure}")
+        wait = batch_wait_s * 2 ** (attempt - 1)
+        log.warning(
+            "Upload of %d files failed (try %d of %d), trying again in %g s:\n%s",
+            len(jobs), attempt, batch_tries, wait, failure,
+        )  # fmt: skip
+        time.sleep(wait)
+        attempt += 1

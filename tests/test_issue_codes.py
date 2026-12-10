@@ -8,28 +8,32 @@ from vxl.instrument.codes import (
     DeviceIssueCode,
     FileIssueCode,
     ProfileIssueCode,
+    StorageIssueCode,
     TaskIssueCode,
     TimelineIssueCode,
 )
 from vxl.records.codes import AcquisitionIssueCode
-from vxl.station.codes import StationIssueCode
+from vxl.settings import SettingsIssueCode
 
+WORKSPACE = {"rigup", "vxl", "vxl_spim"}
+"""The packages whose codes the docs list; vxlib's own tests make codes of their own."""
 ENUMS: list[type[IssueCode]] = [
     BuildIssueCode,
     ConfigIssueCode,
-    StationIssueCode,
+    SettingsIssueCode,
     FileIssueCode,
     DeviceIssueCode,
     ProfileIssueCode,
     TimelineIssueCode,
     TaskIssueCode,
+    StorageIssueCode,
     AcquisitionIssueCode,
     SPIMIssueCode,
 ]
 
 
 def test_every_enum_of_codes_is_listed_here() -> None:
-    found = {enum for enum in IssueCode.__subclasses__() if enum.__module__.split(".")[-1] == "codes"}
+    found = {enum for enum in IssueCode.__subclasses__() if enum.__module__.split(".")[0] in WORKSPACE}
 
     assert found == set(ENUMS)
 

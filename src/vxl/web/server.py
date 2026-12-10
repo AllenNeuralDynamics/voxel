@@ -11,7 +11,11 @@ import datetime
 import http.client
 import json
 import logging
+import os
+import signal
 import sqlite3
+import stat
+import threading
 from collections.abc import AsyncGenerator, Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import aclosing
@@ -304,7 +308,7 @@ class Server:
     until its end. The path of a service is under ``/api``. :attr:`app` serves, under the same path as the service:
 
     - ``/feed/state`` and ``/feed/frames``: the feed of the service, to any number of readers;
-    - ``/history/...``: the stored records in ``records``, when given;
+    - ``/acquisitions/...`` and ``/logs``: the stored records in ``records``, when given;
     - ``/data/...``: the files under ``data``, read-only, when given;
     - any other path: passed on to the service and answered by it, both unchanged except the headers of 1
       connection. When the service does not answer, the answer is a ``502`` problem.
@@ -469,8 +473,28 @@ class ServerProgram:
             await asyncio.Event().wait()
 
 
+def end_with_parent() -> None:
+    """Stop (SIGTERM) when the program that started this one ends, also when it is killed: ``vxl start`` gives each
+    server a pipe (or a socket) as stdin, which closes then. Every server program does this, as it takes the same
+    flags. A copy of :func:`vxl.system.end_with_parent`: this file imports nothing of vxl but the web files."""
+    try:
+        mode = os.fstat(0).st_mode
+    except OSError:  # no stdin at all
+        return
+    if not (stat.S_ISFIFO(mode) or stat.S_ISSOCK(mode)):  # a terminal, or /dev/null under a service manager
+        return
+
+    def wait() -> None:
+        while os.read(0, 4096):  # b"" when the pipe closes
+            pass
+        os.kill(os.getpid(), signal.SIGTERM)
+
+    threading.Thread(target=wait, name="end-with-parent", daemon=True).start()
+
+
 def main(argv: Sequence[str] | None = None) -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    end_with_parent()
     try:
         asyncio.run(ServerProgram(argv).run())
     except KeyboardInterrupt:

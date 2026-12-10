@@ -26,10 +26,10 @@ from vxl.devices.camera.line import LineCameraHandle
 from vxl.devices.light import ControlMode, DimmableHandle, LaserHandle, ModulatorHandle, ShutterHandle
 from vxl.devices.node import NodeMonitorHandle
 from vxl.devices.signals.generator.handle import GeneratorHandle
+from vxl.errors import NotFoundError, RejectedError, StartupError
 from vxl.instrument.codes import DeviceIssueCode
 from vxl.instrument.config import InstrumentConfig
 from vxl.optics import LightPath, SpecimenAxis
-from vxl.station.errors import NotFoundError, RejectedError, StartupError
 from vxl.storage import StorageSpec
 from vxl.wiring import PinRef
 

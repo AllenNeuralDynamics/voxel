@@ -4,7 +4,7 @@ state: draft
 
 # Architecture
 
-The [station app](../overview/first-run.md) shows the open microscope, sends operator actions, and receives updates and live frames.
+The [station app](../overview/first-run.md) shows the open instrument, sends operator actions, and receives updates and live frames.
 The station service owns the instrument, while a separate server connects the browser to that service.
 
 ```text

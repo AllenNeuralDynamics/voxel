@@ -6,20 +6,20 @@ from typing import Any, ClassVar
 from uuid import UUID, uuid4
 
 import pytest
-from pydantic import ValidationError
 from vxlib.issues import Level, Problems
 from vxlib.vector import Transform, Vec3D
 
-from vxl import system as system_module
+from vxl.errors import NotFoundError, RejectedError
 from vxl.instrument.base import Instrument
 from vxl.instrument.config import InstrumentConfig
 from vxl.instrument.state import InstrumentState
 from vxl.metadata import ExperimentMetadata
 from vxl.records import Acquisition, Image, Visit
-from vxl.station.config import StationConfig
-from vxl.station.errors import NotFoundError, RejectedError
+from vxl.settings import LabSettings, StationSettings, StoreSettings, VoxelSettings
 from vxl.station.station import Station, StationStatus
 from vxl.storage import StorageSpec
+
+SCOPE = VoxelSettings(id=UUID("12345678-1234-5678-1234-567812345678"), station=StationSettings(name="scope"))
 
 _TRANSFORM = Transform(
     Vec3D(z=0.0, y=0.0, x=0.0),
@@ -73,16 +73,14 @@ _TEMPLATE: dict[str, Any] = {
 @pytest.fixture(autouse=True)
 def voxel_home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     home = tmp_path / ".voxel"
-    monkeypatch.setattr(system_module, "voxel_home", lambda: home)
-    for name in ("VOXEL_STORE", "VOXEL_SCRATCH", "VOXEL_MAX_RAM_FRACTION", "VOXEL_REMOTES", "VOXEL_ID", "VOXEL_NAME"):
-        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("VOXEL_HOME", str(home))
     return home
 
 
 @pytest.fixture
 async def station(voxel_home: Path) -> AsyncIterator[Station]:
     del voxel_home
-    station = Station(StationConfig(id=UUID("12345678-1234-5678-1234-567812345678"), name="scope"))
+    station = Station(SCOPE)
     try:
         yield station
     finally:
@@ -169,28 +167,41 @@ async def test_opening_the_station_keeps_its_log_and_ends_acquisitions_left_open
     assert "kept" in [entry.message for entry in await station.records.logs.tail()]
 
 
-def test_a_run_folder_names_1_folder_from_the_run_values_with_its_start_time() -> None:
-    for text, match in [
-        ("{__instrument__}/{__start_time__}", "more than 1 folder"),
-        ("{subject_id}_{__start_time__}", "not values of a run"),
-        ("{__instrument__}", "needs {__start_time__}"),
-    ]:
-        with pytest.raises(ValidationError, match=match):
-            StationConfig(id=uuid4(), name="scope", run_folder=text)
+def test_a_task_form_that_names_no_class_is_left_out_with_a_warning() -> None:
+    lab = LabSettings(metadata={"Lab": "no_such_module.LabMetadata"})
+    settings = VoxelSettings(id=uuid4(), lab=lab, station=StationSettings(name="scope"))
 
-
-def test_a_metadata_form_that_names_no_class_is_left_out_with_a_warning() -> None:
-    config = StationConfig(id=uuid4(), name="scope", metadata_schemas={"Lab": "no_such_module.LabMetadata"})
-
-    assert config.metadata_menu() == {"Base": "vxl.metadata.ExperimentMetadata"}
-    assert [(problem.code, problem.level, problem.loc) for problem in config.problems()] == [
-        ("station.metadata_schema", Level.WARNING, ("metadata_schemas", "Lab"))
+    assert settings.metadata_menu() == {"Base": "vxl.metadata.ExperimentMetadata"}
+    assert [(problem.code, problem.level, problem.loc) for problem in settings.problems()] == [
+        ("lab.metadata", Level.WARNING, ("lab", "metadata", "Lab"))
     ]
-    assert Station(config).view.value.problems == list(config.problems())
+    assert Station(settings).view.value.problems == list(settings.problems())
+
+
+async def test_the_station_shows_the_stores_of_its_lab_and_each_change() -> None:
+    vast = StoreSettings(endpoint="http://10.128.113.13", region="aind", roots={"Buffer": "buffer/prefix"})
+    lab = LabSettings(stores={"vast": vast})
+    station = Station(VoxelSettings(id=uuid4(), lab=lab, station=StationSettings(name="scope")))
+
+    assert station.view.value.stores == {"vast": vast}
+    await station._stores.set({})
+    assert station.view.value.stores == {}
 
 
 def test_a_metadata_class_whose_template_names_no_field_cannot_be_defined() -> None:
     with pytest.raises(TypeError, match="names no field subject"):
 
         class _Lab(ExperimentMetadata):
-            path_template: ClassVar[str] = "{subject}_{__task__}"
+            task_folder: ClassVar[str] = "{subject}_{__task__}"
+
+
+def test_a_run_folder_names_1_folder_from_the_run_values_with_its_start_time() -> None:
+    for text, match in [
+        ("{__instrument__}/{__start_time__}", "more than 1 folder"),
+        ("{subject_id}_{__start_time__}", "not values of a run"),
+        ("{__instrument__}", "needs {__start_time__}"),
+    ]:
+        with pytest.raises(TypeError, match=match):
+
+            class _Lab(ExperimentMetadata):
+                run_folder: ClassVar[str] = text

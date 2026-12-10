@@ -344,12 +344,25 @@ export interface Task {
   metadata: Record<string, unknown>;
 }
 
-/** `positions` are the same for every profile: 1 position, or a stage-follow rule. */
+/** An object store and a root in it. With `stage`, each computer writes to its own disk first and copies after. */
+export interface RemoteTarget {
+  store: string;
+  root: string;
+  stage: boolean;
+}
+
+/** Where a run writes: each computer's own storage root, or `remote`. The run's folders come from its templates. */
+export interface StorageSpec {
+  remote?: RemoteTarget | null;
+}
+
+/** `positions` are the same for every profile: 1 position, or a stage-follow rule. `storage` is where the next run writes. */
 export interface InstrumentState {
   metadata_cls: string;
   profiles: Record<string, Profile>;
   positions: Record<string, number | string | StageFollowRule>;
   plan: Task[];
+  storage: StorageSpec;
 }
 
 /** Null when there is none. */

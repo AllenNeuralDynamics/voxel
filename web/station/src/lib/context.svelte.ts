@@ -60,8 +60,8 @@ export function provideMarks(): Marks {
 }
 
 /** The caller disposes it when its page goes. */
-export function provideNextRun(station: Station, session: () => SpimSession | undefined): NextRun {
-  return setNextRun(new NextRun(station, session));
+export function provideNextRun(session: () => SpimSession | undefined): NextRun {
+  return setNextRun(new NextRun(session));
 }
 
 export function provideOutlineFocus(): OutlineFocus {

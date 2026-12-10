@@ -151,7 +151,7 @@ export function mainSidebar(titles: ReadonlyMap<string, string>, guideStart?: Si
           {
             pages: [
               '/reference/config-files',
-              '/reference/config-files/station',
+              '/reference/config-files/voxel',
               '/reference/config-files/rig',
               '/reference/config-files/state'
             ],

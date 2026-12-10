@@ -33,7 +33,7 @@ from bench.write.run import (
     purge_target,
     run_combo,
 )
-from vxl.system import load_voxel_env
+from vxl.settings import load_voxel_env
 
 # Grid of what to vary. Values are the real types (enums, ints, floats). Cheap dims (target_shard_gb,
 # compression, downscale, mode, fps) vary freely with no ring rebuild; the expensive ones below trigger one.

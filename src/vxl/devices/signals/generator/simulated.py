@@ -1,5 +1,6 @@
 """A signal generator on a simulated card, for tests and simulated rigs."""
 
+import queue
 import threading
 import time
 
@@ -18,7 +19,8 @@ class SimulatedGenerator(Generator):
 
     With ``wiring``, it plays on the simulated wires: each cycle turns its digital wires on and off as its volts do,
     and a cycle that starts on input edges plays once for each rising edge at its pin, until stopped. An edge that
-    comes while a cycle plays is missed. Without ``wiring``, nothing sends it edges."""
+    comes while a cycle plays is missed. A cycle starts at the time of its edge, and an edge is missed by that time,
+    so a late thread neither shifts a cycle nor costs one. Without ``wiring``, nothing sends it edges."""
 
     def __init__(self, device_id: str, *, hub: SimulatedDaqmx, wiring: SimulatedWiring | None = None) -> None:
         super().__init__(device_id=device_id)
@@ -135,8 +137,8 @@ class _Player:
         self.counted = count is not None
         self.done = threading.Event()
         self._stopped = threading.Event()
-        self._triggers = threading.Semaphore(0)
-        self._playing = False
+        self._triggers: queue.SimpleQueue[float | None] = queue.SimpleQueue()
+        self._free_at = 0.0
         self._input = cycle.start.pin if isinstance(cycle.start, InputEdges) else None
         if self._input is not None:
             wiring.listen(self._id, self._input, self._on_edge)
@@ -145,38 +147,41 @@ class _Player:
 
     def stop(self) -> None:
         self._stopped.set()
-        self._triggers.release()
+        self._triggers.put(None)
         if self._input is not None:
             self._wiring.unlisten(self._id, self._input, self._on_edge)
         if self._thread is not threading.current_thread():
             self._thread.join()
 
-    def _on_edge(self, on: bool) -> None:
-        if on and not self._playing:
-            self._playing = True
-            self._triggers.release()
+    def _on_edge(self, on: bool, at: float) -> None:
+        """Start a cycle at ``at`` unless the last one still plays then."""
+        if on and at >= self._free_at:
+            self._free_at = at + self._length
+            self._triggers.put(at)
 
     def _run(self) -> None:
+        began = time.monotonic()
         while not self._stopped.is_set() and self._left != 0:
             if self._input is not None:
-                self._triggers.acquire()
-                if self._stopped.is_set():
+                edge = self._triggers.get()
+                if edge is None or self._stopped.is_set():
                     return
-            self._playing = True
-            self._play()
-            self._playing = False
+                began = edge
+            self._play(began)
+            began += self._length
             if self._left is not None:
                 self._left -= 1
         if self._left == 0:
             self.done.set()
 
-    def _play(self) -> None:
-        began = time.monotonic()
+    def _play(self, began: float) -> None:
+        """Play 1 cycle that began at ``began`` on :func:`time.monotonic`. Turns already due go at once."""
         for at, pin, on in self._edges:
-            if self._stopped.wait(max(0.0, began + at - time.monotonic())):
+            due = began + at
+            if self._stopped.wait(max(0.0, due - time.monotonic())):
                 return
-            # This thread is not a device's: hand each turn to the wiring's own thread.
-            self._wiring.call_soon(lambda pin=pin, on=on: self._wiring.send(self._id, pin, on))
+            # This thread is not a device's: hand each turn to the wiring's own thread, with the time it was due.
+            self._wiring.call_soon(lambda pin=pin, on=on, due=due: self._wiring.send(self._id, pin, on, due))
         self._stopped.wait(max(0.0, began + self._length - time.monotonic()))
 
 

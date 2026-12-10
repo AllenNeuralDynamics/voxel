@@ -4,7 +4,7 @@ state: draft
 
 # vxl-drivers
 
-vxl-drivers connects Voxel's device interfaces to real microscope hardware: the vendor-specific cameras, lasers,
+vxl-drivers connects Voxel's device interfaces to real instrument hardware: the vendor-specific cameras, lasers,
 motion controllers, and related devices that Voxel instruments use. The `vxl` package defines the device contracts,
 and [rigup](../rigup/index.md) constructs the configured devices and presents them through the same asynchronous
 handle API as simulated hardware. [Devices and nodes](../../configuration/devices-and-nodes.md) shows how a rig file

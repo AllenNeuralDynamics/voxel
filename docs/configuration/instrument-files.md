@@ -4,7 +4,7 @@ state: draft
 
 # Instrument configuration
 
-`rig.yaml` describes an installed microscope. A driver tells Voxel how to talk to a device. The rig explains how
+`rig.yaml` describes an installed instrument. A driver tells Voxel how to talk to a device. The rig explains how
 the devices work together, from the axes that move the specimen to the wires that start a camera.
 
 See the [`rig.yaml` field reference](../reference/config-files/rig.md) for accepted values and a complete example.
@@ -15,7 +15,7 @@ An instrument's name is the name of its folder: `demo.voxel` is the instrument `
 `rig.yaml`. Voxel writes that line when it creates the instrument, or the first time a hand-written instrument opens.
 Keep the ID when you rename the folder: the station's records find the instrument by its ID.
 
-`model` is the lab's own label for the kind of microscope, such as `exaSPIM`. The top-level `target` selects the
+`model` is the lab's own label for the kind of instrument, such as `exaSPIM`. The top-level `target` selects the
 instrument kind, such as `vxl_spim.Microscope`.
 
 ## Devices and parts

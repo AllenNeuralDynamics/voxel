@@ -1,6 +1,5 @@
-import type { StorageSpec } from './spim.svelte';
 import type { ImageTransform } from './station.svelte';
-import type { Alert } from './types';
+import type { Alert, StorageSpec } from './types';
 
 export type AcquisitionStatus = 'preparing' | 'running' | 'completed' | 'failed' | 'cancelled' | 'interrupted';
 export type VisitStatus = 'pending' | 'running' | 'completed' | 'failed' | 'cancelled' | 'interrupted' | 'skipped';
