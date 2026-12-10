@@ -1,4 +1,4 @@
-"""SeqSweep hardware runtime: opens the rig and checks the built devices against the topology."""
+"""SeqSweep hardware runtime: opens the rig and checks the built devices against the config."""
 
 import asyncio
 import logging
@@ -8,11 +8,11 @@ from rigup.device import DeviceHandle, DeviceInterface
 from rigup.rig import Rig
 from vxlib.issues import Problems
 
+from seqsweep.config import SeqSweepConfig
 from seqsweep.devices.scan_controller.handle import ScanControllerHandle
 from vxl.station.errors import StartupError
 
 from .codes import HalIssueCode
-from .topology import SeqSweepHardwareTopology
 
 logger = logging.getLogger(__name__)
 
@@ -20,16 +20,16 @@ logger = logging.getLogger(__name__)
 class HAL:
     """Runtime hardware abstraction: opens the rig and exposes devices by type."""
 
-    def __init__(self, topology: SeqSweepHardwareTopology, name: str = "SeqSweepHAL") -> None:
-        self._topology = topology
-        self._rig = Rig(topology, name)
+    def __init__(self, config: SeqSweepConfig, name: str = "SeqSweepHAL") -> None:
+        self._config = config
+        self._rig = Rig(config, name)
 
         self.scan_controllers: dict[str, ScanControllerHandle] = {}
         self._device_interfaces: dict[str, DeviceInterface] = {}
 
     @property
-    def topology(self) -> SeqSweepHardwareTopology:
-        return self._topology
+    def config(self) -> SeqSweepConfig:
+        return self._config
 
     @property
     def rig(self) -> Rig:
@@ -46,7 +46,7 @@ class HAL:
 
     @property
     def scan_controller(self) -> ScanControllerHandle:
-        if (handle := self.scan_controllers.get(self._topology.scan_controller)) is None:
+        if (handle := self.scan_controllers.get(self._config.scan_controller)) is None:
             raise RuntimeError("HAL is not open — scan controller is unavailable")
         return handle
 
@@ -110,7 +110,7 @@ class HAL:
 
     def _scan_controller_problems(self, unavailable: set[str]) -> Problems:
         problems = Problems()
-        uid = self._topology.scan_controller
+        uid = self._config.scan_controller
         if uid not in self.scan_controllers and uid not in unavailable:
             problems.add(
                 HalIssueCode.NOT_SCAN_CONTROLLER,

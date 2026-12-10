@@ -4,7 +4,7 @@ from one_liner.models import RouterServerConfig  # type: ignore[import-untyped]
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from vxlib.schema import FrozenModel
 
-from seqsweep.hal import SeqSweepHardwareTopology
+from seqsweep.config import SeqSweepConfig
 
 
 class HandlerConfig(BaseModel):
@@ -83,11 +83,11 @@ class SeqSweepInstrumentDefaults(FrozenModel):
 
 
 class SeqSweepInstrumentConfig(BaseModel):
-    """SeqSweep setup: the hardware blueprint (``hal``) and the baseline run settings (``default``)."""
+    """SeqSweep setup: the installation (``rig``) and the baseline run settings (``default``)."""
 
     name: str = Field(default="seqsweep", min_length=1, description="Label for this setup in logs")
-    hal: SeqSweepHardwareTopology = Field(
-        description="Hardware blueprint: rigup devices and nodes, plus the role each device plays"
+    rig: SeqSweepConfig = Field(
+        description="The installation: rigup devices and nodes, plus the role each device plays"
     )
     default: SeqSweepInstrumentDefaults = Field(description="Baseline run settings")
 
