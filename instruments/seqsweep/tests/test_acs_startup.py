@@ -33,3 +33,22 @@ def test_failed_start_raises_the_original_error_and_still_closes(monkeypatch: py
 
     assert sp.Disable.call_count == 2  # both axes switched off
     sp.CloseComm.assert_called_once()  # and the connection released
+
+
+def test_dispose_stops_and_switches_off_but_does_not_home(monkeypatch: pytest.MonkeyPatch):
+    sp = MagicMock()
+    sp.OpenCommSimulator.return_value = 1
+    sp.UploadBuffer.return_value = ""  # an empty D-Buffer: the start declares the LCI struct in it
+    sp.GetProgramError.return_value = 0  # every buffer compiles
+    sp.GetProgramState.return_value = 0  # no buffer running
+    sp.GetMotorState.return_value = 0  # both axes stopped
+    monkeypatch.setattr(AcsController, "_import_library", staticmethod(lambda: sp))
+    acs = AcsController("acs", move_velocity_mm_s=50, motion_timeout_s=1, **CONFIG)
+    sp.RunBuffer.reset_mock()  # ignore the buffers run during the start
+
+    acs.dispose()
+
+    run_buffers = [call.args[1] for call in sp.RunBuffer.call_args_list]
+    assert run_buffers == [CONFIG["lci_off_buffer"]]  # laser off only: the home buffer is not run
+    assert sp.Disable.call_count == 2
+    sp.CloseComm.assert_called_once()
