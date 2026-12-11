@@ -134,9 +134,11 @@ class AcsController(ScanController):
                     sp.SetVelocity(self._hc, axis, self._move_velocity_mm_s, sp.SYNCHRONOUS, True)
 
     def dispose(self) -> None:
-        """Shut down in order: laser off, XY home, axes off, close the connection.
+        """Shut down in order: scan stopped, laser off, axes off, close the connection.
 
-        If the home move fails or times out, fall back to the hard stop (``_stop``).
+        The stage is left where it is: ``dispose()`` does not home. This driver cannot know where Z is, so the caller
+        homes XY (``go_home``) once Z is clear of the sample; ``SeqSweep.close()`` does that before closing the rig.
+        If stopping the buffers or waiting for the axes to stop fails, fall back to the hard stop (``_stop``).
         """
         if self._hc == -1:
             return
@@ -146,7 +148,6 @@ class AcsController(ScanController):
                 try:
                     sp.StopBuffer(hc, config.scan_buffer, sp.SYNCHRONOUS, True)  # a pass still running
                     sp.RunBuffer(hc, config.lci_off_buffer, None, sp.SYNCHRONOUS, True)  # laser and pulses off
-                    sp.RunBuffer(hc, config.home_buffer, None, sp.SYNCHRONOUS, True)
                     self._wait_idle()
                 except Exception:
                     self._stop()
@@ -165,7 +166,7 @@ class AcsController(ScanController):
         deadline = time.monotonic() + self._motion_timeout_s
         while self.is_running:  # RLock: safe to read while dispose() holds the lock
             if time.monotonic() > deadline:
-                raise TimeoutError(f"the stage did not reach home within {self._motion_timeout_s} s")
+                raise TimeoutError(f"the stage did not stop within {self._motion_timeout_s} s")
             time.sleep(0.05)
 
     def _enable_axes(self) -> None:
