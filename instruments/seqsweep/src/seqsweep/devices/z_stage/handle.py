@@ -1,0 +1,50 @@
+"""Typed Z-stage handle backed by the shared device-property cache."""
+
+import asyncio
+import time
+
+from pydantic import TypeAdapter
+from rigup.device import DeviceHandle
+from rigup.device.handle import Adapter, PropView
+
+from .base import ZLimits, ZStage
+
+_FLOAT_ADAPTER = TypeAdapter(float)
+_POLL_INTERVAL_S = 0.05
+
+
+class ZStageHandle(DeviceHandle[ZStage]):
+    """Typed view of a Z stage: limits, position, moves, and the wait for a move to end and settle."""
+
+    def __init__(self, adapter: Adapter[ZStage]) -> None:
+        super().__init__(adapter)
+        self.limits_um: PropView[ZLimits] = self.props.view("limits_um", ZLimits.model_validate)
+        self.position_um: PropView[float] = self.props.view("position_um", _FLOAT_ADAPTER.validate_python)
+        self.is_moving: PropView[bool] = self.props.view("is_moving", TypeAdapter(bool).validate_python)
+        self.settle_s: PropView[float] = self.props.view("settle_s", _FLOAT_ADAPTER.validate_python)
+        self.motion_timeout_s: PropView[float] = self.props.view("motion_timeout_s", _FLOAT_ADAPTER.validate_python)
+
+    async def move_abs(self, z_um: float, velocity_mm_s: float | None = None) -> None:
+        """Start a move to an absolute Z in um; ``velocity_mm_s`` None keeps the stage's current speed."""
+        await self.call("move_abs", z_um, velocity_mm_s)
+
+    async def park(self) -> None:
+        """Start the move to the park position."""
+        await self.call("park")
+
+    async def await_movement(self, timeout_s: float | None = None) -> None:
+        """Wait, without blocking the loop, until the move has ended, then for the stage's settle time.
+
+        ``timeout_s`` None: use the stage's ``motion_timeout_s``. Raises ``TimeoutError`` if the move does not end.
+        """
+        timeout_s = await self.motion_timeout_s.get() if timeout_s is None else timeout_s
+        deadline = time.monotonic() + timeout_s
+        while await self.is_moving.get():
+            if time.monotonic() > deadline:
+                raise TimeoutError(f"Z move did not end within {timeout_s:g} s")
+            await asyncio.sleep(_POLL_INTERVAL_S)
+        await asyncio.sleep(await self.settle_s.get())
+
+    async def abort(self) -> None:
+        """Stop the stage where it is. Safe when idle."""
+        await self.call("abort")
