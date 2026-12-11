@@ -74,10 +74,12 @@ class SeqSweep:
 
         Replaces any paused or failed job. A ``resume_state`` in ``job`` starts from that pass.
         """
-        if self._scan_task is not None and not self._scan_task.done():
-            raise RuntimeError("a scan is already running")
         scan_job = ScanJob.model_validate(job or {})
         z_limits = await self._hal.z_stage.limits_um.get()
+        # Check after the read, which suspends: another start may have launched a scan meanwhile. Nothing suspends
+        # from here to create_task, so this check holds and the one scan stays tracked (close() can stop it).
+        if self._scan_task is not None and not self._scan_task.done():
+            raise RuntimeError("a scan is already running")
         self._check_job(scan_job, z_limits)
         self._derived = self.derive_scan(self._pass_config(scan_job))
         self._log_derived(scan_job.name, self._derived)

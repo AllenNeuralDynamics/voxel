@@ -4,6 +4,7 @@ import asyncio
 from typing import Any
 
 import pytest
+from rigup.device.handle import PropView
 from seqsweep.devices.scan_controller.simulated import SimulatedScanController
 from seqsweep.devices.z_stage.simulated import SimulatedZStage
 from seqsweep.seqsweep import SeqSweep
@@ -114,6 +115,37 @@ def test_a_single_plane_job_visits_one_plane_per_strip(monkeypatch: pytest.Monke
     _, motion = run_job(job, events)
     z_moves = [z for kind, *rest in motion if kind == "z" for z in rest]
     assert z_moves == [7000, 5000, 5000, 7000]
+
+
+def test_two_overlapping_starts_launch_only_one_scan(monkeypatch: pytest.MonkeyPatch):
+    events = record_motion(monkeypatch)
+    prop_get = PropView.get
+
+    async def yielding_get(self):  # a remote property read suspends, so another call can run meanwhile
+        await asyncio.sleep(0)
+        return await prop_get(self)
+
+    monkeypatch.setattr(PropView, "get", yielding_get)
+
+    async def run() -> tuple[list[object], int]:
+        seqsweep = SeqSweep(make_config(make_rig(acs_init=FAST)))
+        await seqsweep.open()
+        try:
+            # Both calls pass the running-scan check before either has created its scan
+            results = await asyncio.gather(
+                seqsweep.start_acquisition(JOB), seqsweep.start_acquisition(JOB), return_exceptions=True
+            )
+            assert seqsweep._scan_task is not None
+            await seqsweep._scan_task  # the tracked scan is the only one, so close() can stop it
+            return results, sum(1 for event in events if event[0] == "home")  # before close() homes too
+        finally:
+            await seqsweep.close()
+
+    results, homes = asyncio.run(run())
+    refused = [r for r in results if isinstance(r, RuntimeError)]
+    assert len(refused) == 1
+    assert "already running" in str(refused[0])
+    assert homes == 2  # one scan homes before and after; two scans would home four times
 
 
 def start_job(job: dict[str, Any]) -> None:
