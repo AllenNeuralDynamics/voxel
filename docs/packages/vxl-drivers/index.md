@@ -55,6 +55,17 @@ operating-system drivers, and vendor runtimes.
 
 [Thorlabs PM100-series (SCPI/VISA)]: ../../../drivers/src/vxl_drivers/power_meters/README.md
 
+### Quadrant detectors
+
+A quadrant detector implements `vxl.devices.quadrant_detector.QuadrantDetector`.
+
+| Hardware                              | Target                                                             | Python support   |
+| ------------------------------------- | ------------------------------------------------------------------ | ---------------- |
+| Thorlabs KPA101, TPA101, TQD001 (APT) | `vxl_drivers.quadrant_detectors.thorlabs.ThorlabsQuadrantDetector` | `thorlabs` extra |
+
+The driver module, `drivers/src/vxl_drivers/quadrant_detectors/thorlabs.py`, has setup notes and a configuration
+example. The driver only reads the controller, so it leaves its operation mode and feedback loop as they are.
+
 ### Motion control
 
 | Hardware                                 | Target                                     | Python support                                                         |

@@ -48,6 +48,8 @@ The format follows https://keepachangelog.com/en/1.1.0/, and the versions follow
   and that the disks have room for the run.
 - `VOXEL_HOME` moves the whole Voxel folder; a machine-wide RAM budget is shared by the processes on 1 computer.
 - ome-zarr-writer: a writer can drop whole batches when every slot is busy, and reports the dropped frames.
+- Quadrant detectors: a new device kind, `quadrant_detector`, with a simulated detector.
+- vxl-drivers: the Thorlabs KPA101, TPA101 and TQD001 controllers, as quadrant detectors.
 
 ### Drivers
 
