@@ -82,10 +82,12 @@ class ScanJob(FrozenModel):
         description="Distance from a chamber's step position to its first strip, along the step axis (across the scan)",
     )
     line_rate_hz: float = Field(gt=0, description="Camera line rate; stage speed = line rate x pixel size")
-    base_z_um: float = Field(description="Z of the first (top) plane; 0 is toward the sample, larger retracts")
+    base_z_um: float = Field(
+        description="Z of the first (bottom) plane, nearest the sample; 0 is toward the sample, larger retracts"
+    )
     num_z_planes: int = Field(default=1, ge=1, description="Z planes imaged at each strip")
     z_step_um: float = Field(
-        default=0.0, ge=0, description="Distance between planes; each plane is this far closer to the sample"
+        default=0.0, ge=0, description="Distance between planes; each plane is this far further from the sample"
     )
 
     @model_validator(mode="after")
@@ -102,5 +104,5 @@ class ScanJob(FrozenModel):
 
     @property
     def z_positions_um(self) -> list[float]:
-        """Z of each plane, in order: from base_z_um downwards, toward the sample."""
-        return [self.base_z_um - i * self.z_step_um for i in range(self.num_z_planes)]
+        """Z of each plane, in order: from base_z_um upwards, away from the sample."""
+        return [self.base_z_um + i * self.z_step_um for i in range(self.num_z_planes)]
