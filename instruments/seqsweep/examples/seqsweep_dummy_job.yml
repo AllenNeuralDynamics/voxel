@@ -9,3 +9,6 @@ scan_margin_mm: 6.0  # MARGIN: run-up and run-out at each end; travel = capture 
 traversal: sweep  # sweep | snake, as Voxel's TileOrder (snake is not implemented yet)
 step_margin_mm: 8.33  # TODO temporary: chamber start to first strip; Y0 118.08 - chamber 3 start 109.75 (applies to every chamber)
 line_rate_hz: 470000  # camera line rate; pixel pitch and stage speed follow from the optics
+base_z_um: 5000  # Z of the first (bottom) plane, nearest the sample; 0 is toward the sample, larger retracts (placeholder, set per sample)
+num_z_planes: 1  # planes imaged at each strip
+z_step_um: 0  # distance between planes, each further from the sample; must be positive for more than one plane

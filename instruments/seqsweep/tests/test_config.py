@@ -8,25 +8,29 @@ from seqsweep.config import SeqSweepConfig
 from seqsweep.seqsweep_config_model import SeqSweepSystemConfig
 
 ACS = {"target": "seqsweep.devices.scan_controller.simulated.SimulatedScanController"}
+Z = {
+    "target": "seqsweep.devices.z_stage.simulated.SimulatedZStage",
+    "init": {"limits_um": [3000, 7000], "park_um": 7000, "settle_s": 0, "motion_timeout_s": 60},
+}
 CONFIGS = Path(__file__).parents[1] / "configs" / "defaults"
 
 
 # A valid config returns no problems.
 def test_config_with_the_role_device_has_no_problems():
-    config = SeqSweepConfig(devices={"acs": ACS}, scan_controller="acs")
+    config = SeqSweepConfig(devices={"acs": ACS, "z": Z}, scan_controller="acs", z_stage="z")
     assert not config.problems()
 
 
 # The scan controller can be in a nodes: entry, not just devices:.
 def test_role_device_may_run_in_a_node():
-    config = SeqSweepConfig(nodes={"ws2": {"devices": {"acs": ACS}}}, scan_controller="acs")
+    config = SeqSweepConfig(nodes={"ws2": {"devices": {"acs": ACS, "z": Z}}}, scan_controller="acs", z_stage="z")
     assert not config.problems()
 
 
 # A bad config fails at load with code
 def test_missing_role_device_is_rejected_at_load_with_code_and_place():
     with pytest.raises(ValidationError, match="Device 'missing' is not configured") as exc_info:
-        SeqSweepConfig(devices={"acs": ACS}, scan_controller="missing")
+        SeqSweepConfig(devices={"acs": ACS, "z": Z}, scan_controller="missing", z_stage="z")
     (error,) = exc_info.value.errors()
     assert error["type"] == ConfigIssueCode.SCAN_CONTROLLER_MISSING
     assert error["loc"] == ("scan_controller",)
@@ -34,7 +38,9 @@ def test_missing_role_device_is_rejected_at_load_with_code_and_place():
 
 # problems() returns one problem with the right code, location and message.
 def test_problems_reports_the_missing_role_device():
-    config = SeqSweepConfig.model_construct(scan_controller="missing", devices={}, nodes={}, parts={})
+    config = SeqSweepConfig.model_construct(
+        scan_controller="missing", z_stage="z", devices={"z": Z}, nodes={}, parts={}
+    )
     (problem,) = config.problems()
     assert problem.code == ConfigIssueCode.SCAN_CONTROLLER_MISSING
     assert problem.loc == ("scan_controller",)
@@ -43,12 +49,12 @@ def test_problems_reports_the_missing_role_device():
 
 def test_scan_controller_is_required():
     with pytest.raises(ValidationError, match="scan_controller"):
-        SeqSweepConfig(devices={"acs": ACS})  # type: ignore[call-arg]
+        SeqSweepConfig(devices={"acs": ACS, "z": Z}, z_stage="z")  # type: ignore[call-arg]
 
 
 def test_unknown_field_is_rejected():
     with pytest.raises(ValidationError, match="extra_forbidden"):
-        SeqSweepConfig(devices={"acs": ACS}, scan_controller="acs", cameras=["cam"])  # type: ignore[call-arg]
+        SeqSweepConfig(devices={"acs": ACS, "z": Z}, scan_controller="acs", z_stage="z", cameras=["cam"])  # type: ignore[call-arg]
 
 
 @pytest.mark.parametrize("name", ["seqsweep", "seqsweep_simulated"])
@@ -56,10 +62,66 @@ def test_shipped_defaults_load_with_a_rig_section(name: str):
     data = yaml.safe_load((CONFIGS / name / "default.yml").read_text())
     config = SeqSweepSystemConfig(**data, logging={"version": 1})
     assert config.rig.scan_controller in config.rig.all_devices
+    assert config.rig.z_stage in config.rig.all_devices
 
 
 def test_the_old_hal_section_is_not_accepted():
     data = yaml.safe_load((CONFIGS / "seqsweep_simulated" / "default.yml").read_text())
     data["hal"] = data.pop("rig")
     with pytest.raises(ValidationError, match="rig"):
+        SeqSweepSystemConfig(**data, logging={"version": 1})
+
+
+def test_missing_z_stage_device_is_rejected_at_load_with_code_and_place():
+    with pytest.raises(ValidationError, match="Device 'missing' is not configured") as exc_info:
+        SeqSweepConfig(devices={"acs": ACS, "z": Z}, scan_controller="acs", z_stage="missing")
+    (error,) = exc_info.value.errors()
+    assert error["type"] == ConfigIssueCode.Z_STAGE_MISSING
+    assert error["loc"] == ("z_stage",)
+
+
+def test_problems_reports_the_missing_z_stage_device():
+    config = SeqSweepConfig.model_construct(
+        scan_controller="acs", z_stage="missing", devices={"acs": ACS}, nodes={}, parts={}
+    )
+    (problem,) = config.problems()
+    assert problem.code == ConfigIssueCode.Z_STAGE_MISSING
+    assert problem.loc == ("z_stage",)
+
+
+def test_problems_reports_every_missing_role_at_once():
+    config = SeqSweepConfig.model_construct(scan_controller="a", z_stage="z", devices={}, nodes={}, parts={})
+    codes = {problem.code for problem in config.problems()}
+    assert codes == {ConfigIssueCode.SCAN_CONTROLLER_MISSING, ConfigIssueCode.Z_STAGE_MISSING}
+
+
+def test_z_stage_is_required():
+    with pytest.raises(ValidationError, match="z_stage"):
+        SeqSweepConfig(devices={"acs": ACS, "z": Z}, scan_controller="acs")  # type: ignore[call-arg]
+
+
+@pytest.mark.parametrize("name", ["seqsweep", "seqsweep_simulated"])
+def test_shipped_defaults_set_the_z_stage_timing_explicitly(name: str):
+    rig = yaml.safe_load((CONFIGS / name / "default.yml").read_text())["rig"]
+    z_init = rig["devices"][rig["z_stage"]]["init"]
+    assert z_init["settle_s"] >= 0
+    assert z_init["motion_timeout_s"] > 0
+
+
+def _simulated_data() -> dict:
+    return yaml.safe_load((CONFIGS / "seqsweep_simulated" / "default.yml").read_text())
+
+
+def test_the_router_server_ports_must_be_in_the_config():
+    data = _simulated_data()
+    del data["router_server_kwargs"]
+    with pytest.raises(ValidationError, match="router_server_kwargs"):
+        SeqSweepSystemConfig(**data, logging={"version": 1})
+
+
+@pytest.mark.parametrize("port", ["rpc_port", "broadcast_port"])
+def test_each_router_server_port_must_be_in_the_config(port: str):
+    data = _simulated_data()
+    del data["router_server_kwargs"][port]
+    with pytest.raises(ValidationError, match=port):
         SeqSweepSystemConfig(**data, logging={"version": 1})

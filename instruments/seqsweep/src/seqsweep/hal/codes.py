@@ -11,3 +11,7 @@ class HalIssueCode(IssueCode):
         "hal.scan_controller.not_scan_controller",
         "The rig uses the device as the scan controller, but it reports another kind.",
     )
+    NOT_Z_STAGE = (
+        "hal.z_stage.not_z_stage",
+        "The rig uses the device as the Z stage, but it reports another kind.",
+    )
