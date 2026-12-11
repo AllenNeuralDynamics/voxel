@@ -2,6 +2,7 @@ import asyncio
 import logging
 from typing import Any
 
+from seqsweep.devices.z_stage.base import ZLimits
 from seqsweep.hal import HAL
 from seqsweep.job_model import DerivedScan, ScanDirection, ScanJob, ScanPassConfig, ScanTraversal, strip_direction
 from seqsweep.seqsweep_config_model import SeqSweepInstrumentConfig
@@ -42,12 +43,29 @@ class SeqSweep:
         )
 
     async def close(self) -> None:
-        """Close the rig."""
+        """Park Z, home XY, then close the rig; each step is attempted even if an earlier one failed."""
         if self._scan_task is not None:
             self._scan_task.cancel()
+            await asyncio.gather(self._scan_task, return_exceptions=True)  # let it abort the stages first
+        await self._safe_shutdown()
         # TODO: switch the lasers off before closing (the ACS controller already disables the laser output)
-        # TODO: move the Z axis all the way up before closing, once the z_axis role exists
         await self._hal.close()
+
+    async def _safe_shutdown(self) -> None:
+        """Z all the way up first, then XY home: the sample must be clear before the XY stage moves."""
+        try:
+            z_stage = self._hal.z_stage
+            await z_stage.park()
+            await z_stage.await_movement()
+        except Exception:
+            self.log.exception("Parking Z before closing failed")
+            return  # do not move XY if Z may still be down
+        try:
+            scan_controller = self._hal.scan_controller
+            await scan_controller.go_home()
+            await scan_controller.await_movement()
+        except Exception:
+            self.log.exception("Homing XY before closing failed")
 
     # ==================== Job API ====================
 
@@ -59,7 +77,8 @@ class SeqSweep:
         if self._scan_task is not None and not self._scan_task.done():
             raise RuntimeError("a scan is already running")
         scan_job = ScanJob.model_validate(job or {})
-        self._check_job(scan_job)
+        z_limits = await self._hal.z_stage.limits_um.get()
+        self._check_job(scan_job, z_limits)
         self._derived = self.derive_scan(self._pass_config(scan_job))
         self._log_derived(scan_job.name, self._derived)
         self._status, self._error = "running", None
@@ -146,9 +165,10 @@ class SeqSweep:
             derived.line_count,
         )
 
-    def _check_job(self, job: ScanJob) -> None:
+    def _check_job(self, job: ScanJob, z_limits: ZLimits) -> None:
         """Raise ``ValueError`` if the job uses an unsupported pattern, names an unknown chamber, runs its strips
-        into the next chamber, leaves the safe scan range or exceeds the margin or line rate limits."""
+        into the next chamber, leaves the safe scan range or the Z stage limits, or exceeds the margin or line rate
+        limits."""
         defaults = self.config.default
         if job.traversal is not ScanTraversal.SWEEP:
             raise ValueError(f"traversal '{job.traversal}' is not implemented yet; use 'sweep'")
@@ -174,6 +194,13 @@ class SeqSweep:
                 f"scan {job.scan_start_mm:g}..{job.scan_end_mm:g} mm is outside scan_safe_range_mm "
                 f"[{low_mm:g}, {high_mm:g}]"
             )
+        # The planes descend from base_z_um, so only the first and the last can be out of range
+        z_planes = job.z_positions_um
+        outside = [z for z in (z_planes[0], z_planes[-1]) if not z_limits.min_um <= z <= z_limits.max_um]
+        if outside:
+            raise ValueError(
+                f"Z planes {outside} um are outside the Z stage limits [{z_limits.min_um:g}, {z_limits.max_um:g}] um"
+            )
         if job.scan_margin_mm > defaults.chamber_edge_margin_mm:
             raise ValueError(
                 f"scan_margin_mm {job.scan_margin_mm:g} exceeds "
@@ -185,14 +212,19 @@ class SeqSweep:
             )
 
     async def _run_passes(self, job: ScanJob, derived: DerivedScan) -> None:
-        """Configure once, then per strip: move to the strip start, run one pass, wait for it to finish."""
+        """Configure once, then per strip and Z plane: move XY to the strip start, Z to the plane, run one pass."""
         scan_controller = self._hal.scan_controller
+        z_stage = self._hal.z_stage
         pass_config = self._pass_config(job)
         defaults = self.config.default
         scan_axis_is_x = derived.scan_axis == "x"
         try:
             move_velocity_mm_s = await scan_controller.move_velocity_mm_s.get()
             await scan_controller.configure(pass_config, derived)
+            # Park Z first: it may have been left anywhere, and the XY stage must not move with the sample close
+            self.log.info("Parking Z before the scan")
+            await z_stage.park()
+            await z_stage.await_movement()
             self.log.info("Homing before the scan")
             await scan_controller.go_home()
             await scan_controller.await_movement()
@@ -204,40 +236,55 @@ class SeqSweep:
                         + job.step_margin_mm
                         + strip * derived.tdi_image_width_um / 1000
                     )
-                    # Go to the start of the lead-in, as the scan buffer's run_start: the margin sits before the imaged
-                    # range, at X0 going forward and at X_end going reverse (snake)
-                    if direction is ScanDirection.REVERSE:
-                        start_mm = pass_config.scan_end_mm + pass_config.scan_margin_mm
-                    else:
-                        start_mm = pass_config.scan_start_mm - pass_config.scan_margin_mm
-                    x_mm, y_mm = (start_mm, step_mm) if scan_axis_is_x else (step_mm, start_mm)
-                    await scan_controller.move_abs(x_mm, y_mm, velocity_mm_s=move_velocity_mm_s)
-                    await scan_controller.await_movement()
-                    self.log.info(
-                        "Moved to X=%.3f mm, Y=%.3f mm (chamber %d, strip %d/%d)",
-                        x_mm,
-                        y_mm,
-                        chamber,
-                        strip + 1,
-                        job.num_strips,
-                    )
-                    # TODO: set up the Z waveform for this strip before the scan starts
-                    await scan_controller.run(direction)
-                    await scan_controller.await_movement()
+                    # One pass per Z plane: the stage ends each pass at the far end, so XY is re-positioned every time
+                    for plane, z_um in enumerate(job.z_positions_um):
+                        # Go to the start of the lead-in, as the scan buffer's run_start: the margin sits before the
+                        # imaged range, at X0 going forward and at X_end going reverse (snake)
+                        if direction is ScanDirection.REVERSE:
+                            start_mm = pass_config.scan_end_mm + pass_config.scan_margin_mm
+                        else:
+                            start_mm = pass_config.scan_start_mm - pass_config.scan_margin_mm
+                        x_mm, y_mm = (start_mm, step_mm) if scan_axis_is_x else (step_mm, start_mm)
+                        await scan_controller.move_abs(x_mm, y_mm, velocity_mm_s=move_velocity_mm_s)
+                        await scan_controller.await_movement()
+                        await z_stage.move_abs(z_um)
+                        await z_stage.await_movement()  # includes the settle time
+                        self.log.info(
+                            "Moved to X=%.3f mm, Y=%.3f mm, Z=%.1f um (chamber %d, strip %d/%d, plane %d/%d)",
+                            x_mm,
+                            y_mm,
+                            z_um,
+                            chamber,
+                            strip + 1,
+                            job.num_strips,
+                            plane + 1,
+                            job.num_z_planes,
+                        )
+                        await scan_controller.run(direction)
+                        await scan_controller.await_movement()
+            # Z up before XY goes home: the sample must be clear when the XY stage moves
+            self.log.info("Parking Z after the scan")
+            await z_stage.park()
+            await z_stage.await_movement()
             self.log.info("Homing after the scan")
             await scan_controller.go_home()
             await scan_controller.await_movement()
             self._status = "finished"
         except asyncio.CancelledError:
-            await scan_controller.abort()
+            await self._abort_motion()
             raise
         except Exception as e:
             self.log.exception("Scan failed")
             self._status, self._error = "failed", str(e)
+            await self._abort_motion()  # the stages and the laser must not stay active after a failed job
+
+    async def _abort_motion(self) -> None:
+        """Abort the scan controller and the Z stage; each is attempted even if the other fails."""
+        for name, abort in (("scan controller", self._hal.scan_controller.abort), ("Z stage", self._hal.z_stage.abort)):
             try:
-                await scan_controller.abort()  # the stage and the laser must not stay active after a failed job
+                await abort()
             except Exception:
-                self.log.exception("Abort after the failed scan also failed")
+                self.log.exception("Abort of the %s after the scan also failed", name)
 
     async def resume_run(self) -> None:
         """Continue a paused or failed job from its next pass."""
