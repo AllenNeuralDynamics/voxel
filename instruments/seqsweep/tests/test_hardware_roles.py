@@ -18,7 +18,7 @@ from vxl.station.errors import StartupError
 ACS_TARGET = "seqsweep.devices.scan_controller.simulated.SimulatedScanController"
 ACS_INIT = {"move_velocity_mm_s": 50, "motion_timeout_s": 60}
 Z_TARGET = "seqsweep.devices.z_stage.simulated.SimulatedZStage"
-Z_INIT = {"limits_um": [3000, 7000], "park_um": 7000}
+Z_INIT = {"limits_um": [3000, 7000], "park_um": 7000, "settle_s": 0, "motion_timeout_s": 60}
 DEFAULTS = SeqSweepInstrumentDefaults(
     scan_axis="x",
     optics=OpticsConfig(tdi_pixel_um=5.0, magnification=20.0, tdi_image_width_px=4352),
