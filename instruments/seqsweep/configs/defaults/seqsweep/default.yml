@@ -65,8 +65,14 @@ rig:
         limits_mm:
           x: [20, 290]
           y: [20, 290]
+    z:  # simulated, like the ACS simulator above; the PI C-414 replaces it later
+      target: seqsweep.devices.z_stage.simulated.SimulatedZStage
+      init:
+        limits_um: [3000, 7000]  # [safe minimum, travel maximum]; 0 is toward the sample
+        park_um: 7000  # retracted
   scan_controller: acs
-  # TODO: nodes (WS2/WS3 cameras over tcp://), cameras, lasers, z_axis roles
+  z_stage: z
+  # TODO: nodes (WS2/WS3 cameras over tcp://), cameras, lasers roles
 
 # default: baseline run settings (SeqSweepInstrumentDefaults). TODO: lasers, passes.
 default:

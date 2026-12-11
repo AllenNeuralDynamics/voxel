@@ -19,7 +19,8 @@ class SeqSweepConfig(RigConfig, frozen=True):
     """
 
     scan_controller: DeviceId = Field(description="ID of the scan controller in the rig")
-    # TODO: roles for the cameras, lasers and z_stage, once each is a device.
+    z_stage: DeviceId = Field(description="ID of the Z stage in the rig")
+    # TODO: roles for the cameras and lasers, once each is a device.
     # TODO: stage (x, y, z -> device), as in Voxel's InstrumentConfig. Needs the ACS split into axis devices, or a
     #       HAL that accepts a combined scan controller (ask Walter).
     # TODO: optics (lasers, TDI cameras, EDOF/flip-mount routers) once those are Voxel devices.
@@ -31,11 +32,13 @@ class SeqSweepConfig(RigConfig, frozen=True):
 
     def problems(self) -> Problems:
         """Check that each role names a device of the rig. What a device reports about itself is checked at open."""
+        roles = (
+            ("scan_controller", self.scan_controller, ConfigIssueCode.SCAN_CONTROLLER_MISSING),
+            ("z_stage", self.z_stage, ConfigIssueCode.Z_STAGE_MISSING),
+        )
         return Problems(
-            Problem.not_configured(
-                "Device", device, code=ConfigIssueCode.SCAN_CONTROLLER_MISSING, loc=("scan_controller",)
-            )
-            for device in (self.scan_controller,)
+            Problem.not_configured("Device", device, code=code, loc=(role,))
+            for role, device, code in roles
             if device not in self.all_devices
         )
 
