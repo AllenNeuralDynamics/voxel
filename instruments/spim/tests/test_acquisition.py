@@ -27,13 +27,15 @@ from vxl.devices.camera.simulated.simulated import SimulatedCamera
 from vxl.devices.signals.generator.base import OwnClock
 from vxl.errors import RejectedError, StaleError
 from vxl.instrument.folder import InstrumentFolder
-from vxl.records import Acquisition, Records
+from vxl.records import Acquisition, Operator, Records
 from vxl.settings import MachineSettings
 from vxl.station.station import SessionInfo, SessionView, StationInfo, StationStatus, StationView
 from vxl.system import System
 from vxl.web.station.topics import StationTopics
 
 from .support import simulated, template
+
+ANA = Operator(id="local:ana", name="ana")
 
 
 def _wired(data: dict[str, Any]) -> dict[str, Any]:
@@ -101,7 +103,7 @@ async def _finish(microscope: Microscope) -> None:
 async def test_a_step_scan_takes_every_frame_and_records_a_completed_visit(
     stepping: Microscope, tmp_path: Path
 ) -> None:
-    acquisition_id = await stepping.start_acquisition("ana", name="beads")
+    acquisition_id = await stepping.start_acquisition(ANA, name="beads")
     assert [activity.kind for activity in stepping.view.value.activities] == ["acquisition"]
     await _finish(stepping)
 
@@ -142,7 +144,7 @@ async def test_a_step_scan_runs_and_records_the_spacing_the_stage_can_step(
     microscope = await _open(data, tmp_path, depth_um=10)
     try:
         alerts = [(alert.code, alert.level, alert.msg) for alert in microscope.view.value.alerts]
-        acquisition_id = await microscope.start_acquisition("ana")
+        acquisition_id = await microscope.start_acquisition(ANA)
         await _finish(microscope)
         stored = await microscope._records.acquisitions.get(acquisition_id)
         position = (await microscope.stage_position())["z"]
@@ -164,7 +166,7 @@ async def test_an_image_whose_close_fails_is_failed_at_its_location(
         raise OSError(f"the disk of {controller.device.id} is full")
 
     monkeypatch.setattr(AreaCameraController, "_close_image", broken)
-    acquisition_id = await stepping.start_acquisition("ana")
+    acquisition_id = await stepping.start_acquisition(ANA)
     await _finish(stepping)
 
     stored = await stepping._records.acquisitions.get(acquisition_id)
@@ -187,7 +189,7 @@ async def test_a_stop_while_the_images_close_lets_them_close_and_records_them_av
         await close(controller)
 
     monkeypatch.setattr(AreaCameraController, "_close_image", slow)
-    acquisition_id = await stepping.start_acquisition("ana")
+    acquisition_id = await stepping.start_acquisition(ANA)
     async with asyncio.timeout(20):
         await closing.wait()
     await stepping.stop_acquisition()
@@ -211,7 +213,7 @@ async def test_a_scan_that_fails_keeps_its_frame_count_and_its_closed_image(
         raise RuntimeError("the stage faulted")
 
     monkeypatch.setattr(Microscope, "_wait_for_batches", fails_after_the_first)
-    acquisition_id = await stepping.start_acquisition("ana")
+    acquisition_id = await stepping.start_acquisition(ANA)
     await _finish(stepping)
 
     stored = await stepping._records.acquisitions.get(acquisition_id)
@@ -235,9 +237,9 @@ async def test_a_run_after_a_batch_that_failed_takes_every_frame(
         grab(camera, out)
 
     monkeypatch.setattr(SimulatedCamera, "_grab_frame", fails_the_second)
-    first = await stepping.start_acquisition("ana", name="first")
+    first = await stepping.start_acquisition(ANA, name="first")
     await _finish(stepping)
-    second = await stepping.start_acquisition("ana", name="second")
+    second = await stepping.start_acquisition(ANA, name="second")
     await _finish(stepping)
 
     assert (await stepping._records.acquisitions.get(first)).status == "failed"
@@ -263,7 +265,7 @@ async def test_a_camera_that_stops_answering_while_its_image_closes_fails_the_im
     monkeypatch.setattr(AreaCameraController, "_close_image", hangs)
     monkeypatch.setattr(PropView, "get", get)
     monkeypatch.setattr(camera_handle, "_RECHECK_S", 0.05)
-    acquisition_id = await stepping.start_acquisition("ana")
+    acquisition_id = await stepping.start_acquisition(ANA)
     await _finish(stepping)
 
     stored = await stepping._records.acquisitions.get(acquisition_id)
@@ -275,7 +277,7 @@ async def test_a_camera_that_stops_answering_while_its_image_closes_fails_the_im
 
 @pytest.mark.slow
 async def test_a_sweep_takes_every_frame_on_the_stage_pulses(sweeping: Microscope) -> None:
-    acquisition_id = await sweeping.start_acquisition("ana")
+    acquisition_id = await sweeping.start_acquisition(ANA)
     await _finish(sweeping)
 
     stored = await sweeping._records.acquisitions.get(acquisition_id)
@@ -296,7 +298,7 @@ async def scanning(
 async def test_a_preview_after_a_run_plays_on_the_generators_own_clock(scanning: Microscope) -> None:
     """A run loads the generators with its own cycles: a counted run for a step, 1 cycle on each stage pulse for a
     sweep. The preview after it plays without end, as one before it does."""
-    await scanning.start_acquisition("ana")
+    await scanning.start_acquisition(ANA)
     await _finish(scanning)
     await scanning.start_preview()
 
@@ -308,7 +310,7 @@ async def test_a_preview_after_a_run_plays_on_the_generators_own_clock(scanning:
 async def test_during_a_run_its_progress_shows_edits_and_device_actions_are_refused_and_a_stop_cancels_it(
     stepping: Microscope,
 ) -> None:
-    acquisition_id = await stepping.start_acquisition("ana")
+    acquisition_id = await stepping.start_acquisition(ANA)
     info = stepping.view.value.activities[0]
     assert isinstance(info, AcquisitionInfo)
     assert info.acquisition_id == acquisition_id
@@ -322,7 +324,7 @@ async def test_during_a_run_its_progress_shows_edits_and_device_actions_are_refu
     }
 
     with pytest.raises(RejectedError, match="already running"):
-        await stepping.start_acquisition("ana")
+        await stepping.start_acquisition(ANA)
     with pytest.raises(Exception, match="while acquisition is running"):
         await stepping.update_profile("gfp", spacing=2.0)
     with pytest.raises(Exception, match="while acquisition is running"):
@@ -340,7 +342,7 @@ async def test_a_task_with_empty_required_metadata_refuses_the_start(stepping: M
     await stepping.set_metadata_class(ExaspimMetadata)
 
     with pytest.raises(RejectedError, match="Subject id is empty") as caught:
-        await stepping.start_acquisition("ana")
+        await stepping.start_acquisition(ANA)
 
     assert [problem.loc for problem in caught.value.problems] == [("plan", 0, "metadata", "subject_id")]
     assert stepping.view.value.activities == ()
@@ -362,7 +364,7 @@ async def test_a_task_left_outside_a_narrowed_specimen_range_stops_only_the_star
     try:
         alerts = [(alert.code, alert.level) for alert in microscope.view.value.alerts]
         with pytest.raises(RejectedError) as caught:
-            await microscope.start_acquisition("ana")
+            await microscope.start_acquisition(ANA)
         await microscope.update_profile("gfp", spacing=2.0)
     finally:
         await microscope.close()
@@ -375,7 +377,7 @@ async def test_a_run_past_the_stage_limits_refuses_the_start(config_data: dict[s
     microscope = await _open(_wired(config_data), tmp_path, points=((0, 60_000),))
     try:
         with pytest.raises(RejectedError) as caught:
-            await microscope.start_acquisition("ana")
+            await microscope.start_acquisition(ANA)
     finally:
         await microscope.close()
 
@@ -395,8 +397,8 @@ async def test_the_start_runs_the_plan_that_was_shown_and_refuses_one_that_chang
     assert view.plan_fingerprint not in (None, shown)
 
     with pytest.raises(StaleError):
-        await stepping.start_acquisition("ana", plan_fingerprint=shown)
-    acquisition_id = await stepping.start_acquisition("ana", plan_fingerprint=view.plan_fingerprint)
+        await stepping.start_acquisition(ANA, plan_fingerprint=shown)
+    acquisition_id = await stepping.start_acquisition(ANA, plan_fingerprint=view.plan_fingerprint)
     await _finish(stepping)
 
     stored = await stepping._records.acquisitions.get(acquisition_id)
@@ -444,7 +446,7 @@ async def test_a_step_scan_paced_by_the_program_takes_every_frame(config_data: d
     config_data["scan"] = {"axis": "z", "motion": "step", "pacer": "software"}
     microscope = await _open(_wired(config_data), tmp_path)
     try:
-        acquisition_id = await microscope.start_acquisition("ana")
+        acquisition_id = await microscope.start_acquisition(ANA)
         await _finish(microscope)
         stored = await microscope._records.acquisitions.get(acquisition_id)
     finally:
@@ -465,7 +467,7 @@ async def test_progress_reaches_the_record_while_a_visit_runs(config_data: dict[
 
     unsubscribe = microscope._records.acquisitions.subscribe(seen)
     try:
-        await microscope.start_acquisition("ana")
+        await microscope.start_acquisition(ANA)
         await _finish(microscope)
     finally:
         unsubscribe()
@@ -478,7 +480,7 @@ async def test_an_alternating_scan_steps_every_2nd_stop_back_down(config_data: d
     config_data["default"]["task"]["path"]["scan"] = {"z": "alternate"}
     microscope = await _open(_wired(config_data), tmp_path, points=((0, 0), (500, 0)))
     try:
-        acquisition_id = await microscope.start_acquisition("ana")
+        acquisition_id = await microscope.start_acquisition(ANA)
         await _finish(microscope)
         stored = await microscope._records.acquisitions.get(acquisition_id)
         position = (await microscope.stage_position())["z"]
@@ -497,7 +499,7 @@ async def test_a_writer_that_does_not_fit_in_memory_refuses_the_start_and_keeps_
     await stepping.start_preview()
 
     with pytest.raises(RejectedError, match="Lower Batch frames or Pyramid level") as caught:
-        await stepping.start_acquisition("ana")
+        await stepping.start_acquisition(ANA)
 
     assert [(problem.code, problem.loc) for problem in caught.value.problems] == [("writer.memory", ("writer",))]
     assert [activity.kind for activity in stepping.view.value.activities] == ["preview"]
@@ -525,7 +527,7 @@ async def test_a_run_folder_that_a_camera_finds_where_it_writes_refuses_the_star
 
     monkeypatch.setattr(stepping, "_folders", made_first)
     with pytest.raises(RejectedError, match="already exists") as caught:  # a name no other test's run has
-        await stepping.start_acquisition("ana", name="taken")
+        await stepping.start_acquisition(ANA, name="taken")
 
     assert [problem.code for problem in caught.value.problems] == ["acquisition.folder.exists"]
     assert not stepping.view.value.activities
@@ -540,7 +542,7 @@ async def test_a_run_that_would_fill_its_disk_is_an_alert_and_refuses_the_start(
     assert [(alert.code, alert.loc) for alert in stepping.view.value.alerts] == [("storage.space", ("storage",))]
 
     with pytest.raises(RejectedError, match=r"and it has 0\.0 GB free") as caught:
-        await stepping.start_acquisition("ana")
+        await stepping.start_acquisition(ANA)
 
     assert [(problem.code, problem.loc) for problem in caught.value.problems] == [("storage.space", ("storage",))]
     assert not stepping.view.value.activities

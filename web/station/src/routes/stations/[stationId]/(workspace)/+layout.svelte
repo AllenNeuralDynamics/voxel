@@ -21,6 +21,7 @@
   import AppBar from '$lib/shell/AppBar.svelte';
   import { LAYOUT } from '$lib/shell/layout';
   import LogoMenu from '$lib/shell/LogoMenu.svelte';
+  import OperatorDialog from '$lib/shell/OperatorDialog.svelte';
   import * as Rail from '$lib/shell/rail';
   import StationMenu from '$lib/shell/StationMenu.svelte';
   import { Linger } from '$lib/ui/linger.svelte';
@@ -304,6 +305,7 @@
             <Rail.Item {...place} />
           {/each}
         </Rail.Group>
+        <ul class="mt-auto flex flex-col"><OperatorDialog /></ul>
       </Rail.Root>
       <button
         type="button"

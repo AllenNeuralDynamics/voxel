@@ -1,6 +1,7 @@
 import { SvelteSet } from 'svelte/reactivity';
 
 import { feedCloseCause, feedSocketUrl } from './feed-socket';
+import { Operator } from './operator.svelte';
 import { Topics } from './topics.svelte';
 
 /**
@@ -175,9 +176,12 @@ export class Client {
   }
 
   async #send<T>(method: HttpMethod, path: string, body?: unknown): Promise<{ status: number; value: T }> {
-    const init: RequestInit = { method };
+    // The station's server passes the name on as the operator `local:<name>`, percent-encoded as headers need.
+    const operator = Operator.name;
+    const headers: Record<string, string> = operator ? { 'Vxl-Operator': encodeURIComponent(operator) } : {};
+    const init: RequestInit = { method, headers };
     if (body !== undefined) {
-      init.headers = { 'Content-Type': method === 'PATCH' ? 'application/merge-patch+json' : 'application/json' };
+      headers['Content-Type'] = method === 'PATCH' ? 'application/merge-patch+json' : 'application/json';
       init.body = JSON.stringify(body);
     }
     let response: Response;

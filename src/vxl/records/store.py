@@ -65,10 +65,12 @@ def _write(root: Path | S3Path, name: str, payload: str) -> None:
 
 
 _SAVE = (
-    "INSERT INTO acquisitions (id, revision, instrument, status, created_at_us, acquisition_json, summary_json) "
-    "VALUES (?, ?, ?, ?, ?, ?, ?) "
+    "INSERT INTO acquisitions "
+    "(id, revision, instrument, status, created_at_us, acquisition_json, summary_json, change_seq) "
+    "VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
     "ON CONFLICT (id) DO UPDATE SET revision = excluded.revision, status = excluded.status, "
-    "acquisition_json = excluded.acquisition_json, summary_json = excluded.summary_json "
+    "acquisition_json = excluded.acquisition_json, summary_json = excluded.summary_json, "
+    "change_seq = excluded.change_seq "
     "WHERE excluded.revision > acquisitions.revision AND acquisitions.archived_at_us IS NULL"
 )
 
@@ -151,6 +153,7 @@ class AcquisitionStore:
     def _upsert(self, acquisition: Acquisition) -> bool:
         created_at_us = int(acquisition.created_at.timestamp() * 1_000_000)
         with self._database.transaction() as connection:
+            change = self._database.next_change(connection)
             cursor = connection.execute(
                 _SAVE,
                 (
@@ -161,6 +164,7 @@ class AcquisitionStore:
                     created_at_us,
                     json.dumps(acquisition.for_readers()),
                     json.dumps(acquisition.summary()),
+                    change,
                 ),
             )
             return cursor.rowcount == 1

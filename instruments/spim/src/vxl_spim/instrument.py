@@ -34,7 +34,7 @@ from vxl.instrument.config import Stage
 from vxl.instrument.state import ProfileId, StageFollowRule, TaskId
 from vxl.instrument.store import ABSENT
 from vxl.optics import AxisPosition, SpecimenAxis
-from vxl.records import Acquisition, Image, Records, Visit, VisitRecording
+from vxl.records import Acquisition, Image, Operator, Records, Visit, VisitRecording
 from vxl.settings import StoreSettings
 from vxl.storage import StorageSpace, StorageSpec
 from vxl.system import System
@@ -190,12 +190,13 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
 
     @action(on="acquisition", verb="start")
     async def start_acquisition(
-        self, operator: str, name: str | None = None, plan_fingerprint: str | None = None
+        self, operator: Operator, name: str | None = None, plan_fingerprint: str | None = None
     ) -> uuid.UUID:
         """Start the current plan into the chosen storage and return the acquisition ID once its record exists.
 
-        The acquisition runs in the background. Pass the displayed plan's ``plan_fingerprint`` to reject a start
-        if that plan has changed. The run folder template can include the optional ``name``.
+        ``operator`` is who starts it. The acquisition runs in the background. Pass the ``plan_fingerprint`` of the
+        plan you checked, to reject a start if that plan has changed. The run folder template can include the
+        optional ``name``.
 
         Start runs the storage checks again, so that each camera of the plan can write to the storage and each disk
         has the space. Then it checks the alerts, stage travel (including sweep run-up), folder names and writer

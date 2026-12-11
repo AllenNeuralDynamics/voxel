@@ -296,12 +296,14 @@ class Station:
 
     async def open(self) -> list[UUID]:
         """Start keeping every log line of the session in the records, and end each acquisition that an earlier run
-        left open as interrupted. Give back their ids. Calling it again only ends open acquisitions again."""
+        left open as interrupted, and each operation too. Give back the ids of the acquisitions. Calling it again only
+        ends open acquisitions and operations again."""
         async with self._lifecycle_lock:
             if self._log_capture is None:
                 stack = AsyncExitStack()
                 await stack.enter_async_context(self._records.logs.capture())
                 self._log_capture = stack
+        await self._records.operations.interrupt_open()
         return await self._records.acquisitions.interrupt_open()
 
     async def close(self) -> None:

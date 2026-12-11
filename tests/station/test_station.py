@@ -15,7 +15,7 @@ from vxl.instrument.base import Instrument
 from vxl.instrument.config import InstrumentConfig
 from vxl.instrument.state import InstrumentState
 from vxl.metadata import ExperimentMetadata
-from vxl.records import Acquisition, Image, Visit
+from vxl.records import Acquisition, Image, Operator, Visit
 from vxl.settings import LabSettings, StationSettings, StoreSettings, VoxelSettings
 from vxl.station.station import Station, StationStatus
 from vxl.storage import StorageSpec
@@ -150,7 +150,7 @@ async def test_opening_an_instrument_that_does_not_exist_is_not_found(station: S
 async def test_opening_the_station_keeps_its_log_and_ends_acquisitions_left_open(station: Station) -> None:
     open_acquisition = Acquisition(
         id=uuid4(),
-        operator="ana",
+        operator=Operator(id="local:ana", name="ana"),
         host="rig",
         created_at=dt.datetime.now(tz=dt.UTC),
         storage=StorageSpec(),

@@ -12,7 +12,7 @@ from vxlib.reactivity import Emitter
 from vxlib.vector import Transform, Vec3D
 
 from vxl.live import LiveLayer, LiveSourceEmission, LiveStreamEnded
-from vxl.records import Acquisition, Image, Visit
+from vxl.records import Acquisition, Image, Operator, Visit
 from vxl.settings import LabSettings, StationSettings, VoxelSettings
 from vxl.station.station import Station, StationView
 from vxl.storage import StorageSpec
@@ -106,7 +106,7 @@ async def test_a_saved_acquisition_publishes_only_the_fields_and_visits_that_cha
     ]
     acquisition = Acquisition(
         id=uuid4(),
-        operator="ana",
+        operator=Operator(id="local:ana", name="ana"),
         host="rig",
         created_at=dt.datetime.now(tz=dt.UTC),
         storage=StorageSpec(),
@@ -137,7 +137,7 @@ async def test_the_newest_stored_acquisition_is_shown_and_an_older_save_does_not
     older, newer = (
         Acquisition(
             id=uuid4(),
-            operator="ana",
+            operator=Operator(id="local:ana", name="ana"),
             host="rig",
             created_at=now - dt.timedelta(hours=hours),
             storage=StorageSpec(),

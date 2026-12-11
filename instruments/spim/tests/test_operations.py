@@ -1,18 +1,25 @@
 """Every operation that the SPIM microscope declares itself, run once through ``execute`` on simulated devices."""
 
+import asyncio
+import http.client
+import json
 from collections.abc import AsyncIterator, Callable, Mapping
 from pathlib import Path
 from typing import Any
+from uuid import UUID
 
 import pytest
+from fastapi import FastAPI
 from ome_zarr_writer import ScaleLevel
 from vxl_spim.instrument import Microscope
 from vxl_spim.task import SPIMTask
 
 from vxl.instrument.folder import InstrumentFolder
-from vxl.records import Records
+from vxl.records import Operator, Records
 from vxl.settings import MachineSettings
 from vxl.system import System
+from vxl.web.listener import Listener
+from vxl.web.station.instrument import InstrumentRouter
 
 from .support import simulated, template
 
@@ -37,7 +44,7 @@ _EXAMPLES: dict[str, Mapping[str, Any] | Callable[[Microscope], Mapping[str, Any
     "set_camera_region": {"camera": "camera", "region": None},
     "start_preview": {},
     "stop_preview": {},
-    "start_acquisition": {"operator": "ana", "name": "beads"},
+    "start_acquisition": {"operator": {"id": "local:ana", "name": "ana"}, "name": "beads"},
     "stop_acquisition": {},
 }
 """1 valid call of each operation that the SPIM microscope declares itself, in the order they run; a function
@@ -77,3 +84,35 @@ async def test_every_operation_runs_and_each_state_change_is_1_undo_step(opened:
             await opened.execute("undo", {})
             assert opened.view.value.state == before, f"{name} is more than 1 undo step"
             await opened.execute("redo", {})
+
+
+async def test_the_routes_fill_the_operator_from_the_request_never_from_the_body(
+    opened: Microscope, tmp_path: Path
+) -> None:
+    await opened.execute("add_task", _task(opened, "a"))
+    app = FastAPI()
+    app.include_router(InstrumentRouter(opened))
+    async with Listener(app) as listener:
+        described = await asyncio.to_thread(_answer, listener.port, "GET", "/interface", None, {})
+        body = {"name": "beads", "operator": {"id": "lab:someone", "name": "Someone"}}
+        headers = {"Vxl-Operator": "local:Jane%20Doe"}
+        started = await asyncio.to_thread(_answer, listener.port, "POST", "/acquisition:start", body, headers)
+    await opened.stop_acquisition()
+
+    assert "operator" not in described["operations"]["start_acquisition"]["params"]["properties"]
+    records = Records(tmp_path / "records.sqlite3", resolve_root=lambda _spec: tmp_path)
+    record = await records.acquisitions.get(UUID(started))
+    assert record.operator == Operator(id="local:Jane Doe", name="Jane Doe")
+
+
+def _answer(port: int, method: str, path: str, body: object, headers: dict[str, str]) -> Any:
+    """The JSON answer of 1 request to the routes on ``port``."""
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=20)
+    try:
+        written = None if body is None else json.dumps(body).encode()
+        connection.request(method, path, written, {"Content-Type": "application/json", **headers})
+        answer = connection.getresponse()
+        assert answer.status == 200, answer.read()
+        return json.loads(answer.read())
+    finally:
+        connection.close()

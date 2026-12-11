@@ -25,6 +25,7 @@ from ._database import Database
 from .acquisition import Acquisition, AcquisitionResult, Visit, VisitResult
 from .errors import CaptureError
 from .logs import LogEntry, LogJournal
+from .operations import OperationJournal
 from .store import AcquisitionStore, RootResolver
 
 logger = logging.getLogger(__name__)
@@ -190,8 +191,30 @@ class Records:
         self, path: Path | str, *, resolve_root: RootResolver, timeout_s: float = 5.0, log_queue_size: int = 2048
     ) -> None:
         self._database = Database(path, timeout_s=timeout_s)
-        self.acquisitions = AcquisitionStore(self._database, resolve_root=resolve_root)
-        self.logs = LogJournal(self._database, capture_queue_size=log_queue_size)
+        self._acquisitions = AcquisitionStore(self._database, resolve_root=resolve_root)
+        self._logs = LogJournal(self._database, capture_queue_size=log_queue_size)
+        self._operations = OperationJournal(self._database)
+        self._database_id = self._database.database_id()
+
+    @property
+    def acquisitions(self) -> AcquisitionStore:
+        """The acquisitions of the station."""
+        return self._acquisitions
+
+    @property
+    def logs(self) -> LogJournal:
+        """The log lines of the station."""
+        return self._logs
+
+    @property
+    def operations(self) -> OperationJournal:
+        """The operations that windows asked of the station."""
+        return self._operations
+
+    @property
+    def database_id(self) -> str:
+        """The id given to this database when it was made."""
+        return self._database_id
 
     @property
     def path(self) -> Path:
@@ -202,26 +225,26 @@ class Records:
         """Write every line of the acquisition's log window as its log file. S3 cannot add lines to a file, so every
         page is read first."""
         entries: list[LogEntry] = []
-        while page := await self.logs.for_acquisition(
+        while page := await self._logs.for_acquisition(
             acquisition_id, after_seq=entries[-1].seq if entries else 0, limit=_LOG_PAGE_LINES
         ):
             entries += page
-        await self.acquisitions.write_log(acquisition_id, entries)
+        await self._acquisitions.write_log(acquisition_id, entries)
 
     @asynccontextmanager
     async def record(self, acquisition: Acquisition) -> AsyncGenerator[Recording]:
         """Save ``acquisition``, open its log window, and run it inside the block. Leaving the block ends it:
         completed, cancelled, or failed with the error. Each visit that never started is skipped, the log window
         closes, and its lines are written next to the images, 1 time."""
-        await self.acquisitions.save(acquisition)
-        await self.logs.open_acquisition_window(acquisition.id)
+        await self._acquisitions.save(acquisition)
+        await self._logs.open_acquisition_window(acquisition.id)
         run = Recording(self, acquisition)
         await run.change(started_at=_now())
 
         async def end(result: AcquisitionResult, failures: Sequence[Failure] = ()) -> None:
             run.value = run.value.ended(result, _now(), failures)
-            await self.acquisitions.save(run.value)
-            await self.logs.close_acquisition_window(acquisition.id)
+            await self._acquisitions.save(run.value)
+            await self._logs.close_acquisition_window(acquisition.id)
             await self._write_log(acquisition.id)
 
         what = f"acquisition {acquisition.id}"

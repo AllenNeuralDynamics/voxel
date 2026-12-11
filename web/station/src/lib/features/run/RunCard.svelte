@@ -1,6 +1,7 @@
 <script lang="ts">
   import { page } from '$app/state';
   import { getInstrumentSelection, getNextRun, getVoxelStation } from '$lib/context.svelte';
+  import { Operator } from '$lib/core/operator.svelte';
   import {
     type Compression,
     type DownscaleType,
@@ -12,6 +13,7 @@
   import { StopConfirm } from '$lib/features/live/ActivityButton.svelte';
   import { SPATIAL_UNITS } from '$lib/features/run/StageNumericField.svelte';
   import { LEVEL_ICONS } from '$lib/ui/levels';
+  import { OperatorName } from '$lib/ui/operator.svelte';
   import { Prefs } from '$lib/ui/prefs';
   import { Button, Checkbox, Dialog, Field, NumberBox, RadioList, Section, Select, Spinner, TextBox } from '@voxel/kit';
   import { reportFailure } from '@voxel/kit/failures';
@@ -44,10 +46,9 @@
   const next = getNextRun();
   let open = $state<'destination' | 'format' | 'metadata' | null>(null);
   let starting = $state(false);
-  // The station's metadata forms by name, and the operator and form as the Metadata dialog holds them until Save.
+  // The station's metadata forms by name, and the form as the Metadata dialog holds it until Save.
   let forms = $state<Record<string, { path: string; schema: MetadataSchema }>>({});
   let formPick = $state('');
-  let operatorDraft = $state('');
   const formPath = $derived(spim?.metadataForm ?? '');
   const nameOf = (path: string): string =>
     Object.entries(forms).find(([, form]) => form.path === path)?.[0] ?? path.split('.').at(-1) ?? '–';
@@ -99,13 +100,11 @@
 
   function openMetadata(): void {
     formPick = formPath;
-    operatorDraft = Prefs.operator.get();
     open = 'metadata';
   }
 
   async function saveMetadata(): Promise<void> {
     open = null;
-    Prefs.operator.set(operatorDraft.trim());
     if (formPick && formPick !== formPath) await reportFailure(session?.setMetadataForm(formPick));
   }
 
@@ -145,9 +144,7 @@
           const text = task && alert.msg.startsWith(`${task}: `) ? alert.msg.slice(task.length + 2) : alert.msg;
           return { task, loc: alert.loc, text, level: alert.level };
         }),
-      ...(Prefs.operator.get().trim()
-        ? []
-        : [{ loc: ['operator'], text: 'Operator is empty', level: 'error' as const }])
+      ...(Operator.name ? [] : [{ loc: ['operator'], text: 'No name given', level: 'error' as const }])
     ];
   });
   const storageLabel = (spec: StorageSpec | undefined, folder?: string): string => {
@@ -156,9 +153,8 @@
     return folder ? `${place}/${folder}` : place;
   };
   const ready = $derived(session !== undefined && problems.length === 0 && session.planFingerprint != null);
-  // A task's problems show on its card, and the operator's at its box; the card lists the rest.
+  // A task's problems show on its card, and the operator's at its row; the card lists the rest.
   const otherProblems = $derived(problems.filter((problem) => !problem.task && problem.loc[0] !== 'operator'));
-  const noOperator = $derived(Prefs.operator.get().trim() === '');
   const RESULTS = { completed: 'Completed', cancelled: 'Stopped', interrupted: 'Interrupted', failed: 'Failed' };
 
   // A check shows on the copy button for a moment after a copy.
@@ -194,7 +190,7 @@
     if (!session) return;
     starting = true;
     try {
-      await session.startAcquisition(Prefs.operator.get().trim(), next.name.trim() || null, session.planFingerprint);
+      await session.startAcquisition(next.name.trim() || null, session.planFingerprint);
       next.name = '';
     } catch (error) {
       reportFailure(error);
@@ -211,7 +207,8 @@
   disabled = false,
   problem = '',
   path = false,
-  busy = ''
+  busy = '',
+  note = ''
 )}
   <button
     type="button"
@@ -230,9 +227,13 @@
         <span class="sr-only">{problem}</span>
       {/if}
     </span>
-    <span class={['min-w-0 wrap-anywhere', path && 'font-mono']}
-      >{#each value.split(/(?<=[/_])/) as part, i (i)}{part}<wbr />{/each}</span
-    >
+    <span class="flex min-w-0 flex-col">
+      <!-- A muted line above the value, such as Staged before the place a run uploads to -->
+      {#if note}<span class="text-fg-muted">{note}</span>{/if}
+      <span class={['wrap-anywhere', path && 'font-mono']}
+        >{#each value.split(/(?<=[/_])/) as part, i (i)}{part}<wbr />{/each}</span
+      >
+    </span>
     <ChevronDown class="size-3.5 -rotate-90 self-center text-fg-muted" aria-hidden="true" />
   </button>
 {/snippet}
@@ -522,10 +523,23 @@
                 false,
                 storageAlerts[0]?.msg ?? '',
                 true,
-                checking ? 'Checking storage' : ''
+                checking ? 'Checking storage' : '',
+                storage.remote?.stage ? 'Staged' : ''
               )}
-              {@render row('Format', writer?.compression ?? '–', () => (open = 'format'), !session || !writer)}
-              {@render row('Metadata', formName, openMetadata, !session, noOperator ? 'Enter an operator' : '')}
+              {@render row(
+                'Format',
+                writer ? `OME-Zarr, ${writer.compression}` : '–',
+                () => (open = 'format'),
+                !session || !writer
+              )}
+              {@render row(
+                'Operator',
+                Operator.name || 'No name',
+                () => OperatorName.show(),
+                false,
+                Operator.name ? '' : 'No name given'
+              )}
+              {@render row('Metadata', formName, openMetadata, !session)}
             </div>
             {#if otherProblems.length > 0}
               <ul class="flex flex-col gap-0.5 border-t border-line-faint pt-2 text-sm">
@@ -567,33 +581,13 @@
 {/each}
 
 <Dialog.Root bind:open={() => open === 'metadata', (shown) => (open = shown ? 'metadata' : null)}>
-  <Dialog.Content
-    size="sm"
-    showCloseButton={false}
-    onOpenAutoFocus={(event) => {
-      event.preventDefault();
-      document.getElementById('run-operator')?.focus();
-    }}
-  >
+  <Dialog.Content size="sm" showCloseButton={false}>
     {@const options = Object.values(forms).map((form) => form.path)}
-    {@const changed = (formPick !== '' && formPick !== formPath) || operatorDraft.trim() !== Prefs.operator.get()}
+    {@const changed = formPick !== '' && formPick !== formPath}
     <Dialog.Header>
       <Dialog.Title>Metadata</Dialog.Title>
     </Dialog.Header>
     <Field.Rows>
-      <Field.Row
-        label="Operator"
-        problem={operatorDraft.trim() === '' ? { level: 'error', msg: 'Enter a name' } : null}
-      >
-        <TextBox
-          id="run-operator"
-          live
-          value={operatorDraft}
-          placeholder="Your name"
-          aria-label="Operator"
-          onChange={(value) => (operatorDraft = value)}
-        />
-      </Field.Row>
       <Field.Row label="Form">
         {#if options.length >= 2 && options.length <= 4}
           <RadioList

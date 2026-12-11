@@ -72,7 +72,8 @@ export interface AcquisitionRecord {
   schema: string;
   id: string;
   revision: number;
-  operator: string;
+  /** Who started it: a stable id, `local:<name>` or `lab:<id>`, and the name a person reads. */
+  operator: { id: string; name: string };
   host: string;
   created_at: string;
   started_at: string | null;

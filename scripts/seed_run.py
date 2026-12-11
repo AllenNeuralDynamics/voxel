@@ -15,7 +15,7 @@ from pathlib import PurePosixPath
 from vxl_spim.instrument import Microscope, SPIMView
 from vxlib.issues import Failure
 
-from vxl.records import Acquisition, Image, Visit
+from vxl.records import Acquisition, Image, Operator, Visit
 from vxl.settings import VoxelSettings
 from vxl.station.station import AnyInstrument, Station
 from vxl.storage import StorageSpec
@@ -78,7 +78,7 @@ class RunSeeder:
             visits.append(visit)
         acquisition = Acquisition(
             id=uuid.uuid4(),
-            operator="seed",
+            operator=Operator(id="local:seed", name="seed"),
             host=platform.node(),
             created_at=created,
             started_at=started,

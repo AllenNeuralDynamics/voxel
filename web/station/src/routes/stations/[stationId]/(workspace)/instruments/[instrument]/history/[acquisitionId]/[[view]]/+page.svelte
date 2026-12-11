@@ -188,7 +188,7 @@
         <table class="table-lined table-fixed">
           <tbody>
             <tr><td>Volumes</td><td class="tabular-nums">{completed} of {record.visits.length} completed</td></tr>
-            <tr><td>Operator</td><td>{record.operator}</td></tr>
+            <tr><td>Operator</td><td>{record.operator.name}</td></tr>
             <tr><td>Host</td><td>{record.host}</td></tr>
             <tr><td>Created</td><td class="tabular-nums">{moment(record.created_at)}</td></tr>
             <tr><td>Started</td><td class="tabular-nums">{moment(record.started_at)}</td></tr>

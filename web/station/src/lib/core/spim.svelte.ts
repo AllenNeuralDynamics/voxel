@@ -316,11 +316,11 @@ export class SpimSession extends InstrumentSession<SpimInstrument> {
   }
 
   /**
-   * Runs into the instrument's storage. Refused when the plan is no longer the one `fingerprint` names. `name` is the
+   * Runs into the instrument's storage, with this browser's name as its operator. Refused when the plan is no longer the one `fingerprint` names. `name` is the
    * run's own, which its folder can carry. Returns the new acquisition's id.
    */
-  startAcquisition(operator: string, name: string | null, fingerprint: string | null): Promise<string> {
-    return this.call<string>('start_acquisition', { operator, name, plan_fingerprint: fingerprint });
+  startAcquisition(name: string | null, fingerprint: string | null): Promise<string> {
+    return this.call<string>('start_acquisition', { name, plan_fingerprint: fingerprint });
   }
 
   /** A running preview restarts. */

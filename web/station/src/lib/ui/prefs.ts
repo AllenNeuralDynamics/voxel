@@ -40,9 +40,6 @@ export class Prefs {
 
   static readonly spatialUnit = Prefs.general.pref<SpatialUnit>('distance', 'mm');
 
-  /** The name a run records as its operator. */
-  static readonly operator = Prefs.general.pref<string>('operator', '');
-
   /** The item last picked on a page, by instrument. */
   static readonly wirePicks = Prefs.picks.pref<Record<string, string>>('wires', {});
   static readonly lightPicks = Prefs.picks.pref<Record<string, string>>('light', {});

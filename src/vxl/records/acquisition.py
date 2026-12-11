@@ -18,6 +18,8 @@ from vxlib.vector import Transform
 
 from vxl.storage import ImageLocation, LocationStatus, StorageSpec
 
+from .operations import Operator
+
 SCHEMA = "voxel.acquisition/1"
 """The name and major version of the public form. A change that breaks a reader gets a new major version."""
 
@@ -180,7 +182,7 @@ class Acquisition(FrozenModel):
     schema_name: Literal["voxel.acquisition/1"] = Field(default=SCHEMA, alias="schema")
     id: UUID
     revision: int = Field(default=1, ge=1)
-    operator: Name
+    operator: Operator
     host: Name
     created_at: AwareDatetime
     started_at: AwareDatetime | None = None
@@ -242,10 +244,10 @@ class Acquisition(FrozenModel):
         return self.changed(result=result, ended_at=at, failures=[*self.failures, *failures], visits=visits)
 
     def summary(self) -> dict[str, JsonValue]:
-        """What a list of acquisitions shows of it: the operator, its tasks in the order they run, and how many visits
-        it has and how many completed."""
+        """What a list of acquisitions shows of it: the operator's name, its tasks in the order they run, and how many
+        visits it has and how many completed."""
         return {
-            "operator": self.operator,
+            "operator": self.operator.name,
             "tasks": list(dict.fromkeys(visit.task for visit in self.visits)),
             "visits": len(self.visits),
             "completed": sum(visit.result == "completed" for visit in self.visits),

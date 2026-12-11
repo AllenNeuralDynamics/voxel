@@ -21,7 +21,7 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 from vxlib.vector import Transform, Vec3D
 
-from vxl.records import Acquisition, Image, Records, Visit
+from vxl.records import Acquisition, Image, Operator, Records, Visit
 from vxl.storage import StorageSpec
 from vxl.web.feed import FEED_CLOSED, FeedPublisher, FrameMessage, StateMessage, feed_routes
 from vxl.web.listener import Listener
@@ -258,7 +258,7 @@ async def test_a_data_folder_that_does_not_exist_yet_answers_404(tmp_path: Path)
 def _acquisition(created_at: dt.datetime, instrument: str = "bench") -> Acquisition:
     return Acquisition(
         id=uuid4(),
-        operator="ana",
+        operator=Operator(id="local:ana", name="ana"),
         host="rig",
         created_at=created_at,
         storage=StorageSpec(),

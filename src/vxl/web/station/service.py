@@ -1,5 +1,6 @@
 """The station as a service: the station, the feed it publishes and its HTTP operations, on 1 local address."""
 
+import json
 from collections.abc import Awaitable, Callable
 from functools import partial
 from pathlib import Path
@@ -7,7 +8,9 @@ from types import TracebackType
 from typing import TYPE_CHECKING, Annotated, Any, Self
 
 from fastapi import Body, FastAPI, Request, Response
-from starlette.types import Receive, Scope, Send
+from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from vxl.errors import BusyError
 from vxl.instrument.folder import InstrumentInspection
@@ -18,12 +21,15 @@ from vxl.station.station import SessionInfo, Station, StationStatus
 from vxl.web.feed import FeedPublisher, feed_routes
 from vxl.web.listener import Listener
 from vxl.web.problems import ProblemDetails
-from vxl.web.station.instrument import InstrumentRouter
+from vxl.web.station.instrument import InstrumentRouter, operator_from
 from vxl.web.station.topics import StationTopics
 from vxl.web.transport import WebSocketTransport
 
 if TYPE_CHECKING:
     from uuid import UUID
+
+_KEPT_RESULT_BYTES = 64 * 1024
+"""The largest answer that an operation's row keeps."""
 
 BUILT_APP = Path(__file__).parent / "static"
 """Where web/station builds the station app; the web server serves it when it is there."""
@@ -61,7 +67,7 @@ class StationService:
         app.add_api_route(f"{self._prefix}/session:close", self._close, methods=["POST"], status_code=204)
         app.mount(f"{self._prefix}/instrument", self._instrument)
         app.middleware("http")(self._stamp)
-        self._listener = Listener(app, port=port)
+        self._listener = Listener(self._recording(app), port=port)
 
     @property
     def url(self) -> str:
@@ -135,6 +141,47 @@ class StationService:
                 self._router = (session_id, InstrumentRouter(instrument, lease=lease))
         await self._router[1](scope, receive, send)
 
+    def _recording(self, app: ASGIApp) -> ASGIApp:
+        """``app``, keeping each request that is not a read as a row of the operations: who asked, and how it
+        ended."""
+
+        async def recorded(scope: Scope, receive: Receive, send: Send) -> None:
+            if scope["type"] != "http" or scope["method"] in ("GET", "HEAD", "OPTIONS"):
+                await app(scope, receive, send)
+                return
+            request = Request(scope, receive)
+            body = await request.body()
+            try:
+                operator = operator_from(request).id
+            except HTTPException as error:
+                await JSONResponse({"detail": error.detail}, error.status_code)(scope, receive, send)
+                return
+            path = request.url.path.removeprefix(self._prefix) or "/"
+            journal = self.station.records.operations
+            started = journal.start(operator, request.method, path, _json(body))
+            status = 500
+            answer = bytearray()
+
+            async def replay() -> Message:
+                return {"type": "http.request", "body": body, "more_body": False}
+
+            async def watch(message: Message) -> None:
+                nonlocal status
+                if message["type"] == "http.response.start":
+                    status = message["status"]
+                elif message["type"] == "http.response.body" and len(answer) <= _KEPT_RESULT_BYTES:
+                    answer.extend(message.get("body", b""))
+                await send(message)
+
+            try:
+                await app(scope, replay, watch)
+            except BaseException as error:
+                journal.end(started, 500, {"error": repr(error)})
+                raise
+            journal.end(started, status, _json(bytes(answer)) if len(answer) <= _KEPT_RESULT_BYTES else None)
+
+        return recorded
+
     async def _stamp(self, request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
         """Add ``Vxl-Feed-Cursor`` to the answer of each request that is not a read: an RFC 9651 string."""
         response = await call_next(request)
@@ -142,6 +189,14 @@ class StationService:
             cursor = self._publisher.snapshot().cursor
             response.headers["Vxl-Feed-Cursor"] = f'"{cursor.stream_id}:{cursor.seq}"'
         return response
+
+
+def _json(body: bytes) -> Any:
+    """The JSON in ``body``; ``None`` when it is empty or not JSON."""
+    try:
+        return json.loads(body) if body else None
+    except ValueError:
+        return None
 
 
 __all__ = ["BUILT_APP", "DEFAULT_PORT", "StationService"]

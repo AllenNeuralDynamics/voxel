@@ -8,13 +8,15 @@ from importlib.resources import files
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from vxlib.schema import new_id
+
 from .errors import DatabaseError
 
 if TYPE_CHECKING:
     from collections.abc import Generator
 
 _APPLICATION_ID = 0x56584C41  # ASCII "VXLA": the records of the new station, not the legacy "VXLR"
-_LATEST_SCHEMA_VERSION = 2
+_LATEST_SCHEMA_VERSION = 4
 _MIGRATIONS_PACKAGE = "vxl.records.migrations"
 
 
@@ -41,6 +43,14 @@ class Database:
         connection.execute(f"PRAGMA busy_timeout = {round(self._timeout_s * 1_000)}")
         connection.execute("PRAGMA synchronous = FULL")
         return connection
+
+    def database_id(self) -> str:
+        """The id given to this database when it was made. A copy of it elsewhere keeps the same id."""
+        connection = self.connect()
+        try:
+            return str(connection.execute("SELECT database_id FROM identity").fetchone()[0])
+        finally:
+            connection.close()
 
     @contextmanager
     def transaction(self) -> Generator[sqlite3.Connection]:
@@ -79,8 +89,20 @@ class Database:
 
             for version in range(current_version + 1, _LATEST_SCHEMA_VERSION + 1):
                 self._apply_migration(connection, version)
+            connection.execute(
+                "INSERT INTO identity (database_id) SELECT ? WHERE NOT EXISTS (SELECT 1 FROM identity)", (new_id(),)
+            )
         finally:
             connection.close()
+
+    @staticmethod
+    def next_change(connection: sqlite3.Connection) -> int:
+        """Take the next number of the change counter, inside the transaction of ``connection``."""
+        return int(
+            connection.execute(
+                "UPDATE counters SET value = value + 1 WHERE name = 'changes' RETURNING value"
+            ).fetchone()[0]
+        )
 
     @staticmethod
     def _apply_migration(connection: sqlite3.Connection, version: int) -> None:

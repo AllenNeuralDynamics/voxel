@@ -2,6 +2,7 @@ import asyncio
 import datetime as dt
 import json
 import logging
+import sqlite3
 import uuid
 from pathlib import Path, PurePosixPath
 
@@ -17,6 +18,7 @@ from vxl.records import (
     Acquisition,
     CaptureError,
     Image,
+    Operator,
     Records,
     Visit,
     VisitRecording,
@@ -35,7 +37,7 @@ def _acquisition(visits: int = 1) -> Acquisition:
     visit = Visit(task="brain", profile="gfp", channels={"gfp": {"camera": Image(transform=_TRANSFORM)}})
     return Acquisition(
         id=uuid.uuid4(),
-        operator="ana",
+        operator=Operator(id="local:ana", name="ana"),
         host="rig",
         created_at=dt.datetime.now(tz=dt.UTC),
         storage=StorageSpec(),
@@ -274,3 +276,32 @@ async def test_dropped_frames_leave_gaps_and_only_unaccounted_frames_fail_a_visi
     assert [visit.status for visit in stored.visits] == ["completed", "failed"]
     assert [visit.image_status("camera") for visit in stored.visits] == ["gaps", "partial"]
     assert stored.visits[1].missing() == {"camera": 2}
+
+
+async def test_each_save_of_a_run_moves_its_change_on_so_a_copy_can_ask_for_what_changed(records: Records) -> None:
+    acquisition = _acquisition()
+    changes: list[int] = []
+    database = sqlite3.connect(records.path)
+    async with records.record(acquisition) as run, run.visit(0) as visit:
+        changes.append(database.execute("SELECT change_seq FROM acquisitions").fetchone()[0])
+        await _capture(visit, 10)
+    changes.append(database.execute("SELECT change_seq FROM acquisitions").fetchone()[0])
+    database.close()
+
+    assert 0 < changes[0] < changes[1]
+
+
+async def test_an_operation_left_open_by_an_earlier_run_ends_at_the_next_start(tmp_path: Path) -> None:
+    path = tmp_path / "records.sqlite3"
+    earlier = Records(path, resolve_root=lambda _spec: tmp_path / "data")
+    earlier.operations.start("local:someone", "POST", "/session:open", None).result()
+    later = Records(path, resolve_root=lambda _spec: tmp_path / "data")
+    current = later.operations.start("local:someone", "POST", "/session:close", None).result()
+
+    ended = await later.operations.interrupt_open()
+    database = sqlite3.connect(path)
+    rows = database.execute("SELECT seq, status FROM operations ORDER BY seq").fetchall()
+    database.close()
+
+    assert ended == 1
+    assert rows == [(1, 500), (current, None)]  # the operation of this run is not touched

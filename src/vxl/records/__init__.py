@@ -11,6 +11,7 @@ from .acquisition import (
 )
 from .errors import AcquisitionNotFoundError, CaptureError, DatabaseError, RecordsError
 from .logs import LogEntry, LogException, LogJournal
+from .operations import OperationJournal, Operator, OperatorId, local_operator
 from .records import PROGRESS_INTERVAL_S, Recording, Records, VisitRecording
 from .store import ACQUISITION_FILE, LOG_FILE, RECORD_FOLDER, AcquisitionStore, RootResolver
 
@@ -32,6 +33,9 @@ __all__ = [
     "LogEntry",
     "LogException",
     "LogJournal",
+    "OperationJournal",
+    "Operator",
+    "OperatorId",
     "Recording",
     "Records",
     "RecordsError",
@@ -40,4 +44,5 @@ __all__ = [
     "VisitRecording",
     "VisitResult",
     "VisitStatus",
+    "local_operator",
 ]

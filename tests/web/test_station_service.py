@@ -15,12 +15,12 @@ from starlette.exceptions import HTTPException
 from starlette.requests import Request
 from vxlib.vector import Transform, Vec3D
 
-from vxl.records import Acquisition, Image, Visit
+from vxl.records import Acquisition, Image, Operator, Visit
 from vxl.settings import StationSettings, VoxelSettings
 from vxl.storage import StorageSpec
 from vxl.web.listener import Listener
 from vxl.web.problems import ProblemDetails
-from vxl.web.server import Server
+from vxl.web.server import RecordPages, Server
 from vxl.web.station.instrument import InstrumentRouter
 from vxl.web.station.service import StationService
 
@@ -149,6 +149,30 @@ async def test_a_window_reaches_the_station_through_its_server(service: StationS
 
 
 @pytest.mark.slow
+async def test_an_operation_is_kept_with_its_operator_and_the_lab_can_read_it_in_pages(service: StationService) -> None:
+    server = Server(service.url, records=service.station.records.path)
+    async with server, Listener(server.app) as listener, asyncio.timeout(20):
+        url = f"http://127.0.0.1:{listener.port}/api/stations/{service.station.info.id}"
+        await call(url, "POST", "/session:open", {"instrument": "bench"}, {"Vxl-Operator": "Jane%20Doe"})
+        await call(url, "GET", "/instruments")
+    service.station.records.operations.flush()
+    pages = RecordPages(service.station.records.path)
+
+    operations = pages.page("operations", 0, 10)
+    cursors = pages.cursors()
+
+    assert len(operations.items) == 1  # a read is not kept
+    kept = operations.items[0]
+    assert isinstance(kept, dict)
+    assert kept["operator"] == "local:Jane Doe"  # a window gives a name, never an id
+    assert (kept["method"], kept["path"], kept["status"]) == ("POST", "/session:open", 200)
+    assert kept["body"] == {"instrument": "bench"}
+    assert cursors["operations"].seq == kept["change_seq"]  # the end moved it on, so the lab sees the end
+    assert {cursor.stream_id for cursor in cursors.values()} == {service.station.records.database_id}
+    assert pages.page("operations", cursors["operations"].seq, 10).items == []
+
+
+@pytest.mark.slow
 async def test_the_routes_of_an_instrument_work_in_any_app_and_describe_themselves(service: StationService) -> None:
     session = await service.station.open_session("bench")
     app = FastAPI()
@@ -257,7 +281,7 @@ async def test_the_live_image_zooms_and_a_request_that_cannot_apply_gets_the_sta
 async def test_a_second_service_of_the_same_station_is_refused_and_ends_no_acquisition(service: StationService) -> None:
     running = Acquisition(
         id=uuid4(),
-        operator="ana",
+        operator=Operator(id="local:ana", name="ana"),
         host="rig",
         created_at=dt.datetime.now(tz=dt.UTC),
         storage=StorageSpec(),

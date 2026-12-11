@@ -34,7 +34,7 @@ class NotFoundError(RejectedError):
 
 class StaleError(RejectedError):
     """The request was made against a version that has changed since, and nothing changed. ``problem_type`` tells it
-    apart from other refusals in an HTTP answer."""
+    apart from other refusals."""
 
     problem_type: ClassVar[str] = "tag:voxel,2026:stale"
 

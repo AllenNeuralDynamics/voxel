@@ -22,10 +22,12 @@ version, ``422`` for arguments or edits it refuses, ``500`` for anything else.
 import contextlib
 import hashlib
 import json
+import typing
 from collections.abc import Awaitable, Callable, Mapping
 from contextlib import AbstractAsyncContextManager
 from http import HTTPStatus
 from typing import Any, ClassVar, NoReturn
+from urllib.parse import unquote
 
 from fastapi import APIRouter, Request, Response
 from fastapi.exceptions import RequestValidationError
@@ -42,7 +44,9 @@ from vxlib.schema import key_field
 from vxl.errors import BusyError, NotFoundError, StaleError, VoxelError
 from vxl.instrument.base import Instrument
 from vxl.instrument.interface import Target, in_state
+from vxl.records import Operator, local_operator
 from vxl.web.problems import ProblemDetails, Statuses
+from vxl.web.server import OPERATOR_HEADER
 from vxl.web.station.interface import HttpInstrumentInterface
 
 type Lease = Callable[[], AbstractAsyncContextManager[Instrument[Any, Any, Any]]]
@@ -64,6 +68,19 @@ class _KeyConvertor(Convertor[str]):
 
 
 register_url_convertor("key", _KeyConvertor())
+
+
+def operator_from(request: Request) -> Operator:
+    """Who asked for ``request``: its ``Vxl-Operator`` header, an operator id whose part after the prefix is the
+    percent-encoded name. Without the header, the computer's user. Raise ``400`` for a header that is not an id."""
+    written = request.headers.get(OPERATOR_HEADER)
+    if not written:
+        return local_operator()
+    prefix, _, name = written.partition(":")
+    try:
+        return Operator(id=f"{prefix}:{unquote(name)}", name=unquote(name))
+    except ValidationError as error:
+        raise HTTPException(400, f"{OPERATOR_HEADER} is not an operator id: {written}") from error
 
 
 class InstrumentRouter(APIRouter):
@@ -91,6 +108,15 @@ class InstrumentRouter(APIRouter):
         self._interface = HttpInstrumentInterface.of(instrument.interface, self._kind.state_cls)
         self._lease: Lease = lease or (lambda: contextlib.nullcontext(instrument))
         self._schemas: dict[str, Any] = {}
+        self._filled = {name: self._operators(name) for name in self._interface.operations}
+        self._interface = self._interface.model_copy(
+            update={
+                "operations": {
+                    name: info.model_copy(update={"params": self._without(info.params, self._filled[name])})
+                    for name, info in self._interface.operations.items()
+                }
+            }
+        )
         resources: set[str] = set()
         for info in self._interface.operations.values():
             path = info.path
@@ -122,9 +148,13 @@ class InstrumentRouter(APIRouter):
         standard = info.intent in ("create", "update", "delete")
         target = Target.of(state, info.resource) if standard and info.resource else None
         on_state = info.resource is not None and in_state(state, info.resource)
+        filled = self._filled[info.name]
 
         async def endpoint(request: Request) -> Response:
             args = self._query(request, info) if info.intent == "query" else await self._body(request)
+            if filled:
+                operator = operator_from(request).model_dump()
+                args.update(dict.fromkeys(filled, operator))
             if info.key is not None and info.intent != "create":
                 key = request.path_params[info.key]
                 if on_state and info.resource is not None and info.intent in ("update", "delete"):
@@ -223,6 +253,21 @@ class InstrumentRouter(APIRouter):
             return ProblemDetails.response(422, detail, request.url.path, [self._dump(result)])
         value = result.unwrap()
         return Response(status_code=204) if value is None else JSONResponse(self._dump(value))
+
+    def _operators(self, operation: str) -> frozenset[str]:
+        """The arguments of ``operation`` that name who asks: typed :class:`Operator`. The routes fill them from the
+        request, never from the body."""
+        hints = typing.get_type_hints(getattr(self._kind, operation))
+        return frozenset(name for name, hint in hints.items() if name != "return" and hint is Operator)
+
+    @staticmethod
+    def _without(params: dict[str, Any], names: frozenset[str]) -> dict[str, Any]:
+        """The schema ``params`` without the arguments ``names``."""
+        if not names:
+            return params
+        properties = {key: value for key, value in params.get("properties", {}).items() if key not in names}
+        required = [key for key in params.get("required", []) if key not in names]
+        return {**params, "properties": properties, "required": required}
 
     async def _described(self) -> JSONResponse:
         return JSONResponse(self._interface.model_dump(mode="json"))

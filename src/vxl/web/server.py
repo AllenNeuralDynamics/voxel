@@ -26,9 +26,10 @@ from http import HTTPStatus
 from ipaddress import IPv4Address
 from pathlib import Path
 from types import TracebackType
-from typing import Any, Protocol, Self
+from typing import Any, Literal, Protocol, Self
 from urllib.parse import quote, urlsplit
 
+from pydantic import JsonValue
 from starlette.applications import Starlette
 from starlette.exceptions import HTTPException
 from starlette.requests import Request
@@ -36,8 +37,9 @@ from starlette.responses import JSONResponse, Response
 from starlette.routing import BaseRoute, Mount, Route
 from starlette.staticfiles import StaticFiles
 from starlette.types import Receive, Scope, Send
+from vxlib.schema import FrozenModel
 
-from vxl.web.feed import FeedRelay, feed_routes, keep_reading
+from vxl.web.feed import FeedCursor, FeedRelay, feed_routes, keep_reading
 from vxl.web.listener import Listener
 from vxl.web.problems import ProblemDetails
 from vxl.web.transport import Transport, WebSocketTransport
@@ -64,6 +66,11 @@ _OF_1_CONNECTION = frozenset(
     }
 )
 """The headers that describe 1 connection, not the call: they are not passed on."""
+
+OPERATOR_HEADER = "Vxl-Operator"
+"""The header that names who asked for an operation: an operator id, with the name percent-encoded after its prefix. A
+window sends only its name. This server passes it on as ``local:<name>``, so a window can never claim a ``lab:`` id.
+The station service takes a call without it as from the computer's user."""
 
 _OF_THIS_SERVER = frozenset({"date", "server"})
 """The headers that this server writes into each answer by itself."""
@@ -139,12 +146,12 @@ class History:
             return {
                 "items": [
                     {
-                        **self._loaded(row["summary_json"]),
+                        **self.loaded(row["summary_json"]),
                         "id": row["id"],
                         "revision": row["revision"],
                         "instrument": row["instrument"],
                         "status": row["status"],
-                        "created_at": self._time(row["created_at_us"]),
+                        "created_at": self.time(row["created_at_us"]),
                     }
                     for row in rows
                 ],
@@ -167,7 +174,7 @@ class History:
             tag = f'"{row["revision"]}"'
             if request.headers.get("if-none-match") == tag:
                 return Response(status_code=304, headers={"ETag": tag})
-            return JSONResponse(self._loaded(row["acquisition_json"]), headers={"ETag": tag})
+            return JSONResponse(self.loaded(row["acquisition_json"]), headers={"ETag": tag})
 
         return await self._answer(request, read)
 
@@ -188,7 +195,7 @@ class History:
             if window["log_start_seq"] is None:
                 return {"items": [], "next_after_seq": None}
             through = window["log_end_seq"] if window["log_end_seq"] is not None else _MAX_SEQ
-            return self._lines(connection, max(after, window["log_start_seq"]), through, limit)
+            return self.lines(connection, max(after, window["log_start_seq"]), through, limit)
 
         return await self._answer(request, read)
 
@@ -198,7 +205,7 @@ class History:
             after, limit = self._after(request), self._limit(request, _MAX_ROWS)
         except ValueError as error:
             return ProblemDetails.response(422, str(error), request.url.path)
-        return await self._answer(request, lambda connection: self._lines(connection, after, _MAX_SEQ, limit))
+        return await self._answer(request, lambda connection: self.lines(connection, after, _MAX_SEQ, limit))
 
     async def _answer(self, request: Request, read: Callable[[sqlite3.Connection], Any]) -> Response:
         """The result of ``read``, as JSON unless it is an answer already; ``404`` when it finds nothing, ``503`` when
@@ -221,7 +228,7 @@ class History:
             connection.close()
 
     @classmethod
-    def _lines(cls, connection: sqlite3.Connection, after: int, through: int, limit: int) -> dict[str, Any]:
+    def lines(cls, connection: sqlite3.Connection, after: int, through: int, limit: int) -> dict[str, Any]:
         """A page of log lines, and the ``after_seq`` of the next page; ``None`` once no line is left."""
         rows = connection.execute(
             "SELECT seq, emitted_at_us, recorded_at_us, level, logger, message, node_id, attributes_json, "
@@ -232,26 +239,26 @@ class History:
         items = [
             {
                 "seq": row["seq"],
-                "emitted_at": cls._time(row["emitted_at_us"]),
-                "recorded_at": cls._time(row["recorded_at_us"]),
+                "emitted_at": cls.time(row["emitted_at_us"]),
+                "recorded_at": cls.time(row["recorded_at_us"]),
                 "level": row["level"],
                 "logger": row["logger"],
                 "message": row["message"],
                 "node_id": row["node_id"],
-                "attributes": cls._loaded(row["attributes_json"]),
-                "exception": None if row["exception_json"] is None else cls._loaded(row["exception_json"]),
+                "attributes": cls.loaded(row["attributes_json"]),
+                "exception": None if row["exception_json"] is None else cls.loaded(row["exception_json"]),
             }
             for row in rows
         ]
         return {"items": items, "next_after_seq": items[-1]["seq"] if more else None}
 
     @staticmethod
-    def _loaded(text: str) -> Any:
+    def loaded(text: str) -> Any:
         """Stored JSON, with ``None`` for each number that JSON cannot hold (NaN or an infinity)."""
         return json.loads(text, parse_constant=lambda _: None)
 
     @staticmethod
-    def _time(micros: int) -> str:
+    def time(micros: int) -> str:
         """A stored time as ISO 8601 in UTC, as the feed writes times."""
         moment = dt.datetime.fromtimestamp(micros / 1_000_000, tz=dt.UTC)
         return moment.isoformat().replace("+00:00", "Z")
@@ -276,6 +283,105 @@ class History:
         if not 1 <= limit <= _MAX_ROWS:
             raise ValueError(f"limit must be between 1 and {_MAX_ROWS}")
         return limit
+
+
+type RecordTable = Literal["operations", "acquisitions", "logs"]
+"""The tables that the lab copies from a station."""
+
+PAGE_BYTES = 256 * 1024
+"""About the most that 1 page of records holds, so a page never holds up a message behind it for long."""
+
+
+class Page(FrozenModel):
+    """1 page of a table of records, in the order of its counter. ``more`` tells whether rows are left after it."""
+
+    kind: Literal["page"] = "page"
+    table: RecordTable
+    items: list[JsonValue]
+    more: bool
+
+
+class RecordPages:
+    """Reads the ``records.sqlite3`` of a station, read-only, in pages that the lab copies: each table in the order
+    of its counter. Operations and acquisitions go by ``change_seq``, which goes up again when a row changes, and log
+    lines by ``seq``, since they never change. A page holds at most ``limit`` rows and about :data:`PAGE_BYTES`, but
+    always 1 row when 1 is left."""
+
+    def __init__(self, path: Path) -> None:
+        self._path = path.resolve()
+
+    def page(self, table: RecordTable, after: int, limit: int) -> Page:
+        """The rows of ``table`` after the counter ``after``."""
+        connection = self._connect()
+        try:
+            rows = self._rows(connection, table, after, limit + 1)
+        finally:
+            connection.close()
+        items: list[JsonValue] = []
+        size = 0
+        for row in rows[:limit]:
+            size += len(json.dumps(row))
+            if items and size > PAGE_BYTES:
+                break
+            items.append(row)
+        return Page(table=table, items=items, more=len(rows) > len(items))
+
+    def cursors(self) -> dict[RecordTable, FeedCursor]:
+        """Where each table is now. The stream of each is this database's id, so a new database starts again."""
+        connection = self._connect()
+        try:
+            database_id = str(connection.execute("SELECT database_id FROM identity").fetchone()[0])
+            last = connection.execute(
+                "SELECT (SELECT coalesce(max(change_seq), 0) FROM operations), "
+                "(SELECT coalesce(max(change_seq), 0) FROM acquisitions), (SELECT coalesce(max(seq), 0) FROM logs)"
+            ).fetchone()
+        finally:
+            connection.close()
+        tables: tuple[RecordTable, ...] = ("operations", "acquisitions", "logs")
+        return {table: FeedCursor(stream_id=database_id, seq=int(seq)) for table, seq in zip(tables, last, strict=True)}
+
+    def _connect(self) -> sqlite3.Connection:
+        connection = sqlite3.connect(f"{self._path.as_uri()}?mode=ro", uri=True)
+        connection.row_factory = sqlite3.Row
+        return connection
+
+    @staticmethod
+    def _rows(connection: sqlite3.Connection, table: RecordTable, after: int, limit: int) -> list[dict[str, JsonValue]]:
+        if table == "logs":
+            return History.lines(connection, after, _MAX_SEQ, limit)["items"]
+        if table == "acquisitions":
+            found = connection.execute(
+                "SELECT id, change_seq, archived_at_us, acquisition_json FROM acquisitions "
+                "WHERE change_seq > ? ORDER BY change_seq LIMIT ?",
+                (after, limit),
+            ).fetchall()
+            return [
+                {
+                    "id": row["id"],
+                    "change_seq": row["change_seq"],
+                    "archived_at": None if row["archived_at_us"] is None else History.time(row["archived_at_us"]),
+                    "acquisition": History.loaded(row["acquisition_json"]),
+                }
+                for row in found
+            ]
+        found = connection.execute(
+            "SELECT * FROM operations WHERE change_seq > ? ORDER BY change_seq LIMIT ?", (after, limit)
+        ).fetchall()
+        return [
+            {
+                "seq": row["seq"],
+                "change_seq": row["change_seq"],
+                "operator": row["operator"],
+                "method": row["method"],
+                "path": row["path"],
+                "body": None if row["body_json"] is None else History.loaded(row["body_json"]),
+                "started_at": History.time(row["started_at_us"]),
+                "ended_at": None if row["ended_at_us"] is None else History.time(row["ended_at_us"]),
+                "status": row["status"],
+                "result": None if row["result_json"] is None else History.loaded(row["result_json"]),
+            }
+            for row in found
+        ]
 
 
 class _Files(StaticFiles):
@@ -442,7 +548,10 @@ class StationRoutes:
             (name.decode("latin-1"), value.decode("latin-1"))
             for name, value in request.headers.raw
             if name.decode("latin-1").lower() not in _OF_1_CONNECTION
+            and name.decode("latin-1").lower() != OPERATOR_HEADER.lower()
         ]
+        if name := request.headers.get(OPERATOR_HEADER, "").strip():
+            headers.append((OPERATOR_HEADER, f"local:{name}"))
         operation = OperationRequest(request.method, target, headers, await request.body())
         try:
             answer = await self._upstream.request(operation)
