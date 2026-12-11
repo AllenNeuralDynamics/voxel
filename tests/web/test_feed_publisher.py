@@ -1,9 +1,12 @@
-"""Tests for the feed's publisher: what each connection gets, and when."""
+"""Tests for the feed's publisher: what each connection gets, and when, and how many readers it takes."""
+
+import asyncio
 
 import pytest
 from vxlib.vector import StagePosition
 
-from vxl.web.feed import FeedPublisher
+from vxl.web.feed import CAP_REACHED, FRAME_READERS, STATE_READERS, FeedPublisher, feed_routes
+from vxl.web.transport import ConnectionClosedError, MemoryTransport
 
 
 async def test_a_new_connection_starts_with_every_topic_under_the_prefix() -> None:
@@ -110,3 +113,28 @@ async def test_a_number_that_is_not_finite_is_published_as_null_and_an_empty_fra
     assert publisher.snapshot().topics == {"lab.nested": {"ok": 1.5}}
     with pytest.raises(ValueError, match="at least 1 byte"):
         publisher.publish_frame("frames.camera.overview", b"", None)
+
+
+@pytest.mark.parametrize(("feed", "cap"), [("state", STATE_READERS), ("frames", FRAME_READERS)])
+async def test_a_reader_over_the_cap_is_closed_with_a_reason_and_the_last_place_stays_the_labs(
+    feed: str, cap: int
+) -> None:
+    publisher, transport = FeedPublisher("stations.s"), MemoryTransport()
+    feed_routes(publisher, transport, "/s")
+
+    async with asyncio.timeout(5):
+        readers = [await transport.connect(f"memory:/s/feed/{feed}") for _ in range(cap - 1)]
+        for reader in readers:
+            await reader.receive()  # each reader counts once it has its first message
+        over = await transport.connect(f"memory:/s/feed/{feed}")
+        with pytest.raises(ConnectionClosedError) as refused:
+            await over.receive()
+        await readers[0].close()
+        await asyncio.sleep(0.01)  # the publisher sees the reader leave
+        again = await (await transport.connect(f"memory:/s/feed/{feed}")).receive()
+
+    assert (refused.value.code, refused.value.reason) == (
+        CAP_REACHED,
+        "Cap reached. Use a window that is already open.",
+    )
+    assert again

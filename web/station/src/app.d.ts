@@ -2,7 +2,11 @@
 // for information about these interfaces
 declare global {
   namespace App {
-    // interface Error {}
+    interface Error {
+      message: string;
+      /** Where the window can go from here. */
+      links?: { label: string; href: string }[];
+    }
     // interface Locals {}
     // interface PageData {}
     // interface PageState {}

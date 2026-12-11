@@ -9,13 +9,13 @@ from pydantic import BaseModel, SerializeAsAny, ValidationError
 from rigup.build import import_class
 from vxlib.issues import Level, Problem, Problems
 from vxlib.reactivity import Readable
-from vxlib.schema import FrozenModel
+from vxlib.schema import FrozenModel, new_id
 
 from vxl._utils.files import load_yaml, update_yaml
 from vxl.errors import RejectedError, StartupError
 from vxl.instrument.base import Instrument
 from vxl.instrument.codes import FileIssueCode
-from vxl.instrument.config import InstrumentConfig, new_instrument_id
+from vxl.instrument.config import InstrumentConfig
 from vxl.instrument.state import InstrumentState
 from vxl.records import Records
 from vxl.settings import StoreSettings
@@ -146,7 +146,7 @@ class InstrumentFolder[C: InstrumentConfig, S: InstrumentState]:
         if home.exists():
             raise RejectedError(f"Instrument '{name}' already exists at {home}")
         home.mkdir(parents=True)
-        update_yaml(home / "rig.yaml", {"id": new_instrument_id(), **rig})
+        update_yaml(home / "rig.yaml", {"id": new_id(), **rig})
         update_yaml(home / "default.yaml", template["default"])
         return InstrumentFolder.read(home)
 
@@ -166,7 +166,7 @@ class InstrumentFolder[C: InstrumentConfig, S: InstrumentState]:
         if self.kind is None:
             raise StartupError(self.problems)
         if self.rig.model is not None and self.rig.model.id is None:
-            update_yaml(self.home / "rig.yaml", {"id": new_instrument_id()})
+            update_yaml(self.home / "rig.yaml", {"id": new_id()})
             again = InstrumentFolder.read(self.home)
             return again.instrument(records=records, system=system, stores=stores)
         return self.kind(self, records=records, system=system, stores=stores)

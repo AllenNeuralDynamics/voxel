@@ -1,6 +1,7 @@
 import { SvelteMap } from 'svelte/reactivity';
 
 import { LinearAxis } from '$lib/core/device.svelte';
+import { feedSocketUrl } from '$lib/core/feed-socket';
 import type { InstrumentSession } from '$lib/core/session.svelte';
 import { SpimSession } from '$lib/core/spim.svelte';
 import type { Station } from '$lib/core/station.svelte';
@@ -112,9 +113,8 @@ export class LiveView {
     this.#station = station;
     this.#prefs = prefs;
     this.renderer = new LiveGpuRenderer((message) => (this.error = message));
-    const url = new URL(`/api/stations/${stationId}/feed/frames`, location.origin).toString().replace(/^http/, 'ws');
     this.#stream = new LiveStream(
-      url,
+      feedSocketUrl(stationId, 'frames'),
       (frame) => void this.#show(frame),
       (message) => (this.error = message),
       (camera, layer) => this.#remove(camera, layer),

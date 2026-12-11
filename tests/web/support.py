@@ -1,8 +1,9 @@
-"""What the web tests share: a small simulated instrument, and 1 HTTP call."""
+"""What the web tests share: a small simulated instrument, 1 HTTP call, and a reader of a state feed."""
 
 import asyncio
 import http.client
 import json
+from collections.abc import AsyncGenerator
 from typing import Any, Unpack
 from urllib.parse import urlsplit
 from uuid import UUID
@@ -14,6 +15,8 @@ from vxlib.issues import Problems
 from vxl.instrument.base import Instrument
 from vxl.instrument.config import InstrumentConfig
 from vxl.instrument.state import InstrumentState, ProfileFields, ProfileId
+from vxl.web.feed import StateMessage
+from vxl.web.transport import WebSocketTransport
 
 _AXIS = "vxl.devices.axes.continuous.simulated.SimulatedLinearAxis"
 
@@ -88,3 +91,14 @@ async def call(
 ) -> tuple[int, dict[str, str], Any]:
     """1 HTTP request to the service at ``url``: the status, the headers and the JSON body of the answer."""
     return await asyncio.to_thread(_request, url, method, path, body, headers or {})
+
+
+async def state_messages(url: str) -> AsyncGenerator[StateMessage]:
+    """Each state message of the station at ``url``, such as ``http://host:port/api/stations/<id>``, over 1
+    connection, until it closes."""
+    connection = await WebSocketTransport().connect(f"{url}/feed/state")
+    try:
+        async for data in connection:
+            yield StateMessage.model_validate_json(data)
+    finally:
+        await connection.close()

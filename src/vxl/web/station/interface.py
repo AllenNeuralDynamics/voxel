@@ -4,9 +4,8 @@ from typing import Any, Literal, Self
 
 from pydantic import BaseModel
 from rigup.interface import OperationInfo
-from vxlib.schema import FrozenModel
+from vxlib.schema import FrozenModel, RandomId
 
-from vxl.instrument.config import InstrumentId
 from vxl.instrument.interface import InstrumentInterface, in_state
 
 
@@ -45,7 +44,7 @@ class HttpOperationInfo(OperationInfo):
 class HttpInstrumentInterface(FrozenModel):
     """An :class:`InstrumentInterface` with the HTTP route of each operation. No 2 operations share a route."""
 
-    id: InstrumentId
+    id: RandomId
     kind: str
     operations: dict[str, HttpOperationInfo]
     view: dict[str, Any]

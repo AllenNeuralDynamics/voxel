@@ -13,7 +13,7 @@ from vxl.settings import MachineSettings
 from vxl.system import System
 
 _IDENTITY: dict[str, Any] = {
-    "id": "5x8k2m9q4r7t1v3w6y0z2b4c8d",
+    "id": "fx8k2m9q4r7t1v3w6y0z2b4c8d",
     "target": "tests.Bench",
 }
 
@@ -26,7 +26,7 @@ def bench(data: dict[str, Any]) -> InstrumentConfig:
 _DIGITAL = {"kind": "digital", "off": "0 V", "on": "5 V"}
 
 _RIG: dict[str, Any] = {
-    "id": "5x8k2m9q4r7t1v3w6y0z2b4c8d",
+    "id": "fx8k2m9q4r7t1v3w6y0z2b4c8d",
     "model": "bench.v1",
     "target": "vxl.instrument.basic.BasicInstrument",
     "parts": {

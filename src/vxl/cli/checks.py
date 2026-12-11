@@ -11,10 +11,10 @@ from collections.abc import Callable
 from ipaddress import ip_address
 from pathlib import Path
 from typing import Annotated, Any
-from uuid import UUID
 
 import psutil
-from pydantic import AfterValidator
+from pydantic import AfterValidator, TypeAdapter, ValidationError
+from vxlib.schema import RandomId
 
 from vxl.settings import NodeAddress, check_node_address
 
@@ -78,8 +78,8 @@ def _computer_id(text: str) -> str:
     if not text.strip():
         return ""
     try:
-        return str(UUID(text.strip()))
-    except ValueError:
+        return TypeAdapter(RandomId).validate_python(text.strip())
+    except ValidationError:
         raise ValueError("Use the id from the old voxel.yaml, or none for a new id") from None
 
 

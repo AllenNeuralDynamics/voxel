@@ -6,7 +6,6 @@ import sys
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
-from uuid import UUID
 
 import pytest
 
@@ -17,7 +16,7 @@ from vxl.settings import NodeSettings, ServerSettings, StationSettings, VoxelSet
 
 from .support import vxl
 
-ID = UUID(int=1)
+ID = "a000000000000000000000000a"
 
 
 def test_a_node_whose_host_is_not_here_stops_every_part(tmp_path: Path) -> None:

@@ -2,25 +2,37 @@
   import { onMount } from 'svelte';
 
   import { goto } from '$app/navigation';
-  import { VoxelLogo } from '@voxel/kit';
-
+  import { type ListedStation, listStations } from '$lib/core/stations';
+  import LinkRows from '$lib/shell/LinkRows.svelte';
+  import PlainPage from '$lib/shell/PlainPage.svelte';
+  let stations = $state<ListedStation[] | null>(null);
   let failed = $state(false);
 
-  // Station pages share the server's path without `/api`.
+  // A server with 1 station opens it; with more, the window picks one.
   onMount(async () => {
     try {
-      const answer = await fetch('/api');
-      const { service } = (await answer.json()) as { service: string };
-      await goto(service.replace(/^\/api/, ''), { replaceState: true });
+      const items = await listStations();
+      if (items.length === 1) await goto(`/stations/${items[0].id}`, { replaceState: true });
+      else stations = items;
     } catch {
       failed = true;
     }
   });
 </script>
 
-<main class="grid h-dvh place-items-center bg-canvas text-fg">
-  <div class="flex flex-col items-center gap-3">
-    <VoxelLogo class="size-12" />
-    {#if failed}<p class="text-sm text-fg-muted">No station server at this address</p>{/if}
-  </div>
-</main>
+{#if failed}
+  <PlainPage heading="No station server at this address">
+    <LinkRows rows={[{ label: 'Try again', href: '/', reload: true }]} />
+  </PlainPage>
+{:else if stations}
+  <PlainPage heading={stations.length ? 'Stations' : 'No stations'}>
+    <LinkRows
+      rows={stations.map((station) => ({
+        label: station.name,
+        href: `/stations/${station.id}`,
+        note: station.online ? 'Online' : 'Offline',
+        alert: !station.online
+      }))}
+    />
+  </PlainPage>
+{/if}

@@ -5,7 +5,7 @@ import datetime as dt
 import logging
 from collections.abc import AsyncIterator
 from pathlib import Path, PurePosixPath
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import pytest
 from vxlib.reactivity import Emitter
@@ -21,7 +21,7 @@ from vxl.web.station.topics import StationTopics
 
 from .support import TEMPLATE
 
-SCOPE = VoxelSettings(id=UUID("12345678-1234-5678-1234-567812345678"), station=StationSettings(name="scope"))
+SCOPE = VoxelSettings(id="a123456789abcdefghjkmnpqrs", station=StationSettings(name="scope"))
 
 _TRANSFORM = Transform(
     Vec3D(z=0.0, y=0.0, x=0.0),

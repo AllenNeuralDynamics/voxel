@@ -3,10 +3,11 @@ import logging
 from collections.abc import AsyncIterator
 from pathlib import Path, PurePosixPath
 from typing import Any, ClassVar
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import pytest
 from vxlib.issues import Level, Problems
+from vxlib.schema import new_id
 from vxlib.vector import Transform, Vec3D
 
 from vxl.errors import NotFoundError, RejectedError
@@ -19,7 +20,7 @@ from vxl.settings import LabSettings, StationSettings, StoreSettings, VoxelSetti
 from vxl.station.station import Station, StationStatus
 from vxl.storage import StorageSpec
 
-SCOPE = VoxelSettings(id=UUID("12345678-1234-5678-1234-567812345678"), station=StationSettings(name="scope"))
+SCOPE = VoxelSettings(id="a123456789abcdefghjkmnpqrs", station=StationSettings(name="scope"))
 
 _TRANSFORM = Transform(
     Vec3D(z=0.0, y=0.0, x=0.0),
@@ -169,7 +170,7 @@ async def test_opening_the_station_keeps_its_log_and_ends_acquisitions_left_open
 
 def test_a_task_form_that_names_no_class_is_left_out_with_a_warning() -> None:
     lab = LabSettings(metadata={"Lab": "no_such_module.LabMetadata"})
-    settings = VoxelSettings(id=uuid4(), lab=lab, station=StationSettings(name="scope"))
+    settings = VoxelSettings(id=new_id(), lab=lab, station=StationSettings(name="scope"))
 
     assert settings.metadata_menu() == {"Base": "vxl.metadata.ExperimentMetadata"}
     assert [(problem.code, problem.level, problem.loc) for problem in settings.problems()] == [
@@ -181,7 +182,7 @@ def test_a_task_form_that_names_no_class_is_left_out_with_a_warning() -> None:
 async def test_the_station_shows_the_stores_of_its_lab_and_each_change() -> None:
     vast = StoreSettings(endpoint="http://10.128.113.13", region="aind", roots={"Buffer": "buffer/prefix"})
     lab = LabSettings(stores={"vast": vast})
-    station = Station(VoxelSettings(id=uuid4(), lab=lab, station=StationSettings(name="scope")))
+    station = Station(VoxelSettings(id=new_id(), lab=lab, station=StationSettings(name="scope")))
 
     assert station.view.value.stores == {"vast": vast}
     await station._stores.set({})

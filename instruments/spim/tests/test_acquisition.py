@@ -19,6 +19,7 @@ from vxl_spim.instrument import AcquisitionInfo, Microscope
 from vxl_spim.plan import PlannedTask, Unplanned
 from vxl_spim.task import SPIMTask
 from vxlib.issues import Level
+from vxlib.schema import new_id
 
 from vxl.devices.camera import handle as camera_handle
 from vxl.devices.camera.area import AreaCameraController
@@ -405,7 +406,7 @@ async def test_the_start_runs_the_plan_that_was_shown_and_refuses_one_that_chang
 async def test_the_plan_is_1_topic_for_each_task_and_each_footprint(stepping: Microscope) -> None:
     session = SessionView(info=SessionInfo(id=uuid.uuid4(), instrument_name="left"), instrument=stepping.view.value)
     view = StationView(status=StationStatus.ACTIVE, session=session)
-    topics = StationTopics.view_topics(StationInfo(id=uuid.uuid4(), name="s"), view)
+    topics = StationTopics.view_topics(StationInfo(id=new_id(), name="s"), view)
 
     (footprint_id,) = stepping.view.value.footprints
     task, footprint = topics["instrument.planned_tasks.brain"], topics[f"instrument.footprints.{footprint_id}"]

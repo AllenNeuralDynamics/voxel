@@ -111,6 +111,13 @@ flake8-bugbear.extend-immutable-calls = [
 "**/scripts/**" = ["EXE001", "PLW1510", "S108", "S110", "PLR0912", "S104", "TRY401"]  # Utility scripts
 "**/tests/manual/**" = ["EXE001"]  # Manual test scripts
 
+# Only the WebSocket transport knows WebSocket, so the transport can be replaced (vxl.web.transport).
+"src/vxl/web/transport/_websocket.py" = ["TID251"]
+
+[lint.flake8-tidy-imports.banned-api]
+"websockets".msg = "Use vxl.web.transport; only its _websocket.py imports websockets."
+"starlette.websockets".msg = "Use vxl.web.transport; only its _websocket.py imports starlette.websockets."
+
 [lint.flake8-annotations]
 suppress-none-returning = true
 allow-star-arg-any = true

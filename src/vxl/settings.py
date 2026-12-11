@@ -6,7 +6,6 @@ next to it, or not) or ``nodes``. Secrets, such as S3 keys, go in ``.env`` next 
 import os
 from pathlib import Path
 from typing import Annotated, Any, Literal, Self
-from uuid import UUID
 
 from dotenv import load_dotenv
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -14,6 +13,7 @@ from rigup.config import NodeId
 from ruamel.yaml import YAML
 from vxlib.issues import IssueCode, Level, Problems
 from vxlib.s3 import S3Credentials
+from vxlib.schema import RandomId
 
 from vxl.errors import NotSetUpError
 from vxl.metadata import BASE_METADATA_SCHEMA, resolve_metadata_class
@@ -185,7 +185,7 @@ class VoxelSettings(_Section):
     """``voxel.yaml``: this computer's id and what it runs."""
 
     schema_version: Literal[1] = 1
-    id: UUID = Field(
+    id: RandomId = Field(
         description="The computer id, made once by `vxl setup`. On a station computer it is the station id."
     )
     machine: MachineSettings = Field(default_factory=MachineSettings)

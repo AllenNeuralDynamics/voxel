@@ -55,7 +55,7 @@ before it saves them. A station with the lab's settings looks like this:
 
 ```yaml
 schema_version: 1
-id: 3f0c6a52-6d5e-4b8e-9a3c-1f2b7d9e4c10
+id: frvk4bxh701wmqcf3fwt1pytn7
 
 machine:
   store: /data/voxel

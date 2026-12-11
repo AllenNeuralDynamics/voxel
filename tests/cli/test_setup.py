@@ -71,7 +71,7 @@ def test_nodes_cannot_share_a_computer_with_a_station(home: Path) -> None:
 
 
 def test_the_labs_settings_need_a_station(home: Path) -> None:
-    (home / "voxel.yaml").write_text("schema_version: 1\nid: 1b2c3d4e-5f60-4718-9a2b-3c4d5e6f7a8b\nlab: {name: Lab}\n")
+    (home / "voxel.yaml").write_text("schema_version: 1\nid: a123456789abcdefghjkmnpqrs\nlab: {name: Lab}\n")
 
     result = vxl(home, "check")
 

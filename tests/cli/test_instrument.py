@@ -53,8 +53,7 @@ def test_check_shows_a_task_form_that_does_not_load_as_a_warning(tmp_path: Path)
 
 def test_a_node_port_leaves_room_for_the_next_port(tmp_path: Path) -> None:
     (tmp_path / "voxel.yaml").write_text(
-        "schema_version: 1\nid: 00000000-0000-0000-0000-000000000001\n"
-        "nodes:\n  camera_2: {address: 'tcp://127.0.0.1:65535'}\n"
+        "schema_version: 1\nid: a000000000000000000000000a\nnodes:\n  camera_2: {address: 'tcp://127.0.0.1:65535'}\n"
     )
 
     checked = vxl(tmp_path, "check", "--json")

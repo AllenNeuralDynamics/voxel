@@ -12,7 +12,7 @@ from uuid import UUID, uuid4
 from pydantic import Field, SerializeAsAny, model_validator
 from vxlib.issues import Problem
 from vxlib.reactivity import Cell, Emitter, Readable
-from vxlib.schema import FrozenModel, check_identifier
+from vxlib.schema import FrozenModel, RandomId, check_identifier
 
 from vxl.errors import BusyError, NotFoundError, RejectedError
 from vxl.instrument.base import Instrument, InstrumentView
@@ -38,7 +38,7 @@ type AnyInstrument = Instrument[Any, Any]
 class StationInfo(FrozenModel):
     """Stable public identity of a Voxel control station."""
 
-    id: UUID
+    id: RandomId
     name: str
 
 

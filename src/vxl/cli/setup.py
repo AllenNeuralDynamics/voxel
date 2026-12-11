@@ -6,7 +6,6 @@ it shows the changes and asks before writing. Each question has a flag, for scri
 from collections.abc import Collection
 from pathlib import Path
 from typing import Annotated, Any
-from uuid import uuid4
 
 import typer
 from rich.panel import Panel
@@ -14,6 +13,7 @@ from rich.syntax import Syntax
 from rich.text import Text
 from rich_toolkit import RichToolkit
 from ruamel.yaml import YAML
+from vxlib.schema import new_id
 
 from vxl._utils.files import atomic_write
 from vxl.settings import VoxelSettings, voxel_home
@@ -61,7 +61,7 @@ COMPUTER_ID = Question(
     "The id from an old voxel.yaml; leave out for a new id",
     ComputerId,
     P_COMPUTER,
-    "<UUID>",
+    "<ID>",
     placeholder="new",
 )
 MACHINE_STORE = Question(
@@ -195,7 +195,7 @@ def run(ui: RichToolkit, person: bool, given: dict[str, Any]) -> None:
     node_flags = pairs(given.get("node_address"), NODE_ADDRESS.flag, "ID=ADDRESS")
     old = VoxelSettings.path().read_text() if have else ""
     base = from_file(have) if have else {}  # the file's answers: the first defaults
-    made_id = str(uuid4())  # a new computer's id, the same on every pass
+    made_id = new_id()  # a new computer's id, the same on every pass
 
     def ask(form: Form) -> tuple[Path, str] | None:
         questions(form, have, node_flags)
@@ -234,7 +234,7 @@ def from_file(settings: VoxelSettings) -> dict[str, Any]:
 
     return {
         "part": part_of(settings),
-        "id": str(settings.id),
+        "id": settings.id,
         "machine_store": written("store", settings.machine.store),
         "machine_scratch": written("scratch", settings.machine.scratch),
         "station_name": settings.station.name if settings.station else None,

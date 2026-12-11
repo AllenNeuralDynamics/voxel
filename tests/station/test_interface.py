@@ -60,7 +60,7 @@ def _fresh(function: Callable[..., Any]) -> Callable[..., Any]:
 
 def _check(**methods: Callable[..., Any]) -> dict[str, tuple[str, str]]:
     kind = type("Kind", (), methods)
-    interface = InstrumentInterface(id="0" * 26, kind="Kind", operations=check_operations(kind, State), view={})
+    interface = InstrumentInterface(id="a" * 26, kind="Kind", operations=check_operations(kind, State), view={})
     routed = HttpInstrumentInterface.of(interface, State)
     return {name: (info.method, info.path) for name, info in routed.operations.items()}
 

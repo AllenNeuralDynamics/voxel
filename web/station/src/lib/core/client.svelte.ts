@@ -1,9 +1,20 @@
 import { SvelteSet } from 'svelte/reactivity';
 
+import { feedCloseCause, feedSocketUrl } from './feed-socket';
 import { Topics } from './topics.svelte';
 
-/** `service-stopped`: the server answers but its station service does not. Both failure states keep retrying. */
-export type ConnectionState = 'idle' | 'connecting' | 'connected' | 'reconnecting' | 'service-stopped' | 'server-down';
+/**
+ * `station-offline`: the server answers but the station does not. `cap-reached`: the server has as many windows as it
+ * takes. Every failure state keeps retrying.
+ */
+export type ConnectionState =
+  | 'idle'
+  | 'connecting'
+  | 'connected'
+  | 'reconnecting'
+  | 'station-offline'
+  | 'cap-reached'
+  | 'server-down';
 export type Unsub = () => void;
 export type HttpMethod = 'GET' | 'POST' | 'PATCH' | 'DELETE';
 
@@ -62,7 +73,7 @@ export class Client {
   requests = $state.raw<RequestRecord[]>([]);
 
   #socket: WebSocket | null = null;
-  #socketPath = '';
+  #stationId = '';
   #openHandlers = new SvelteSet<() => void>();
   #successHandlers = new SvelteSet<(method: HttpMethod, path: string) => void>();
   #shouldReconnect = false;
@@ -78,13 +89,13 @@ export class Client {
     this.#maxReconnectDelay = resolved.maxReconnectDelayMs;
   }
 
-  /** `path` such as `/api/stations/<id>/feed/state`. */
-  connect(path: string): void {
-    this.#socketPath = path;
+  /** Reads the state feed of station `stationId`. */
+  connect(stationId: string): void {
+    this.#stationId = stationId;
     this.#shouldReconnect = true;
     if (this.state === 'idle') this.state = 'connecting';
     this.#cleanupSocket();
-    const socket = new WebSocket(new URL(path, location.origin).toString().replace(/^http/, 'ws'));
+    const socket = new WebSocket(feedSocketUrl(stationId, 'state'));
     this.#socket = socket;
     socket.onopen = () => {
       this.state = 'connected';
@@ -95,9 +106,9 @@ export class Client {
     socket.onmessage = (event) => {
       this.topics.apply(JSON.parse(event.data as string) as StateMessage);
     };
-    socket.onclose = () => {
+    socket.onclose = (event) => {
       if (this.#socket === socket) this.#socket = null;
-      if (this.#shouldReconnect) void this.#scheduleReconnect();
+      if (this.#shouldReconnect) void this.#scheduleReconnect(event);
       else this.state = 'idle';
     };
   }
@@ -114,7 +125,7 @@ export class Client {
     this.reconnectAttempts = 0;
     this.#reconnectDelay = this.#initialReconnectDelay;
     this.#clearReconnectTimer();
-    this.connect(this.#socketPath);
+    this.connect(this.#stationId);
   }
 
   onOpen(callback: () => void): Unsub {
@@ -195,17 +206,20 @@ export class Client {
   }
 
   /**
-   * `GET /api` tells the 2 failures apart: it answers while only the station service is down. The first retry comes
-   * soon and shows as reconnecting; later ones back off.
+   * The server names its own closes (cap reached, station offline). For any other close, `GET /api` tells the server
+   * apart from the station: it answers while only the station is down. The first retry comes soon and shows as
+   * reconnecting; later ones back off.
    */
-  async #scheduleReconnect(): Promise<void> {
-    if (this.reconnectAttempts === 0) this.state = 'reconnecting';
-    else this.state = (await this.#serverAnswers()) ? 'service-stopped' : 'server-down';
+  async #scheduleReconnect(event: CloseEvent): Promise<void> {
+    const cause = feedCloseCause(event);
+    if (cause) this.state = cause;
+    else if (this.reconnectAttempts === 0) this.state = 'reconnecting';
+    else this.state = (await this.#serverAnswers()) ? 'station-offline' : 'server-down';
     this.reconnectAttempts++;
     const delay = Math.min(this.#reconnectDelay, this.#maxReconnectDelay);
     this.#reconnectDelay = Math.min(this.#reconnectDelay * 2, this.#maxReconnectDelay);
     this.#clearReconnectTimer();
-    this.#reconnectTimer = window.setTimeout(() => this.connect(this.#socketPath), delay);
+    this.#reconnectTimer = window.setTimeout(() => this.connect(this.#stationId), delay);
   }
 
   async #serverAnswers(): Promise<boolean> {

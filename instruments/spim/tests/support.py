@@ -16,7 +16,7 @@ TEMPLATES = Path(vxl_spim.__file__).parent / "templates"
 _DIGITAL = {"kind": "digital", "off": "0 V", "on": "5 V"}
 
 _CONFIG: dict[str, Any] = {
-    "id": "5x8k2m9q4r7t1v3w6y0z2b4c8d",
+    "id": "fx8k2m9q4r7t1v3w6y0z2b4c8d",
     "model": "exaspim.v2",
     "target": "vxl_spim.Microscope",
     "parts": {

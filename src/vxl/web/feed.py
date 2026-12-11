@@ -6,18 +6,36 @@ is not a rigup device topic, such as ``live`` or ``props.update``.
 """
 
 import asyncio
+import logging
 import math
 import time
 import uuid
-from collections.abc import Generator, Iterable, Mapping
-from contextlib import contextmanager
+from collections.abc import Awaitable, Callable, Coroutine, Generator, Iterable, Mapping
+from contextlib import AbstractContextManager, contextmanager
 from struct import Struct
 from typing import Protocol, Self, cast
 
 import msgpack
 from pydantic import Field, JsonValue, model_validator
+from starlette.routing import BaseRoute
 from vxlib.schema import FrozenModel
 from vxlib.vector import StagePosition
+
+from vxl.web.transport import Connection, ConnectionClosedError, Transport
+
+logger = logging.getLogger(__name__)
+
+STATE_READERS = 10
+"""The most state readers of 1 relay. The last place is kept for a lab's uplink, so other readers get 1 fewer."""
+
+FRAME_READERS = 4
+"""The most frame readers of 1 relay, the lab's uplink included as for :data:`STATE_READERS`. Frames cost the most."""
+
+CAP_REACHED = 1013
+"""The close code for a reader over the cap ("Try Again Later")."""
+
+FEED_CLOSED = 1012
+"""The close code when the relay has no source ("Service Restart"): the reader dials again after a wait."""
 
 _MAGIC = b"VXFP"
 _FRAMING_VERSION = 1
@@ -238,6 +256,8 @@ class FeedRelay:
         self._state_readers: set[_Waiting[StateMessage]] = set()
         self._frame_readers: set[_Waiting[FrameMessage]] = set()
         self._closed = True  # until the first full message
+        self._text: tuple[StateMessage, str] | None = None
+        self._packet: tuple[FrameMessage, bytes] | None = None
 
     @property
     def closed(self) -> bool:
@@ -278,6 +298,29 @@ class FeedRelay:
         with self._reader(self._frame_readers, _Waiting(self._frames)) as connection:
             yield connection
 
+    async def write_to(self, connection: Connection) -> None:
+        """Send the state feed on ``connection`` until either side ends it, each message as JSON text. The first
+        message is full. A closed relay, or 1 over :data:`STATE_READERS`, closes the connection with a reason."""
+        await self._write(connection, self._state_readers, STATE_READERS, self.connect, self._as_text)
+
+    async def write_frames_to(self, connection: Connection) -> None:
+        """Send the frames feed on ``connection`` as :meth:`write_to` does, each message as a VXFP packet, with the
+        cap :data:`FRAME_READERS`."""
+        await self._write(connection, self._frame_readers, FRAME_READERS, self.connect_frames, self._as_packet)
+
+    async def read_from(self, connection: Connection) -> None:
+        """Give each state message that arrives on ``connection`` to this relay, until it closes. A message that
+        cannot be read, or does not follow the last one, is dropped."""
+        async for data in connection:
+            with _dropping():
+                self.send(StateMessage.model_validate_json(data))
+
+    async def read_frames_from(self, connection: Connection) -> None:
+        """Give each frame message that arrives on ``connection`` to this relay, as :meth:`read_from` does."""
+        async for data in connection:
+            with _dropping():
+                self.send_frames(FrameMessage.from_packed(data if isinstance(data, bytes) else data.encode()))
+
     def close(self) -> None:
         """The source is gone: end every connection after the message that waits for it, drop every frame kept, and
         accept none until the next full state message."""
@@ -297,9 +340,114 @@ class FeedRelay:
             readers.discard(waiting)
             waiting.end()
 
+    async def _write[M: _Message](
+        self,
+        connection: Connection,
+        readers: set[_Waiting[M]],
+        cap: int,
+        connect: Callable[[], AbstractContextManager[FeedConnection[M]]],
+        encode: Callable[[M], str | bytes],
+    ) -> None:
+        if self._closed:
+            await connection.close("the feed is closed", code=FEED_CLOSED)
+            return
+        if len(readers) >= cap - 1:  # the last place is the lab's
+            await connection.close("Cap reached. Use a window that is already open.", code=CAP_REACHED)
+            return
+        with connect() as reader:
+
+            async def forward() -> None:
+                async for message in reader:
+                    await connection.send(encode(message))
+
+            async def until_gone() -> None:
+                async for _ in connection:  # a reader sends nothing: this waits for its close
+                    pass
+
+            await _first(forward(), until_gone())
+        if self._closed:
+            await connection.close("the feed is closed", code=FEED_CLOSED)
+
+    def _as_text(self, message: StateMessage) -> str:
+        """The JSON of ``message``, made once for every reader."""
+        if self._text is None or self._text[0] is not message:
+            self._text = (message, message.model_dump_json(warnings=False))
+        return self._text[1]
+
+    def _as_packet(self, message: FrameMessage) -> bytes:
+        """The VXFP packet of ``message``, made once for every reader."""
+        if self._packet is None or self._packet[0] is not message:
+            self._packet = (message, message.pack())
+        return self._packet[1]
+
     @staticmethod
     def _now_us() -> int:
         return time.time_ns() // 1_000
+
+
+@contextmanager
+def _dropping() -> Generator[None]:
+    """Drop a message that cannot be read or does not follow the last one, and say so in the log."""
+    try:
+        yield
+    except ValueError as error:  # a validation error is one too
+        logger.warning("Dropped a feed message: %s", error)
+
+
+async def _first(*running: Coroutine[object, object, None]) -> None:
+    """Run each coroutine until the first one ends, then cancel the others. A closed connection ends one."""
+    tasks = [asyncio.ensure_future(each) for each in running]
+    try:
+        await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        for task in tasks:
+            task.cancel()
+        for result in await asyncio.gather(*tasks, return_exceptions=True):
+            if isinstance(result, Exception) and not isinstance(result, ConnectionClosedError):
+                raise result
+
+
+def feed_routes(relay: FeedRelay, transport: Transport, prefix: str = "") -> list[BaseRoute]:
+    """The routes that give ``relay`` to readers: its state feed at ``<prefix>/feed/state`` and its frames feed at
+    ``<prefix>/feed/frames``."""
+    return [
+        *transport.serve(f"{prefix}/feed/state", relay.write_to),
+        *transport.serve(f"{prefix}/feed/frames", relay.write_frames_to),
+    ]
+
+
+async def keep_reading(
+    transport: Transport,
+    address: str,
+    read: Callable[[Connection], Awaitable[None]],
+    *,
+    lost: Callable[[str], None] | None = None,
+    first_wait_s: float = 0.5,
+    max_wait_s: float = 5.0,
+) -> None:
+    """Dial ``address`` and ``read`` the connection, again and again, until cancelled. ``lost`` gets the reason each
+    time a connection ends or cannot open. The wait before the next dial doubles from ``first_wait_s`` to
+    ``max_wait_s``, and starts over after a connection that stayed open that long."""
+    wait = first_wait_s
+    loop = asyncio.get_running_loop()
+    while True:
+        reason, opened = "the feed closed", loop.time()
+        try:
+            connection = await transport.connect(address)
+            try:
+                await read(connection)
+            finally:
+                await connection.close()
+        except ConnectionClosedError as closed:
+            reason = closed.reason or reason
+        except Exception as error:  # such as a source that is gone, or that answers with something else
+            reason = repr(error)
+        if lost is not None:
+            lost(reason)
+        if loop.time() - opened >= max_wait_s:
+            wait = first_wait_s
+        await asyncio.sleep(wait)
+        wait = min(wait * 2, max_wait_s)
 
 
 class FeedPublisher(FeedRelay):
@@ -365,6 +513,10 @@ class FeedPublisher(FeedRelay):
 
 
 __all__ = [
+    "CAP_REACHED",
+    "FEED_CLOSED",
+    "FRAME_READERS",
+    "STATE_READERS",
     "FeedConnection",
     "FeedCursor",
     "FeedFrame",
@@ -372,4 +524,6 @@ __all__ = [
     "FeedRelay",
     "FrameMessage",
     "StateMessage",
+    "feed_routes",
+    "keep_reading",
 ]

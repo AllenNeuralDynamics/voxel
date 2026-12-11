@@ -11,6 +11,7 @@
     provideNextRun
   } from '$lib/context.svelte';
   import type { ConnectionState } from '$lib/core/client.svelte';
+  import { CAP_REACHED_MESSAGE } from '$lib/core/feed-socket';
   import { SpimSession } from '$lib/core/spim.svelte';
   import ActivityButton from '$lib/features/live/ActivityButton.svelte';
   import LasersOff from '$lib/features/live/LasersOff.svelte';
@@ -107,7 +108,8 @@
     connecting: { label: 'Connecting…', tone: 'animate-pulse text-warning-fg' },
     connected: { label: 'Connected to the station', tone: 'text-fg-muted' },
     reconnecting: { label: 'Reconnecting…', tone: 'animate-pulse text-warning-fg' },
-    'service-stopped': { label: 'Station service stopped', tone: 'text-danger-fg' },
+    'station-offline': { label: 'Station offline', tone: 'text-danger-fg' },
+    'cap-reached': { label: CAP_REACHED_MESSAGE, tone: 'text-danger-fg' },
     'server-down': { label: 'No connection to the server', tone: 'text-danger-fg' }
   };
   const connection = $derived(station.client.state);

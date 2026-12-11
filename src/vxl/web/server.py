@@ -1,8 +1,11 @@
 """The server: the web front of 1 service on the same computer, and the ``vxl-server`` program that runs it. It
 carries what the service owns, and owns no state.
 
-It imports the shared parts of :mod:`vxl.web` (feed, sockets, client, problems), and nothing else of ``vxl``, so
+It imports the shared parts of :mod:`vxl.web` (feed, listener, problems, transport), and nothing else of ``vxl``, so
 that a server in another language can take its place.
+
+The routes that a window uses for 1 station are the same on every server (:class:`StationRoutes`). Only what they
+talk to, the station's :class:`Upstream`, differs: here the station service on the same computer.
 """
 
 import argparse
@@ -16,14 +19,14 @@ import signal
 import sqlite3
 import stat
 import threading
-from collections.abc import AsyncGenerator, Callable, Sequence
+from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import aclosing
+from dataclasses import dataclass
 from http import HTTPStatus
 from ipaddress import IPv4Address
 from pathlib import Path
 from types import TracebackType
-from typing import Any, Self
+from typing import Any, Protocol, Self
 from urllib.parse import quote, urlsplit
 
 from starlette.applications import Starlette
@@ -34,10 +37,10 @@ from starlette.routing import BaseRoute, Mount, Route
 from starlette.staticfiles import StaticFiles
 from starlette.types import Receive, Scope, Send
 
-from vxl.web.client import FeedClient
-from vxl.web.feed import FeedRelay
+from vxl.web.feed import FeedRelay, feed_routes, keep_reading
+from vxl.web.listener import Listener
 from vxl.web.problems import ProblemDetails
-from vxl.web.sockets import FeedSockets, Listener
+from vxl.web.transport import Transport, WebSocketTransport
 
 logger = logging.getLogger(__name__)
 
@@ -70,10 +73,8 @@ _TIMEOUT_S = 120.0
 _CALLS_AT_ONCE = 32
 """How many calls wait for the service at once: more than the default thread pool, which the history also uses."""
 
-_READ_AGAIN_S = 0.5
-"""The first wait before the server reads the feed of its service again. The service is on the same computer."""
-
-_READ_AGAIN_MAX_S = 5.0
+STATION_OFFLINE = "tag:voxel,2026:station-offline"
+"""The problem type of a ``502``: the station does not answer, for any cause. The detail gives the cause."""
 
 _MAX_ROWS = 1000
 
@@ -303,54 +304,64 @@ class _AppFiles(_Files):
             return await super().get_response("index.html", scope)
 
 
-class Server:
-    """Fronts the service at ``upstream``, such as ``http://127.0.0.1:5600/api/stations/<id>``, from ``async with``
-    until its end. The path of a service is under ``/api``. :attr:`app` serves, under the same path as the service:
+@dataclass(frozen=True)
+class OperationRequest:
+    """1 request of a window for its station, as the server got it, without the headers of 1 connection."""
 
-    - ``/feed/state`` and ``/feed/frames``: the feed of the service, to any number of readers;
-    - ``/acquisitions/...`` and ``/logs``: the stored records in ``records``, when given;
-    - ``/data/...``: the files under ``data``, read-only, when given;
-    - any other path: passed on to the service and answered by it, both unchanged except the headers of 1
-      connection. When the service does not answer, the answer is a ``502`` problem.
+    method: str
+    target: str
+    """The path and query, as sent."""
+    headers: list[tuple[str, str]]
+    body: bytes
 
-    ``GET /api`` answers the path of the service, as ``{"service": "/api/stations/<id>"}``, also while the service
-    does not answer, and any other path under ``/api`` is not found. Every path outside ``/api`` belongs to the web
-    app in ``web``, when given, so that its pages can have addresses such as ``/stations/<id>/run``.
 
-    The server reads the feed of the service for as long as it runs, 1 connection at a time. Until the service's first
-    full message arrives, and again from the moment that connection ends, its feed sockets refuse readers with
-    ``503`` and close the open ones. So a closed socket and a refused one, with ``GET /api`` answering, tell a window
-    that the service has stopped. The server reads the feed again after a wait that doubles from 0.5 s to 5 s."""
+@dataclass(frozen=True)
+class OperationResponse:
+    """The station's answer to an :class:`OperationRequest`."""
+
+    status: int
+    headers: list[tuple[str, str]]
+    body: bytes
+
+
+class Upstream(Protocol):
+    """What the window routes of 1 station talk to. Each server gives 1 upstream per station."""
+
+    relay: FeedRelay
+    """The upstream fills it; windows read it."""
+    history: "History | None"
+    """The records; ``None`` when this server has none."""
+    files: Path | None
+    """The image files; ``None`` when they are not on this server."""
+
+    async def request(self, operation: OperationRequest) -> OperationResponse:
+        """The station's answer. Raises :class:`OSError` when the station does not answer."""
+        ...
+
+
+class ServiceUpstream:
+    """The station service at ``url``, such as ``http://127.0.0.1:5600/api/stations/<id>``, on the same computer.
+    From ``async with`` until its end it reads the service's feed into :attr:`relay`, 1 connection at a time. Until
+    the first full message arrives, and again from the moment that connection ends, the relay is closed: it refuses
+    readers and ends the open ones. The feed is read again after a wait that doubles from 0.5 s to 5 s."""
 
     def __init__(
-        self, upstream: str, *, records: Path | None = None, data: Path | None = None, web: Path | None = None
+        self, url: str, *, records: Path | None = None, data: Path | None = None, transport: Transport | None = None
     ) -> None:
-        address = urlsplit(upstream)
-        prefix = address.path.rstrip("/")
-        if not prefix.startswith(f"{_API}/"):
-            raise ValueError(f"'{upstream}' is no address of a service: its path is under {_API}/")
-        self._prefix = prefix
-        self._service = address.netloc
-        self._relay = FeedRelay()
-        self._client = FeedClient("ws" + upstream.removeprefix("http"), reconnect=False)
+        self._url = url.rstrip("/")
+        self._service = urlsplit(url).netloc
+        self._transport = transport or WebSocketTransport()
+        self.relay = FeedRelay()
+        self.history = History(records) if records is not None else None
+        self.files = data
         self._tasks: list[asyncio.Task[None]] = []
         self._calls = ThreadPoolExecutor(max_workers=_CALLS_AT_ONCE, thread_name_prefix="vxl-server-call")
-        routes: list[BaseRoute] = [Route(_API, self._service_path), *FeedSockets(self._relay).routes(prefix)]
-        if records is not None:
-            routes += History(records).routes(prefix)
-        if data is not None:
-            routes.append(Mount(f"{prefix}/data", _Files(directory=data, check_dir=False)))
-        routes.append(Route(f"{prefix}/{{path:path}}", self._pass_on, methods=_METHODS))
-        routes.append(Route(f"{_API}/{{path:path}}", self._no_service, methods=_METHODS))
-        if web is not None:
-            routes.append(Mount("/", _AppFiles(directory=web, html=True, check_dir=False)))
-        self.app = Starlette(routes=routes)
-        ProblemDetails.install(self.app)
 
     async def __aenter__(self) -> Self:
+        state, frames = f"{self._url}/feed/state", f"{self._url}/feed/frames"
         self._tasks = [
-            asyncio.create_task(self._keep_reading(self._client.state, self._relay.send, lost=self._lost)),
-            asyncio.create_task(self._keep_reading(self._client.frames, self._relay.send_frames)),
+            asyncio.create_task(keep_reading(self._transport, state, self.relay.read_from, lost=self._lost)),
+            asyncio.create_task(keep_reading(self._transport, frames, self.relay.read_frames_from)),
         ]
         return self
 
@@ -360,49 +371,69 @@ class Server:
         for task in self._tasks:
             task.cancel()
         await asyncio.gather(*self._tasks, return_exceptions=True)
-        self._relay.close()
+        self.relay.close()
         self._calls.shutdown(wait=False, cancel_futures=True)
 
-    @staticmethod
-    async def _keep_reading[M](
-        read: Callable[[], AsyncGenerator[M]], give: Callable[[M], None], *, lost: Callable[[str], None] | None = None
-    ) -> None:
-        """Give each message that the service sends to the relay, 1 connection at a time, and call ``lost`` with the
-        reason each time a connection ends or cannot open. A message that does not follow the last one is dropped.
-        The reading starts again after a wait that doubles from 0.5 s to 5 s while it fails."""
-        wait = _READ_AGAIN_S
-        while True:
-            reason = "the service closed its feed"
-            try:
-                async with aclosing(read()) as messages:
-                    async for message in messages:
-                        wait = _READ_AGAIN_S
-                        try:
-                            give(message)
-                        except ValueError as error:
-                            logger.warning("Dropped a message of the service: %s", error)
-            except Exception as error:  # such as a service that is gone, or that answers with something else
-                reason = repr(error)
-            if lost is not None:
-                lost(reason)
-            await asyncio.sleep(wait)
-            wait = min(wait * 2, _READ_AGAIN_MAX_S)
+    async def request(self, operation: OperationRequest) -> OperationResponse:
+        loop = asyncio.get_running_loop()
+        try:
+            return await loop.run_in_executor(self._calls, self._send, operation)
+        except http.client.HTTPException as error:
+            raise ConnectionError(repr(error)) from error
 
     def _lost(self, reason: str) -> None:
-        """The state feed of the service ended: close the windows' feed sockets until it is back."""
-        if not self._relay.closed:
+        """The state feed of the service ended: close the windows' feeds until it is back."""
+        if not self.relay.closed:
             logger.warning("Lost the feed of the service (%s); the windows wait for it", reason)
-        self._relay.close()
+        self.relay.close()
 
-    async def _service_path(self, _: Request) -> JSONResponse:
-        """The path of the service that this server fronts: its own answer, also while the service is gone."""
-        return JSONResponse({"service": self._prefix})
+    def _send(self, operation: OperationRequest) -> OperationResponse:
+        connection = http.client.HTTPConnection(self._service, timeout=_TIMEOUT_S)
+        try:
+            connection.putrequest(operation.method, operation.target, skip_accept_encoding=True)
+            for name, value in operation.headers:
+                connection.putheader(name, value)
+            if operation.body or operation.method in ("POST", "PUT", "PATCH"):
+                connection.putheader("Content-Length", str(len(operation.body)))
+            connection.endheaders(operation.body or None)
+            answer = connection.getresponse()
+            return OperationResponse(answer.status, answer.getheaders(), answer.read())
+        finally:
+            connection.close()
 
-    async def _no_service(self, _: Request) -> Response:
-        raise HTTPException(HTTPStatus.NOT_FOUND, f"this server fronts {self._prefix} only")
+
+class StationRoutes:
+    """The routes every window uses for 1 station, on any server, with ``upstream`` behind them. Under ``prefix``:
+
+    - ``/feed/state`` and ``/feed/frames``: the upstream's relay;
+    - ``/acquisitions/...`` and ``/logs``: its history, when it has one;
+    - ``/data/...``: its files, read-only, when it has them;
+    - any other path: an operation, passed to the upstream with the headers of the call, ``Vxl-Operator`` among
+      them. When the station does not answer, the answer is a ``502`` problem of type :data:`STATION_OFFLINE`."""
+
+    def __init__(self, upstream: Upstream, transport: Transport | None = None) -> None:
+        self._upstream = upstream
+        self._transport = transport or WebSocketTransport()
+
+    def routes(self, prefix: str) -> list[BaseRoute]:
+        upstream = self._upstream
+        routes = feed_routes(upstream.relay, self._transport, prefix)
+        if upstream.history is not None:
+            routes += upstream.history.routes(prefix)
+        if upstream.files is not None:
+            routes.append(Mount(f"{prefix}/data", _Files(directory=upstream.files, check_dir=False)))
+        routes.append(Route(f"{prefix}/{{path:path}}", self._pass_on, methods=_METHODS))
+        return routes
+
+    def listed(self, station_id: str) -> dict[str, Any]:
+        """The station as ``GET /api/stations`` lists it. Its name comes from its feed, and is its id until the feed
+        first gives one."""
+        info = self._upstream.relay.snapshot().topics.get(f"stations.{station_id}.station")
+        name = info.get("name") if isinstance(info, dict) else None
+        return {"id": station_id, "name": name or station_id, "online": not self._upstream.relay.closed}
 
     async def _pass_on(self, request: Request) -> Response:
-        """Pass ``request`` on to the service and give back its answer."""
+        """Pass ``request`` on to the upstream and give back the station's answer."""
         scope = request.scope
         target = (scope.get("raw_path") or quote(scope["path"]).encode()).decode("latin-1")
         if scope["query_string"]:
@@ -412,43 +443,75 @@ class Server:
             for name, value in request.headers.raw
             if name.decode("latin-1").lower() not in _OF_1_CONNECTION
         ]
-        body = await request.body()
-        loop = asyncio.get_running_loop()
+        operation = OperationRequest(request.method, target, headers, await request.body())
         try:
-            status, answered, content = await loop.run_in_executor(
-                self._calls, self._send, request.method, target, headers, body
-            )
-        except (OSError, http.client.HTTPException) as error:
-            return ProblemDetails.response(502, f"the service does not answer: {error!r}", request.url.path)
-        response = Response(content, status_code=status)
+            answer = await self._upstream.request(operation)
+        except OSError as error:
+            detail = f"the station does not answer: {error!r}"
+            return ProblemDetails.response(502, detail, request.url.path, problem_type=STATION_OFFLINE)
+        response = Response(answer.body, status_code=answer.status)
         kept = [
             (name.lower().encode("latin-1"), value.encode("latin-1"))
-            for name, value in answered
+            for name, value in answer.headers
             if name.lower() not in _OF_1_CONNECTION and name.lower() not in _OF_THIS_SERVER
         ]
-        length = next((value for name, value in answered if name.lower() == "content-length"), None)
+        length = next((value for name, value in answer.headers if name.lower() == "content-length"), None)
         if request.method == "HEAD" and length is not None:
             kept.append((b"content-length", length.encode("latin-1")))
-        elif status not in (HTTPStatus.NO_CONTENT, HTTPStatus.NOT_MODIFIED):
-            kept.append((b"content-length", str(len(content)).encode()))
+        elif answer.status not in (HTTPStatus.NO_CONTENT, HTTPStatus.NOT_MODIFIED):
+            kept.append((b"content-length", str(len(answer.body)).encode()))
         response.raw_headers = kept
         return response
 
-    def _send(
-        self, method: str, target: str, headers: list[tuple[str, str]], body: bytes
-    ) -> tuple[int, list[tuple[str, str]], bytes]:
-        connection = http.client.HTTPConnection(self._service, timeout=_TIMEOUT_S)
-        try:
-            connection.putrequest(method, target, skip_accept_encoding=True)
-            for name, value in headers:
-                connection.putheader(name, value)
-            if body or method in ("POST", "PUT", "PATCH"):
-                connection.putheader("Content-Length", str(len(body)))
-            connection.endheaders(body or None)
-            answer = connection.getresponse()
-            return answer.status, answer.getheaders(), answer.read()
-        finally:
-            connection.close()
+
+class Server:
+    """The station's server: fronts the station service at ``upstream``, such as
+    ``http://127.0.0.1:5600/api/stations/<id>``, from ``async with`` until its end. :attr:`app` serves:
+
+    - ``GET /api``: an empty answer, also while the service does not answer: the server is there;
+    - ``GET /api/stations``: the 1 station, as ``{"items": [{"id": ..., "name": ..., "online": true}]}``;
+    - under the service's path: the :class:`StationRoutes`, with ``records`` and ``data`` when given;
+    - any other path under ``/api``: not found;
+    - every path outside ``/api``: the web app in ``web``, when given, so that its pages can have addresses such as
+      ``/stations/<id>/run``."""
+
+    def __init__(
+        self, upstream: str, *, records: Path | None = None, data: Path | None = None, web: Path | None = None
+    ) -> None:
+        prefix = urlsplit(upstream).path.rstrip("/")
+        if not prefix.startswith(f"{_API}/stations/"):
+            raise ValueError(f"'{upstream}' is no address of a station service: its path is {_API}/stations/<id>")
+        self._station_id = prefix.rsplit("/", 1)[1]
+        self._upstream = ServiceUpstream(upstream, records=records, data=data)
+        self._routes = StationRoutes(self._upstream)
+        routes: list[BaseRoute] = [
+            Route(_API, self._answers),
+            Route(f"{_API}/stations", self._stations),
+            *self._routes.routes(prefix),
+            Route(f"{_API}/{{path:path}}", self._not_here, methods=_METHODS),
+        ]
+        if web is not None:
+            routes.append(Mount("/", _AppFiles(directory=web, html=True, check_dir=False)))
+        self.app = Starlette(routes=routes)
+        ProblemDetails.install(self.app)
+
+    async def __aenter__(self) -> Self:
+        await self._upstream.__aenter__()
+        return self
+
+    async def __aexit__(
+        self, kind: type[BaseException] | None, error: BaseException | None, trace: TracebackType | None
+    ) -> None:
+        await self._upstream.__aexit__(kind, error, trace)
+
+    async def _answers(self, _: Request) -> JSONResponse:
+        return JSONResponse({})
+
+    async def _stations(self, _: Request) -> JSONResponse:
+        return JSONResponse({"items": [self._routes.listed(self._station_id)]})
+
+    async def _not_here(self, _: Request) -> Response:
+        raise HTTPException(HTTPStatus.NOT_FOUND, f"this server has station {self._station_id} only")
 
 
 class ServerProgram:
@@ -501,7 +564,18 @@ def main(argv: Sequence[str] | None = None) -> None:
         return
 
 
-__all__ = ["History", "Server", "ServerProgram", "main"]
+__all__ = [
+    "STATION_OFFLINE",
+    "History",
+    "OperationRequest",
+    "OperationResponse",
+    "Server",
+    "ServerProgram",
+    "ServiceUpstream",
+    "StationRoutes",
+    "Upstream",
+    "main",
+]
 
 if __name__ == "__main__":
     main()

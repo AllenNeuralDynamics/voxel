@@ -9,9 +9,7 @@ from typing import Annotated, Any, Self, Union, get_args, get_origin, get_type_h
 from pydantic import BaseModel
 from pydantic.fields import FieldInfo
 from rigup.interface import OperationInfo, field_hints, fields_of, operations_of
-from vxlib.schema import FrozenModel, Key, key_field
-
-from vxl.instrument.config import InstrumentId
+from vxlib.schema import FrozenModel, Key, RandomId, key_field
 
 
 def _bare(hint: Any) -> object:
@@ -123,7 +121,7 @@ def _check_resource(where: str, declared: Any, info: OperationInfo, target: Targ
 class InstrumentInterface(FrozenModel):
     """Everything a client can ask an open instrument, and the JSON Schema of its view: what the client reads."""
 
-    id: InstrumentId
+    id: RandomId
     kind: str
     operations: dict[str, OperationInfo]
     view: dict[str, Any]

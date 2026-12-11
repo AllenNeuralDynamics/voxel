@@ -18,16 +18,15 @@ from vxlib.vector import Transform, Vec3D
 from vxl.records import Acquisition, Image, Visit
 from vxl.settings import StationSettings, VoxelSettings
 from vxl.storage import StorageSpec
-from vxl.web.client import FeedClient
+from vxl.web.listener import Listener
 from vxl.web.problems import ProblemDetails
 from vxl.web.server import Server
-from vxl.web.sockets import Listener
 from vxl.web.station.instrument import InstrumentRouter
 from vxl.web.station.service import StationService
 
-from .support import TEMPLATE, call
+from .support import TEMPLATE, call, state_messages
 
-SCOPE = VoxelSettings(id=UUID("12345678-1234-5678-1234-567812345678"), station=StationSettings(name="scope"))
+SCOPE = VoxelSettings(id="a123456789abcdefghjkmnpqrs", station=StationSettings(name="scope"))
 
 _TRANSFORM = Transform(
     Vec3D(z=0.0, y=0.0, x=0.0),
@@ -57,9 +56,7 @@ async def test_the_metadata_forms_of_the_station_are_listed_over_http(service: S
 @pytest.mark.slow
 async def test_a_session_opens_and_a_device_changes_over_http_and_the_feed_shows_both(service: StationService) -> None:
     prefix = f"stations.{service.station.info.id}"
-    reader = FeedClient(service.url.replace("http", "ws", 1))
-
-    async with asyncio.timeout(20), aclosing(reader.state()) as messages:
+    async with asyncio.timeout(20), aclosing(state_messages(service.url)) as messages:
         before = await anext(messages)
         listed = await call(service.url, "GET", "/instruments")
         opened = await call(service.url, "POST", "/session:open", {"instrument": "bench"})
@@ -137,8 +134,7 @@ async def test_a_window_reaches_the_station_through_its_server(service: StationS
 
     async with server, Listener(server.app) as listener, asyncio.timeout(20):
         url = f"http://127.0.0.1:{listener.port}/api/stations/{service.station.info.id}"
-        reader = FeedClient(url.replace("http", "ws", 1))
-        async with aclosing(reader.state()) as messages:
+        async with aclosing(state_messages(url)) as messages:
             opened = await call(url, "POST", "/session:open", {"instrument": "bench"})
             kept = await anext(messages)
             while f"{prefix}.session" not in kept.topics:

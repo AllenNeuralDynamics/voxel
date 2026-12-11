@@ -1,6 +1,5 @@
 """The hardware and optical layout shared by all profiles in an instrument folder."""
 
-import secrets
 from collections.abc import Mapping
 from typing import Annotated, Literal
 
@@ -11,7 +10,7 @@ from pydantic import (
 )
 from rigup.config import RigConfig
 from vxlib.issues import Problem, Problems
-from vxlib.schema import FrozenModel
+from vxlib.schema import FrozenModel, RandomId
 from vxlib.vector import Span, Vec3D
 
 from vxl.devices.base import DeviceId
@@ -19,22 +18,11 @@ from vxl.instrument.codes import FileIssueCode
 from vxl.optics import SPECIMEN, AxisPosition, LightPath, OpticalGraph, SpecimenAxis
 from vxl.wiring import Wiring
 
-_ID_ALPHABET = "0123456789abcdefghjkmnpqrstvwxyz"
-"""Crockford's base32 in lowercase: digits and letters without i, l, o and u, which are easy to misread."""
-
-InstrumentId = Annotated[str, Field(pattern=f"^[0-7][{_ID_ALPHABET}]{{25}}$")]
-"""128 random bits in 26 characters, safe in URLs and file names."""
-
 InstrumentModel = Annotated[str, Field(min_length=1, max_length=64)]
 """The lab's own label for the kind of instrument, such as ``exaSPIM`` or ``exaspim.v2``."""
 
 InstrumentTarget = Annotated[str, Field(pattern=r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)+$")]
 """The class that runs the instrument, as a dotted path such as ``vxl_spim.Microscope``."""
-
-
-def new_instrument_id() -> str:
-    value = secrets.randbits(128)
-    return "".join(_ID_ALPHABET[(value >> shift) & 31] for shift in range(125, -1, -5))
 
 
 class _NotDefault:
@@ -103,7 +91,7 @@ class InstrumentConfig(RigConfig, frozen=True):
 
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
 
-    id: InstrumentId | None = Field(
+    id: RandomId | None = Field(
         default=None, description="Voxel assigns this ID. Keep it when renaming or moving the instrument folder."
     )
     model: InstrumentModel | None = Field(

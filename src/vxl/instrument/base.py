@@ -23,7 +23,7 @@ from vxlib.asyncio import gather_all, spawn
 from vxlib.history import Change, HistoryState, UndoHistory
 from vxlib.issues import Alert, Issue, KeyPath, Level, Problem, Problems
 from vxlib.reactivity import AsyncComputed, Cell, Computed, Derived, Emitter, Readable, Subscribable
-from vxlib.schema import FrozenModel, check_identifier
+from vxlib.schema import FrozenModel, RandomId, check_identifier
 from vxlib.units import Quantity
 from vxlib.vector import Span, StagePosition
 
@@ -34,7 +34,7 @@ from vxl.devices.base import DeviceId, DeviceType
 from vxl.devices.signals.generator.base import Cycle, InputEdges, OwnClock, SampleEnvelope
 from vxl.errors import NotFoundError, RejectedError, StartupError
 from vxl.instrument.codes import FileIssueCode, ProfileIssueCode, StorageIssueCode, TaskIssueCode
-from vxl.instrument.config import InstrumentConfig, InstrumentId
+from vxl.instrument.config import InstrumentConfig
 from vxl.instrument.geometry import camera_frame
 from vxl.instrument.hal import HAL, DeviceView
 from vxl.instrument.interface import InstrumentInterface, check_operations
@@ -223,7 +223,7 @@ class Instrument[C: InstrumentConfig, S: InstrumentState, V: InstrumentView = In
         if folder.kind is not None and not isinstance(self, folder.kind):
             raise TypeError(f"{folder.home} is run by {folder.kind.__name__}, not by {type(self).__name__}")
         self._config = config
-        self._id: InstrumentId = config.id
+        self._id: RandomId = config.id
         self._name = folder.name
         self._store = InstrumentStore(folder.home, config, default, folder.state.model or default)
         self._records = records

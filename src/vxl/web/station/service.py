@@ -15,11 +15,12 @@ from vxl.metadata import resolve_metadata_class
 from vxl.records import Records
 from vxl.settings import VoxelSettings
 from vxl.station.station import SessionInfo, Station, StationStatus
-from vxl.web.feed import FeedPublisher
+from vxl.web.feed import FeedPublisher, feed_routes
+from vxl.web.listener import Listener
 from vxl.web.problems import ProblemDetails
-from vxl.web.sockets import FeedSockets, Listener
 from vxl.web.station.instrument import InstrumentRouter
 from vxl.web.station.topics import StationTopics
+from vxl.web.transport import WebSocketTransport
 
 if TYPE_CHECKING:
     from uuid import UUID
@@ -52,7 +53,7 @@ class StationService:
         self._prefix = f"/api/stations/{info.id}"
         app = FastAPI(title=info.name, responses=ProblemDetails.described(), redirect_slashes=False)
         ProblemDetails.install(app, InstrumentRouter.statuses)
-        app.router.routes.extend(FeedSockets(self._publisher).routes(self._prefix))
+        app.router.routes.extend(feed_routes(self._publisher, WebSocketTransport(), self._prefix))
         app.add_api_route(f"{self._prefix}/instruments", self._instruments, methods=["GET"])
         app.add_api_route(f"{self._prefix}/instruments/{{name}}:inspect", self._inspect, methods=["GET"])
         app.add_api_route(f"{self._prefix}/metadata-forms", self._metadata_forms, methods=["GET"])

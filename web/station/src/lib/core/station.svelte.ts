@@ -247,7 +247,7 @@ export class Station {
   initialize(stationId: string): void {
     this.#stationId = stationId;
     this.#unsubs.push(this.#client.onOpen(() => void this.loadInstruments()));
-    this.#client.connect(`/api/stations/${stationId}/feed/state`);
+    this.#client.connect(stationId);
   }
 
   dispose(): void {

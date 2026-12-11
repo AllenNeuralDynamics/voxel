@@ -1,11 +1,12 @@
 """Shared model policies and validation helpers for immutable value schemas."""
 
 import re
+import secrets
 from collections.abc import Hashable, Iterable, Mapping
 from functools import partial
 from typing import Annotated, Any
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, GetJsonSchemaHandler
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, GetJsonSchemaHandler
 from pydantic.json_schema import JsonSchemaValue
 from pydantic_core import CoreSchema, ErrorDetails
 
@@ -72,6 +73,24 @@ def identifier(kind: str) -> AfterValidator:
     return AfterValidator(partial(check_identifier, kind=kind))
 
 
+_ID_ALPHABET = "0123456789abcdefghjkmnpqrstvwxyz"
+"""Crockford's base32 in lowercase: digits and letters without i, l, o and u, which are easy to misread."""
+
+_ID_START = "abcdefgh"
+"""The first character holds the top 3 bits as a letter, so that YAML never reads an id as a number."""
+
+RandomId = Annotated[str, Field(pattern=f"^[{_ID_START}][{_ID_ALPHABET}]{{25}}$")]
+"""An id that Voxel makes, such as a computer's or an instrument's: 128 random bits in 26 characters, as unique as a
+UUID, and safe in URLs, file names, feed topics and YAML. Make one with :func:`new_id`."""
+
+
+def new_id() -> str:
+    """A new :data:`RandomId`."""
+    value = secrets.randbits(128)
+    rest = "".join(_ID_ALPHABET[(value >> shift) & 31] for shift in range(120, -1, -5))
+    return _ID_START[value >> 125] + rest
+
+
 def error_message(error: ErrorDetails) -> str:
     """The message of 1 pydantic error, with a missing tag of a tagged union said plainly, and the message of a
     validator's ``ValueError`` without pydantic's "Value error, " in front, starting with a capital letter.
@@ -123,6 +142,7 @@ def duplicate_keys[K: Hashable](scopes: Mapping[str, Iterable[K]]) -> dict[K, li
 __all__ = [
     "FrozenModel",
     "Key",
+    "RandomId",
     "SparseModel",
     "UniqueList",
     "check_identifier",
@@ -130,5 +150,6 @@ __all__ = [
     "error_message",
     "identifier",
     "key_field",
+    "new_id",
     "repeated",
 ]

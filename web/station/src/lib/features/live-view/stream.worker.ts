@@ -1,5 +1,7 @@
 /// <reference lib="webworker" />
 
+import { CAP_REACHED_MESSAGE, feedCloseCause } from '$lib/core/feed-socket';
+
 import {
   type DecodedLiveFrame,
   type LiveFrame,
@@ -98,8 +100,9 @@ function connect(): void {
       post({ type: 'error', message: error instanceof Error ? error.message : String(error) });
     }
   };
-  next.onclose = () => {
+  next.onclose = (event) => {
     if (socket === next) socket = null;
+    if (feedCloseCause(event) === 'cap-reached') post({ type: 'error', message: CAP_REACHED_MESSAGE });
     scheduleReconnect();
   };
 }
