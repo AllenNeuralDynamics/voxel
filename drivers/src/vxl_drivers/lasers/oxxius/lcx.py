@@ -1,6 +1,6 @@
 """Oxxius LCX laser, and the combiner's modulator that is linked to its slot."""
 
-from math import isclose, isfinite
+from math import isfinite
 from time import monotonic, sleep
 from typing import ClassVar
 
@@ -9,7 +9,7 @@ from vxlib.vector import Span
 
 from vxl.devices.base import Pin
 from vxl.devices.light import ControlMode, Laser, Modulator
-from vxl_drivers.lasers.oxxius.hub import Cmd, OxxiusCommunicationError, OxxiusHub, Query
+from vxl_drivers.lasers.oxxius.hub import Cmd, Input, OxxiusError, OxxiusHub, Query
 
 
 class OxxiusLCXLaser(Laser):
@@ -44,7 +44,6 @@ class OxxiusLCXLaser(Laser):
             not isfinite(fixed_power_mw) or not min_power_mw <= fixed_power_mw <= max_power_mw
         ):
             raise ValueError("Fixed power must lie within the power limits")
-        self._hub = hub
         self._wavelength = wavelength
         self._fixed = fixed_power_mw
         low, high = (min_power_mw, max_power_mw) if fixed_power_mw is None else (fixed_power_mw, fixed_power_mw)
@@ -52,9 +51,10 @@ class OxxiusLCXLaser(Laser):
         self._startup_delay_s = startup_delay_s
         self._enabled_at: float | None = None
         self._closed = False
+        self._hub = hub
         self._prefix = hub.reserve(prefix, device_id, family="LCX")
         # A failure here keeps the reservation: when the laser cannot be stopped, nothing else must reuse the slot.
-        hub.disable(self._prefix)
+        self._hub.set_emission(self._prefix, False)
         self.log.info(f"Initialized LCX {self._prefix}: {wavelength} nm")
 
     @property
@@ -66,7 +66,7 @@ class OxxiusLCXLaser(Laser):
         self._ensure_open()
         if self._fixed is not None:
             return self._fixed
-        return self._hub.number(Query.POWER_SETPOINT, self._prefix)
+        return self._hub.number(self._prefix, Query.POWER_SETPOINT)
 
     @property
     def power_range(self) -> Span:
@@ -74,8 +74,8 @@ class OxxiusLCXLaser(Laser):
 
     @property
     def is_on(self) -> bool:
-        """Whether temperature regulation is enabled. Use ``measured_power_mw`` for an optical reading."""
-        return not self._closed and self._hub.is_enabled(self._prefix)
+        """Whether the laser may emit. Use ``measured_power_mw`` for an optical reading."""
+        return not self._closed and self._hub.emission(self._prefix)
 
     @property
     def control_mode(self) -> ControlMode:
@@ -88,11 +88,9 @@ class OxxiusLCXLaser(Laser):
     def on(self) -> None:
         self._ensure_open()
         try:
-            with self._hub.transaction():
-                if not self.is_on:
-                    self._hub.enable(self._prefix)
-                    self._enabled_at = monotonic()
-            # Wait outside the transaction so the other slots stay available.
+            if not self.is_on:
+                self._hub.set_emission(self._prefix, True)
+                self._enabled_at = monotonic()
             self._wait_for_startup()
         except Exception as error:
             try:
@@ -102,28 +100,25 @@ class OxxiusLCXLaser(Laser):
             raise
 
     def _wait_for_startup(self) -> None:
+        """Wait out what is left of the startup delay, then check the laser is still allowed to emit."""
         if self._enabled_at is None:
             self._enabled_at = monotonic()
-        remaining = self._startup_delay_s - (monotonic() - self._enabled_at)
-        if remaining > 0:
+        if (remaining := self._startup_delay_s - (monotonic() - self._enabled_at)) > 0:
             sleep(remaining)
         if not self.is_on:
-            raise OxxiusCommunicationError("LCX emission permission was lost during startup")
+            raise OxxiusError(f"{self._prefix} lost its emission permission during startup")
 
     def off(self) -> None:
         if not self._closed:
-            self._hub.disable(self._prefix)
+            self._hub.set_emission(self._prefix, False)
             self._enabled_at = None
 
     def _set_power(self, value: float) -> None:
         self._ensure_open()
         if self._fixed is not None:
             return
-        target = round(value, 1)
-        with self._hub.transaction():
-            self._hub.command(Cmd.POWER, target, self._prefix)
-            if not isclose(self._hub.number(Query.POWER_SETPOINT, self._prefix), target, rel_tol=0, abs_tol=0.051):
-                raise OxxiusCommunicationError("LCX power setpoint readback differs")
+        # The LCX applies a new setpoint within about a second, and answers it with timeout10.
+        self._hub.set_number(self._prefix, Cmd.POWER, Query.POWER_SETPOINT, round(value, 1), settle_s=3.0)
 
     def _set_control_mode(self, mode: ControlMode) -> None:
         self._ensure_open()
@@ -134,13 +129,13 @@ class OxxiusLCXLaser(Laser):
     @stream("fast", label="Measured Power", units="mW")
     def measured_power_mw(self) -> float:
         self._ensure_open()
-        return self._hub.number(Query.POWER, self._prefix)
+        return self._hub.number(self._prefix, Query.POWER)
 
     @property
     @stream("slow", label="Base Plate Temperature", units="°C")
     def temperature_c(self) -> float:
         self._ensure_open()
-        return self._hub.number(Query.TEMPERATURE, self._prefix)
+        return self._hub.number(self._prefix, Query.TEMPERATURE)
 
     def dispose(self) -> None:
         """Stop the laser and release its slot; the rig closes the hub."""
@@ -155,23 +150,24 @@ class OxxiusLCXLaser(Laser):
 
 
 class OxxiusLCXModulator(Modulator):
-    """Control the linked modulator of one LCX slot. Its software setpoint is a percentage of
+    """Control the combiner's modulator of 1 LCX slot. Its software setpoint is a percentage of
     ``max_output_power_mw``. The driver retains that setpoint when off or under analog control.
 
-    Turning the modulator off disables its two inputs and writes zero to the combiner. Analog control
-    writes full scale and lets the input set the level. The driver tracks the on/off state and supports
-    software, digital, or analog control."""
+    The combiner sets the power linked to the modulator (``PL<n>``) and switches its digital and analog inputs
+    (``TTL<n>``, ``AM<n>``). Turning the modulator off switches both inputs off and links 0 mW. Analog control links
+    full scale and lets the input set the level. The driver tracks the on/off state and supports software, digital,
+    or analog control."""
 
     def __init__(self, device_id: str, hub: OxxiusHub, prefix: str, *, max_output_power_mw: float) -> None:
         super().__init__(device_id=device_id)
         if not isfinite(max_output_power_mw) or max_output_power_mw <= 0:
             raise ValueError("Output maximum must be finite and positive")
-        self._hub = hub
         self._full_scale = max_output_power_mw
         self._level = 0.0
         self._mode: ControlMode = "software"
         self._on = False
         self._closed = False
+        self._hub = hub
         self._prefix = hub.reserve_modulator(prefix, device_id)
         try:
             self.off()
@@ -202,33 +198,35 @@ class OxxiusLCXModulator(Modulator):
             Pin(name="analog_in", direction="in", kind="analog"),
         ]
 
+    @property
+    @stream(label="Linked Power", units="mW")
+    def linked_power_mw(self) -> float:
+        """The power the combiner lets through the modulator at full scale."""
+        self._ensure_open()
+        return self._hub.linked_power(self._prefix)
+
     def on(self) -> None:
         self._ensure_open()
         if self._on:
             return
-        with self._hub.transaction():
-            self._write_level()
-            self._hub.set_flag(Cmd.DIGITAL, Query.DIGITAL, self._mode == "digital", self._prefix)
-            self._hub.set_flag(Cmd.ANALOG, Query.ANALOG, self._mode == "analog", self._prefix)
-            self._on = True
+        self._write_level()
+        self._hub.set_input(self._prefix, Input.DIGITAL, self._mode == "digital")
+        self._hub.set_input(self._prefix, Input.ANALOG, self._mode == "analog")
+        self._on = True
 
-    # TODO: verify on real hardware that a linked power of 0 blocks the light, and that TTL and AM can change while
-    # the laser runs; the driver that this replaces stopped the laser for both.
     def off(self) -> None:
         if self._closed:
             return
-        with self._hub.transaction():
-            self._hub.set_flag(Cmd.DIGITAL, Query.DIGITAL, False, self._prefix)
-            self._hub.set_flag(Cmd.ANALOG, Query.ANALOG, False, self._prefix)
-            self._hub.set_linked_power(self._prefix, 0.0)
-            self._on = False
+        self._hub.set_input(self._prefix, Input.DIGITAL, False)
+        self._hub.set_input(self._prefix, Input.ANALOG, False)
+        self._hub.set_linked_power(self._prefix, 0.0)
+        self._on = False
 
     def _set_power(self, value: float) -> None:
         self._ensure_open()
-        with self._hub.transaction():
-            self._level = value
-            if self._on and self._mode != "analog":
-                self._write_level()
+        self._level = value
+        if self._on and self._mode != "analog":
+            self._write_level()
 
     def _set_control_mode(self, mode: ControlMode) -> None:
         self._ensure_open()
@@ -236,16 +234,15 @@ class OxxiusLCXModulator(Modulator):
             raise ValueError(f"{self.id} does not do mixed control")
         if mode == self._mode:
             return
-        with self._hub.transaction():
-            was_on = self._on
-            if was_on:
-                self.off()
-            self._mode = mode
-            if was_on:
-                self.on()
+        was_on = self._on
+        if was_on:
+            self.off()
+        self._mode = mode
+        if was_on:
+            self.on()
 
     def _write_level(self) -> None:
-        """Send the level as a power in mW: the full scale in analog control, where a wire sets the level."""
+        """Link the level as a power in mW: the full scale in analog control, where a wire sets the level."""
         target = self._full_scale if self._mode == "analog" else self._full_scale * self._level / 100
         self._hub.set_linked_power(self._prefix, round(target, 1))
 

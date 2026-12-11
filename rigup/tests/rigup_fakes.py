@@ -84,6 +84,7 @@ class Probe(Device, kind="probe"):
         self.started = threading.Event()
         self.release = threading.Event()
         self.events: list[str] = []
+        self.cancelled = threading.Event()
 
     def _bump(self) -> None:
         self.inside += 1
@@ -159,6 +160,7 @@ class Probe(Device, kind="probe"):
             await asyncio.sleep(10)
         except asyncio.CancelledError:
             self.events.append(f"cancelled on {threading.current_thread().name}")
+            self.cancelled.set()
             raise
 
     @action()

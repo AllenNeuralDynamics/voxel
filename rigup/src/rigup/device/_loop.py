@@ -36,6 +36,7 @@ class DeviceLoop:
         self._close_lock = threading.Lock()
         self._state: Literal["open", "closing", "closed"] = "open"
         self._pending: set[concurrent.futures.Future[Any]] = set()
+        self._controlled = False
         self._thread = threading.Thread(target=self._serve, name=f"device-{name}", daemon=True)
         self._thread.start()
         self._ready.wait()
@@ -57,6 +58,13 @@ class DeviceLoop:
     def closed(self) -> bool:
         """Whether the thread has ended or was left stuck."""
         return self._state == "closed"
+
+    def take_control(self, device_id: str) -> None:
+        """Let 1 controller run this loop. Refused while another one does."""
+        with self._lock:
+            if self._controlled:
+                raise TypeError(f"{device_id} is already taken by a controller: close that controller first")
+            self._controlled = True
 
     def must_hop(self, where: str) -> bool:
         """Whether a call named ``where`` must hop onto this thread: it comes from another device's thread.
@@ -213,14 +221,19 @@ _current = threading.local()
 """``loop`` is set on each device thread to the loop it runs."""
 
 owners: weakref.WeakKeyDictionary[Any, DeviceLoop] = weakref.WeakKeyDictionary()
-"""The loop that owns each taken device. A closed loop stays, so its device stays closed."""
+"""The loop that owns each device, from its build or its controller. A closed loop stays, so its device stays closed."""
+
+_claiming = threading.Lock()
 
 
-def take(device: Any, loop: DeviceLoop) -> None:
-    """Make ``loop`` the owner of ``device``, refusing it while another owner is still open."""
-    if (current := owners.get(device)) is not None and not current.closed:
-        raise TypeError(f"{device.id} is already taken by a controller: close that controller first")
-    owners[device] = loop
+def claim(device: Any) -> DeviceLoop:
+    """The loop a new controller runs ``device`` on: the one it was built on, or a new one."""
+    with _claiming:
+        loop = owners.get(device)
+        if loop is None or loop.closed:
+            loop = owners[device] = DeviceLoop(device.id)
+    loop.take_control(device.id)
+    return loop
 
 
 def hop_target(device: Any, name: str) -> DeviceLoop | None:

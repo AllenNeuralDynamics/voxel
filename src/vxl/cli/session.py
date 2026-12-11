@@ -6,10 +6,9 @@ from pathlib import Path
 from typing import Any
 
 from rigup.config import DeviceConfig, RigConfig
-from rigup.device import Device, DeviceController
+from rigup.device import Device, DeviceController, start_devices
 from vxlib.issues import Problem
 
-from rigup import build_objects
 from vxl._utils.files import load_yaml
 
 
@@ -36,13 +35,12 @@ class Session:
         return self._runner.run(call)
 
     def open(self, device_id: str) -> tuple[list[str], dict[str, Problem]]:
-        """Build a device and its unopened dependencies; open dependencies are passed in as objects."""
-        pending = {name: self._inject(config) for name, config in self._pending(device_id).items()}
-        built, errors = build_objects(pending, Device)
-        self.devices.update(built)
-        for name, device in built.items():
-            self.controllers[name] = device.make_controller()
-        return list(built), dict(errors)
+        """Build a device and its unopened dependencies, each on its own thread, and start them. A constructor can
+        call an open dependency, as a laser reserves its slot on a hub."""
+        controllers, errors = self.run(start_devices(self._pending(device_id), ready=self.devices))
+        self.controllers.update(controllers)
+        self.devices.update({name: controller.device for name, controller in controllers.items()})
+        return list(controllers), errors
 
     def close(self) -> dict[str, Exception]:
         """Close dependents before their dependencies and return failures by UID."""
@@ -70,9 +68,6 @@ class Session:
         visit(device_id)
         return pending
 
-    def _inject(self, config: DeviceConfig) -> DeviceConfig:
-        return config.model_copy(update={"init": _resolve(config.init, self.devices)})
-
 
 async def stop(controller: DeviceController[Any]) -> bool:
     """Attempt every declared failsafe and report operation errors together. Return False when none are declared."""
@@ -91,13 +86,3 @@ def _references(value: Any, configs: Mapping[str, DeviceConfig]) -> set[str]:
     else:
         return {value} if isinstance(value, str) and value in configs else set()
     return {dev_id for item in items for dev_id in _references(item, configs)}
-
-
-def _resolve(value: Any, devices: Mapping[str, Device]) -> Any:
-    if isinstance(value, str):
-        return devices.get(value, value)
-    if isinstance(value, list):
-        return [_resolve(item, devices) for item in value]
-    if isinstance(value, dict):
-        return {key: _resolve(item, devices) for key, item in value.items()}
-    return value

@@ -1,9 +1,27 @@
-"""Shared serial connection for Oxxius L4Cc/L6Cc laser drivers."""
+"""The Oxxius L4cc/L6cc combiner: its serial port, its populated slots, and which device has each.
 
-from collections.abc import Generator
+A slot is addressed by its prefix, ``L1`` to ``L6``: ``L5 ?SP`` asks the laser in slot 5 for its power setpoint. The
+combiner's own settings for a slot carry the slot number instead: ``PL3`` is the power linked to slot 3's modulator,
+``TTL3`` and ``AM3`` its digital and analog inputs.
+
+What the hardware answers, from an L6cc (firmware 1.0.54) with LBX lasers (3.2.30) and an LCX (7.310):
+
+- A setting is echoed as ``KEY=value`` (``CM=40.00``, ``TTL3=1``, ``P=200.0`` for ``PL3``); emission answers ``OK``.
+- An LBX refuses with ``????``; an LCX with ``Bad Command`` or ``Bad query``; an empty slot with ``Not authorized``.
+- An LCX answers ``INF?`` with ``Bad Command``, so it is found by ``?HID``, which gives its serial number.
+- An LCX answers a power command with ``timeout10`` even when it applies it. A reply therefore never confirms a
+  setting: every setter reads the value back.
+- ``CM`` and ``?SC`` both use percent of the nominal current, up to 125 %.
+"""
+
+import re
+import threading
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
+from dataclasses import dataclass
 from enum import StrEnum
 from math import isclose, isfinite
+from time import monotonic, sleep
 from typing import Literal
 
 from rigup.device import Device
@@ -12,9 +30,15 @@ from serial import SerialException
 
 from vxl_drivers.serial import SerialTransport
 
+type Family = Literal["LBX", "LCX"]
+
+_PREFIX = re.compile(r"L[1-6]")
+_REFUSALS = ("????", "bad command", "bad query", "not authorized")
+_ABSENT = "not authorized"
+
 
 class Cmd(StrEnum):
-    """Slot-addressed commands; current setting uses percent of nominal current."""
+    """Settings of the laser in a slot."""
 
     CURRENT_CONTROL = "ACC"
     ANALOG = "AM"
@@ -22,13 +46,13 @@ class Cmd(StrEnum):
     EMISSION = "L"
     CURRENT = "CM"
     POWER = "P"
-    TEMPERATURE_REGULATION = "T"
 
 
 class Query(StrEnum):
-    """Slot-addressed queries; current readback uses mA."""
+    """Readings of the laser in a slot. Currents are in percent of the nominal current, powers in mW."""
 
     MODEL = "INF?"
+    IDENTITY = "?HID"
     CURRENT_CONTROL = "?ACC"
     ANALOG = "?AM"
     DIGITAL = "?TTL"
@@ -38,16 +62,39 @@ class Query(StrEnum):
     MAX_POWER = "?MAXLP"
     POWER = "?P"
     TEMPERATURE = "?BT"
-    TEMPERATURE_REGULATION = "?T"
     FAULT = "?F"
 
 
-class OxxiusCommunicationError(ConnectionError):
-    """A rejected command, invalid reply, or failed readback."""
+class Input(StrEnum):
+    """The combiner's inputs for the modulator of a slot."""
+
+    DIGITAL = "TTL"
+    ANALOG = "AM"
+
+
+class OxxiusError(ConnectionError):
+    """A refused command, a reply that cannot be read, or a setting that did not read back."""
+
+
+@dataclass(frozen=True)
+class Slot:
+    """A populated slot: its prefix, the family of its laser, and the model (LBX) or serial number (LCX)."""
+
+    prefix: str
+    family: Family
+    model: str
+
+    @property
+    def label(self) -> str:
+        return self.model if self.family == "LBX" else f"LCX {self.model}"
 
 
 class OxxiusHub(Device, kind="generic"):
-    """Own the serial connection and exclusive reservations of populated slots."""
+    """Own the combiner's serial port, find its lasers, and give each slot to 1 laser and its modulator to 1
+    modulator.
+
+    Each public method is 1 whole exchange: a query, or a setting and its readback. Once the hub has a controller,
+    the lasers' calls run on the hub's thread, 1 at a time, so they never hold the port while waiting on each other."""
 
     def __init__(
         self,
@@ -63,202 +110,252 @@ class OxxiusHub(Device, kind="generic"):
             raise ValueError("model must be L4cc or L6cc")
         if baud <= 0 or not isfinite(timeout_s) or timeout_s <= 0:
             raise ValueError("baud and timeout must be positive")
-        self._slots = 4 if model == "L4cc" else 6
-        self._models: dict[str, str] = {}
-        self._owners: dict[str, tuple[str, Cmd]] = {}
-        self._modulator_owners: dict[str, str] = {}
-        self._shutdown: set[str] = set()
-        self._closed = False
+        self._port = port
+        self._lock = threading.RLock()
+        self._lasers: dict[str, str] = {}
+        self._modulators: dict[str, str] = {}
         self._faulted = False
+        self._closed = False
         self._transport = SerialTransport(port, baud=baud, timeout=timeout_s)
         try:
             self._transport.ser.write_timeout = timeout_s
             self._transport.drain_input()
-            for slot in range(1, self._slots + 1):
-                prefix = f"L{slot}"
-                reply = self._exchange(f"{prefix} INF?", allow_absent=True)
-                if reply.casefold() != "not authorized":
-                    self._models[prefix] = reply
+            self._slots = self._discover(4 if model == "L4cc" else 6)
         except Exception:
             self._transport.close()
             self._closed = True
             raise
+        self.log.info("Oxxius %s on %s: %s", model, port, self.installed_lasers)
 
-    @contextmanager
-    def transaction(self) -> Generator[None]:
-        """Keep a command and its readbacks together on the shared serial port."""
-        with self._transport.transaction():
-            if self._closed:
-                raise RuntimeError("Oxxius hub is closed")
-            if self._faulted:
-                raise OxxiusCommunicationError("Oxxius reply framing was lost; reconnect the hub")
-            yield
-
-    @property
-    def is_closed(self) -> bool:
-        return self._closed
+    # -- slots and who has them ---------------------------------------------------------------------------------------
 
     @property
     @fact(label="Installed Lasers")
     def installed_lasers(self) -> dict[str, str]:
-        """Slot-to-model mapping discovered at connection time."""
-        return dict(self._models)
+        """Each populated slot and its laser: the model of an LBX, the serial number of an LCX."""
+        return {prefix: slot.label for prefix, slot in self._slots.items()}
 
     @property
     @stream(label="Reserved Lasers")
     def reserved_lasers(self) -> list[str]:
-        with self._transport.transaction():
-            return list(self._owners)
+        with self._lock:
+            return sorted(self._lasers)
 
-    def reserve(self, prefix: str, owner: str, *, family: Literal["LBX", "LCX"]) -> str:
-        """Claim a matching laser and select its documented shutdown command."""
-        prefix = prefix.upper()
-        with self.transaction():
-            if prefix not in self._models or not self._models[prefix].upper().startswith(family):
-                raise ValueError(f"{prefix} is not a discovered {family} laser")
-            if prefix in self._owners:
-                raise ValueError(f"{prefix} is already reserved")
-            stop = Cmd.EMISSION if family == "LBX" else Cmd.TEMPERATURE_REGULATION
-            self._owners[prefix] = (owner, stop)
-        return prefix
+    def reserve(self, prefix: str, owner: str, *, family: Family) -> str:
+        """Give the laser in slot ``prefix`` to ``owner``, if it is of ``family``."""
+        slot = self._slot(prefix, family)
+        with self._lock:
+            if (holder := self._lasers.get(slot.prefix)) is not None:
+                raise ValueError(f"{slot.prefix} already belongs to {holder}")
+            self._lasers[slot.prefix] = owner
+        return slot.prefix
 
     def release(self, prefix: str, owner: str) -> None:
-        """Release after successful borrower shutdown, including after the hub closed."""
-        with self._transport.transaction():
-            if self._owners[prefix][0] != owner:
-                raise ValueError(f"{prefix} is not reserved by {owner}")
-            del self._owners[prefix]
+        with self._lock:
+            if self._lasers.get(prefix) != owner:
+                raise ValueError(f"{prefix} does not belong to {owner}")
+            del self._lasers[prefix]
 
     def reserve_modulator(self, prefix: str, owner: str) -> str:
-        """Claim the linked modulator of an LCX slot; the slot's laser has its own reservation."""
-        prefix = prefix.upper()
-        with self.transaction():
-            if prefix not in self._models or not self._models[prefix].upper().startswith("LCX"):
-                raise ValueError(f"{prefix} is not a discovered LCX laser, so it has no linked modulator")
-            if prefix in self._modulator_owners:
-                raise ValueError(f"The modulator of {prefix} is already reserved")
-            self._modulator_owners[prefix] = owner
-        return prefix
+        """Give the combiner's modulator of an LCX slot to ``owner``; the laser of the slot is reserved apart."""
+        slot = self._slot(prefix, "LCX")
+        with self._lock:
+            if (holder := self._modulators.get(slot.prefix)) is not None:
+                raise ValueError(f"the modulator of {slot.prefix} already belongs to {holder}")
+            self._modulators[slot.prefix] = owner
+        return slot.prefix
 
     def release_modulator(self, prefix: str, owner: str) -> None:
-        """Release after successful borrower shutdown, including after the hub closed."""
-        with self._transport.transaction():
-            if self._modulator_owners.get(prefix) != owner:
-                raise ValueError(f"The modulator of {prefix} is not reserved by {owner}")
-            del self._modulator_owners[prefix]
+        with self._lock:
+            if self._modulators.get(prefix) != owner:
+                raise ValueError(f"the modulator of {prefix} does not belong to {owner}")
+            del self._modulators[prefix]
 
-    def query(self, query: Query, prefix: str) -> str:
-        self._validate_prefix(prefix)
-        return self._exchange(f"{prefix} {query.value}")
+    # -- the laser in a slot ------------------------------------------------------------------------------------------
 
-    def number(self, query: Query, prefix: str) -> float:
-        return self._number(self.query(query, prefix))
+    def query(self, prefix: str, query: Query) -> str:
+        return self._ask(f"{_checked(prefix)} {query}")
 
-    def flag(self, query: Query, prefix: str) -> bool:
-        reply = self.query(query, prefix)
-        if reply not in ("0", "1"):
-            raise OxxiusCommunicationError(f"Expected 0 or 1 for {prefix} {query}, got {reply!r}")
-        return reply == "1"
+    def number(self, prefix: str, query: Query) -> float:
+        return _number(self.query(prefix, query), query)
 
-    def command(self, command: Cmd, value: float, prefix: str) -> None:
-        self._validate_prefix(prefix)
+    def flag(self, prefix: str, query: Query) -> bool:
+        return _flag(self.query(prefix, query), query)
+
+    def flags(self, prefix: str, *queries: Query) -> list[bool]:
+        """Read several flags of 1 slot together."""
+        with self._transaction():
+            return [self.flag(prefix, query) for query in queries]
+
+    def set_number(self, prefix: str, cmd: Cmd, readback: Query, value: float, *, settle_s: float = 1.0) -> None:
+        """Set a number and wait up to ``settle_s`` for it to read back, to the 0.05 the laser keeps."""
         if not isfinite(value):
-            raise ValueError("command value must be finite")
-        self._ack(f"{prefix} {command.value} {value:g}")
+            raise ValueError("a setting must be finite")
+        with self._transaction():
+            self._send(f"{_checked(prefix)} {cmd} {value:g}")
+            self._confirm(lambda: isclose(self.number(prefix, readback), value, abs_tol=0.051), settle_s, cmd, value)
 
-    def set_flag(self, command: Cmd, query: Query, value: bool, prefix: str) -> None:
-        with self.transaction():
-            self.command(command, int(value), prefix)
-            if self.flag(query, prefix) != value:
-                raise OxxiusCommunicationError(f"{prefix} did not establish {command}={int(value)}")
+    def set_flag(self, prefix: str, cmd: Cmd, readback: Query, value: bool) -> None:
+        with self._transaction():
+            self._send(f"{_checked(prefix)} {cmd} {int(value)}")
+            self._confirm(lambda: self.flag(prefix, readback) == value, 1.0, cmd, int(value))
+
+    def emission(self, prefix: str) -> bool:
+        """Whether the laser may emit. An LBX in digital control emits only while its input is high."""
+        return self.flag(prefix, Query.EMISSION)
+
+    def set_emission(self, prefix: str, on: bool) -> None:
+        self.set_flag(prefix, Cmd.EMISSION, Query.EMISSION, on)
+
+    # -- the combiner's modulator of a slot ---------------------------------------------------------------------------
+
+    def input(self, prefix: str, which: Input) -> bool:
+        key = f"{which}{_slot_number(prefix)}"
+        reply = self._ask(f"?{key}")
+        name, _, value = reply.partition("=")
+        if name != key:
+            raise OxxiusError(f"?{key} answered {reply!r}")
+        return _flag(value, key)
+
+    def set_input(self, prefix: str, which: Input, on: bool) -> None:
+        with self._transaction():
+            self._send(f"{which}{_slot_number(prefix)} {int(on)}")
+            self._confirm(lambda: self.input(prefix, which) == on, 1.0, which, int(on))
 
     def linked_power(self, prefix: str) -> float:
-        """Read the linked modulator setpoint in optical mW, not measured output."""
-        self._validate_prefix(prefix)
-        return self._number(self._exchange(f"?PL{prefix[1:]}"))
+        """The power in mW that the combiner lets through the slot's modulator at full scale."""
+        return _number(self._ask(f"?PL{_slot_number(prefix)}"), "?PL")
 
     def set_linked_power(self, prefix: str, value: float) -> None:
-        self._validate_prefix(prefix)
         if not isfinite(value) or value < 0:
             raise ValueError("linked power must be finite and nonnegative")
-        with self.transaction():
-            self._ack(f"PL{prefix[1:]} {value:.1f}")
-            if not isclose(self.linked_power(prefix), value, rel_tol=0, abs_tol=0.051):
-                raise OxxiusCommunicationError("Linked power readback differs from the requested setting")
-
-    def is_enabled(self, prefix: str) -> bool:
-        stop = self._owners[prefix][1]
-        query = Query.EMISSION if stop == Cmd.EMISSION else Query.TEMPERATURE_REGULATION
-        return self.flag(query, prefix)
-
-    def enable(self, prefix: str) -> None:
-        with self.transaction():
-            self.command(self._owners[prefix][1], 1, prefix)
-            if not self.is_enabled(prefix):
-                raise OxxiusCommunicationError(f"{prefix} did not enable its emission permission")
-
-    def disable(self, prefix: str) -> None:
-        """Stop one reserved source and verify its control flag."""
-        if self._closed and prefix in self._shutdown:
-            return
-        with self.transaction():
-            self.command(self._owners[prefix][1], 0, prefix)
-            if self.is_enabled(prefix):
-                raise OxxiusCommunicationError(f"{prefix} did not disable its emission permission")
-
-    def _ack(self, message: str) -> None:
-        reply = self._exchange(message)
-        if reply != "OK":
-            raise OxxiusCommunicationError(f"Expected OK for {message!r}, got {reply!r}")
-
-    def _exchange(self, message: str, *, allow_absent: bool = False) -> str:
-        with self.transaction():
-            try:
-                text = self._write_read(message)
-            except (SerialException, UnicodeError, OxxiusCommunicationError) as error:
-                self._faulted = True
-                raise OxxiusCommunicationError(f"Exchange failed for {message!r}: {error}") from error
-            if not text or text.startswith(("?", "ERR")) or (text.casefold() == "not authorized" and not allow_absent):
-                raise OxxiusCommunicationError(f"Oxxius rejected {message!r}: {text!r}")
-            return text
-
-    def _write_read(self, message: str) -> str:
-        with self._transport.transaction() as port:
-            payload = (message + "\r").encode("ascii")
-            if port.write(payload) != len(payload):
-                raise OxxiusCommunicationError("Incomplete command write")
-            reply = port.read_until(b"\r\n", size=4096)
-            if not reply.endswith(b"\r\n"):
-                raise OxxiusCommunicationError("Incomplete Oxxius reply")
-            return reply[:-2].decode("ascii").strip()
-
-    def _validate_prefix(self, prefix: str) -> None:
-        if prefix not in self._models:
-            raise ValueError(f"Unknown laser slot {prefix!r}")
-
-    @staticmethod
-    def _number(text: str) -> float:
-        try:
-            value = float(text)
-        except ValueError as error:
-            raise OxxiusCommunicationError(f"Expected a numeric reply, got {text!r}") from error
-        if not isfinite(value):
-            raise OxxiusCommunicationError("Oxxius returned a nonfinite number")
-        return value
+        with self._transaction():
+            self._send(f"PL{_slot_number(prefix)} {value:.1f}")
+            self._confirm(lambda: isclose(self.linked_power(prefix), value, abs_tol=0.051), 1.0, "PL", value)
 
     def dispose(self) -> None:
-        """Try every reserved source stop, close the port, and report all failures."""
-        with self._transport.transaction():
+        """Stop every laser still reserved, then close the port. The rig closes the lasers first, so this stops only
+        those whose own close failed."""
+        with self._lock:
             if self._closed:
                 return
             errors: list[Exception] = []
-            for prefix in self._owners:
+            for prefix in list(self._lasers):
                 try:
-                    self.disable(prefix)
-                    self._shutdown.add(prefix)
+                    self.set_emission(prefix, False)
                 except Exception as error:
                     errors.append(error)
-            self._transport.close()
             self._closed = True
-            if errors:
-                raise ExceptionGroup("Oxxius hub shutdown failed", errors)
+            self._transport.close()
+        if errors:
+            raise ExceptionGroup("Oxxius lasers did not all stop", errors)
+
+    # -- the port -----------------------------------------------------------------------------------------------------
+
+    @contextmanager
+    def _transaction(self) -> Generator[None]:
+        """Hold the port for a command and its readbacks. Reentrant on the same thread."""
+        with self._lock, self._transport.transaction():
+            if self._closed:
+                raise OxxiusError(f"the Oxxius hub on {self._port} is closed")
+            if self._faulted:
+                raise OxxiusError(f"replies on {self._port} are out of step: reopen the combiner")
+            yield
+
+    def _exchange(self, message: str) -> str:
+        """Send ``message`` and return its reply line as it came, refusals included. A failed exchange leaves the
+        replies out of step, so the hub refuses every later one."""
+        with self._transaction():
+            payload = f"{message}\r".encode("ascii")
+            try:
+                written = self._transport.ser.write(payload)
+                reply = self._transport.ser.read_until(b"\r\n", size=4096)
+            except SerialException as error:
+                self._faulted = True
+                raise OxxiusError(f"exchange of {message!r} on {self._port} failed: {error}") from error
+            if written != len(payload) or not reply.endswith(b"\r\n"):
+                self._faulted = True
+                raise OxxiusError(f"no whole reply to {message!r} from {self._port}: {reply!r}")
+            try:
+                return reply[:-2].decode("ascii").strip()
+            except UnicodeError:
+                self._faulted = True
+                raise OxxiusError(f"{message!r} answered {reply!r}") from None
+
+    def _ask(self, message: str) -> str:
+        """Send a query and return its value; a refusal or a missing value raises."""
+        reply = self._exchange(message)
+        if _refused(reply) or reply.casefold().startswith("timeout"):
+            raise OxxiusError(f"{message!r} was refused: {reply!r}")
+        return reply
+
+    def _send(self, message: str) -> None:
+        """Send a setting. A refusal raises; any other reply, ``timeout10`` included, leaves it to the readback."""
+        reply = self._exchange(message)
+        if _refused(reply):
+            raise OxxiusError(f"{message!r} was refused: {reply!r}")
+
+    def _confirm(self, check: Callable[[], bool], settle_s: float, what: str, value: float) -> None:
+        deadline = monotonic() + settle_s
+        while not check():
+            if monotonic() >= deadline:
+                raise OxxiusError(f"{what} {value} did not read back within {settle_s} s")
+            sleep(0.05)
+
+    def _discover(self, count: int) -> dict[str, Slot]:
+        """Find the populated slots among the first ``count``. An LBX names its model; an LCX gives its serial."""
+        found: dict[str, Slot] = {}
+        for prefix in (f"L{n}" for n in range(1, count + 1)):
+            reply = self._exchange(f"{prefix} {Query.MODEL}")
+            if reply.casefold() == _ABSENT:
+                continue
+            if reply.upper().startswith("LBX"):
+                found[prefix] = Slot(prefix, "LBX", reply)
+                continue
+            identity = self._exchange(f"{prefix} {Query.IDENTITY}")
+            if _refused(identity):
+                raise OxxiusError(f"{prefix} answers neither {Query.MODEL} ({reply!r}) nor {Query.IDENTITY}")
+            found[prefix] = Slot(prefix, "LCX", identity.removesuffix(".000"))
+        return found
+
+    def _slot(self, prefix: str, family: Family) -> Slot:
+        slot = self._slots.get(prefix.upper())
+        if slot is None:
+            found = ", ".join(f"{s.prefix} {s.label}" for s in self._slots.values()) or "none"
+            raise ValueError(f"{prefix} has no laser (found: {found})")
+        if slot.family != family:
+            raise ValueError(f"{slot.prefix} holds an {slot.family} ({slot.label}), not an {family}")
+        return slot
+
+
+def _refused(reply: str) -> bool:
+    return not reply or reply.casefold() in _REFUSALS or reply.upper().startswith("ERR")
+
+
+def _checked(prefix: str) -> str:
+    if not _PREFIX.fullmatch(prefix):
+        raise ValueError(f"{prefix!r} is not a slot: use L1 to L6")
+    return prefix
+
+
+def _slot_number(prefix: str) -> str:
+    return _checked(prefix)[1:]
+
+
+def _number(text: str, what: str) -> float:
+    try:
+        value = float(text.strip().removesuffix("%"))
+    except ValueError:
+        raise OxxiusError(f"{what} answered {text!r}, not a number") from None
+    if not isfinite(value):
+        raise OxxiusError(f"{what} answered {text!r}")
+    return value
+
+
+def _flag(text: str, what: str) -> bool:
+    if text not in ("0", "1"):
+        raise OxxiusError(f"{what} answered {text!r}, not 0 or 1")
+    return text == "1"
+
+
+__all__ = ["Cmd", "Family", "Input", "OxxiusError", "OxxiusHub", "Query", "Slot"]

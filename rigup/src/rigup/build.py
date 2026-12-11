@@ -164,6 +164,9 @@ def _make[T](component_id: str, cfg: BuildConfig, built: Mapping[str, object], b
         try:
             setattr(obj, name, value)
         except Exception as e:
+            if callable(dispose := getattr(obj, "dispose", None)):
+                with suppress(Exception):
+                    dispose()
             return _problem(
                 component_id,
                 BuildIssueCode.BUILD_DEFAULTS,
@@ -315,18 +318,22 @@ def _topological_layers(cfgs: BuildGroupSpec) -> list[list[list[str]]]:
     return layers
 
 
+type _Maker[T] = Callable[[str, BuildConfig, Mapping[str, object]], T | Problem]
+"""Make 1 object from its id, its config and the objects built so far, or say why it could not."""
+
+
 def _build_group_sync[T](
     group: list[str],
     cfgs: BuildGroupSpec,
     built: Mapping[str, object],
-    base_cls: _BaseClass,
+    make: _Maker[T],
 ) -> list[tuple[str, T | Problem]]:
     # Runs in a worker thread beside other groups, so it only reads ``built``.
     results: list[tuple[str, T | Problem]] = []
     for device_id in group:
         cfg = cfgs[device_id]
         logger.info("Building device: %s (%s)", device_id, cfg.target.rsplit(".", 1)[-1])
-        results.append((device_id, _make(device_id, cfg, built, base_cls)))
+        results.append((device_id, make(device_id, cfg, built)))
     return results
 
 
@@ -346,6 +353,13 @@ async def build_objects_async[T](
     Objects with the same target are built one after another, because drivers often share state that is not thread
     safe. Objects with different targets in the same dependency layer are built at the same time.
     """
+    return await _build_in_layers(cfgs, ready, lambda device_id, cfg, built: _make(device_id, cfg, built, base_cls))
+
+
+async def _build_in_layers[T](
+    cfgs: BuildGroupSpec, ready: Mapping[str, object] | None, make: _Maker[T]
+) -> BuildObjectsResult[T]:
+    """Make the objects with ``make``, layer by layer, as ``build_objects_async`` does."""
     if not cfgs:
         return {}, {}
 
@@ -383,7 +397,7 @@ async def build_objects_async[T](
         _prewarm_parent_modules(valid_configs)
 
         group_results = await asyncio.gather(
-            *(asyncio.to_thread(_build_group_sync, group, cfgs, built, base_cls) for group in valid_groups),
+            *(asyncio.to_thread(_build_group_sync, group, cfgs, built, make) for group in valid_groups),
             return_exceptions=True,
         )
 

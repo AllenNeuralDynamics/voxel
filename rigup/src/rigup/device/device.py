@@ -15,8 +15,8 @@ class Device[T: StrEnum]:
     """A hardware component with a driver, declared as ``class Camera(Device, kind="camera", controller=...)``.
 
     Declarations are checked against the bases at definition: an override keeps an operation's intent and a property's
-    description. Once owned by a controller, driver methods and properties run on the device thread. A call
-    from another managed device is forwarded there. Application code uses a handle."""
+    description. Once it has a thread, from ``start_devices`` or its controller, driver methods and properties run
+    there. A call from another managed device is forwarded there. Application code uses a handle."""
 
     __kind: ClassVar[str] = ""
     __controller_class: ClassVar[type[DeviceController[Any]]] = DeviceController
@@ -49,7 +49,7 @@ class Device[T: StrEnum]:
     def call_soon(self, call: Callable[[], object]) -> None:
         """Schedule ``call`` on this device's thread from any thread, such as a vendor callback thread.
 
-        Before a controller takes the device, ``call`` runs at once."""
+        Before the device has a thread, ``call`` runs at once."""
         if (loop := owners.get(self)) is None:
             call()
         else:

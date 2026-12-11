@@ -3,10 +3,8 @@ import logging
 
 from pydantic import BaseModel
 
-from rigup.build import BuildObjectsResult, build_objects_async
-from rigup.device import DeviceInterface, PropResults, Results
+from rigup.device import DeviceInterface, PropResults, Results, start_devices
 from rigup.device.controller import DeviceController, PublishBytesFn, PublishTypedFn
-from rigup.device.device import Device
 from rigup.node._base import close_each
 from rigup.node._broadcast import pack
 from rigup.node._logs import NodeLogHandler
@@ -129,18 +127,16 @@ class NodeDaemon:
 
     async def _handle_build(self, req: BuildDevicesRequest) -> BuildDevicesResponse:
         await self._close_all_controllers()
-        result: BuildObjectsResult[Device] = await build_objects_async(req.devices, Device, ready=req.parts)
-        built, errors = result
+        controllers, errors = await start_devices(req.devices, ready=req.parts)
 
         built_interfaces: dict[str, DeviceInterface] = {}
-        for device_id, device in built.items():
-            controller = device.make_controller(streaming=req.devices[device_id].streaming)
+        for device_id, controller in controllers.items():
             controller.set_typed_publisher(self._make_typed_publisher(device_id))
             controller.set_bytes_publisher(self._make_bytes_publisher(device_id))
             controller.start_streaming()
             self._controllers[device_id] = controller
             built_interfaces[device_id] = controller.interface
-            self._log.info("Built device %s (%s)", device_id, device.__class__.__name__)
+            self._log.info("Built device %s (%s)", device_id, controller.device.__class__.__name__)
 
         for device_id, err in errors.items():
             self._log.error("Failed to build %s: %s", device_id, err.msg)

@@ -38,7 +38,7 @@ operating-system drivers, and vendor runtimes.
 | Cobolt Skyra                     | `vxl_drivers.lasers.skyra.hub.SkyraHub`               | Serial support included                                    |
 | [TOPTICA iBeam smart laser]      | `vxl_drivers.lasers.ibeam.IBeamSmartLaser`            | Serial support included                                    |
 | Vortran Stradus laser            | `vxl_drivers.lasers.stradus.StradusLaser`             | Serial support included                                    |
-| Oxxius combiner                  | `vxl_drivers.lasers.oxxius.hub.OxxiusHub`             | Serial support included                                    |
+| [Oxxius combiner]                | `vxl_drivers.lasers.oxxius.hub.OxxiusHub`             | Serial support included                                    |
 | Oxxius LBX laser                 | `vxl_drivers.lasers.oxxius.lbx.OxxiusLBXLaser`        | Serial support included                                    |
 | Oxxius LCX laser                 | `vxl_drivers.lasers.oxxius.lcx.OxxiusLCXLaser`        | Serial support included                                    |
 | Oxxius LCX linked modulator      | `vxl_drivers.lasers.oxxius.lcx.OxxiusLCXModulator`    | The modulator of an LCX slot of an `OxxiusHub`             |
@@ -46,6 +46,7 @@ operating-system drivers, and vendor runtimes.
 | MPDS line, as a modulator        | `vxl_drivers.modulators.mpds.modulator.MPDSModulator` | One RF line of an `MPDSHub`                                |
 
 [TOPTICA iBeam smart laser]: ../../../drivers/src/vxl_drivers/lasers/ibeam/README.md
+[Oxxius combiner]: ../../../drivers/src/vxl_drivers/lasers/oxxius/README.md
 
 ### Power meters
 

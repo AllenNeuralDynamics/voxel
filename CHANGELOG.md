@@ -48,10 +48,14 @@ The format follows https://keepachangelog.com/en/1.1.0/, and the versions follow
   and that the disks have room for the run.
 - `VOXEL_HOME` moves the whole Voxel folder; a machine-wide RAM budget is shared by the processes on 1 computer.
 - ome-zarr-writer: a writer can drop whole batches when every slot is busy, and reports the dropped frames.
+- rigup: `start_devices` builds each device on the thread that later runs it, so a constructor can call a device that
+  is already started. Nodes and `vxl devices` use it.
 
 ### Drivers
 
 - **TOPTICA iBeam smart laser:** Added serial power and emission control, with TTL gating on heads fitted with the pulse option.
+- **Oxxius L4cc/L6cc combiner:** LBX lasers with calibrated digital control, LCX lasers found by serial number, and
+  the LCX modulator through the combiner's `TTL<n>`/`AM<n>`/`PL<n>`. An LBX no longer takes `nominal_current_ma`.
 - **Hamamatsu Camera:** Rewrote the driver with a new DCAM-API 4 binding, expanded readout and trigger controls,
   and dropped-frame reporting. Tested full-frame 8-, 12-, and 16-bit acquisition on an ORCA-Flash4.0 V3
   (C13440-20CU) over USB 3.
@@ -84,3 +88,4 @@ The format follows https://keepachangelog.com/en/1.1.0/, and the versions follow
 ### Fixed
 
 - A missing AWS access key or secret key in a profile now gives a clear error.
+- rigup: a device whose config `defaults` cannot be set is now closed, so it no longer keeps its port or its hub slot.

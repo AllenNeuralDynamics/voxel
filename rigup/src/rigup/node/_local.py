@@ -6,9 +6,8 @@ from typing import Any, Final, overload
 from pydantic import BaseModel
 from vxlib.lifecycle import Teardown
 
-from rigup.build import BuildObjectsResult, build_objects_async
 from rigup.component import Part
-from rigup.device import DeviceInterface, OperationRequest, PropResults, Result, Results
+from rigup.device import DeviceInterface, OperationRequest, PropResults, Result, Results, start_devices
 from rigup.device.controller import DeviceController, StreamCallback
 from rigup.device.device import Device
 from rigup.device.handle import Adapter, DeviceHandle
@@ -103,12 +102,10 @@ class LocalNode(Node):
         self, devices: DevicesConfig, parts: Mapping[str, Part] | None = None
     ) -> DevicesBuildResult:
         await self.close_all_devices()
-        result: BuildObjectsResult[Device] = await build_objects_async(devices, Device, ready=parts)
-        built, errors = result[0], dict(result[1])
+        controllers, errors = await start_devices(devices, ready=parts)
 
         handles: dict[str, DeviceHandle] = {}
-        for device_id, device in built.items():
-            controller = device.make_controller(streaming=devices[device_id].streaming)
+        for device_id, controller in controllers.items():
             handle: DeviceHandle = DeviceHandle(LocalAdapter(controller))
             if (problem := await first_read(handle)) is not None:
                 errors[device_id] = problem

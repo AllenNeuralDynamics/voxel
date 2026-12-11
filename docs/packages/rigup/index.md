@@ -32,7 +32,7 @@ Application code works through handles rather than calling drivers directly. Thi
 
 - The same calls control in-process, subprocess, and remote devices.
 - Operations, properties, constraints, and presentation metadata come from the driver and are represented by validated models.
-- Each device has one thread. A synchronous driver call runs to completion on it; an async driver operation can let other calls run while it waits.
+- Each device has one thread, from the moment it is built: its constructor, its config defaults and every later call run there. A synchronous driver call runs to completion on it; an async driver operation can let other calls run while it waits.
 - Streamed observations update one cache of the latest successful values, shared by typed handle views and subscribers.
 - After `Rig.open()`, callers can use the devices that built and inspect the problems of the others by device ID.
 
@@ -175,7 +175,7 @@ Successful property reads, writes, and stream observations enter `handle.props.c
 
 ## Composed Devices
 
-A device that receives other devices through `init` borrows them: rigup owns their lifecycle. A call from the composed device to a device it was given runs on the given device's thread and waits for it; calls from a thread that belongs to no device are refused. Shared hardware locks can serialize transactions, but they do not coordinate a composition's saved settings with direct writes to its components.
+A device that receives other devices through `init` borrows them: rigup owns their lifecycle. A call from the composed device to a device it was given runs on the given device's thread and waits for it; calls from a thread that belongs to no device are refused. A constructor may call the devices it was given, as a laser reserves its slot on a hub; the call runs on the given device's thread like any other. Shared hardware locks can serialize transactions, but they do not coordinate a composition's saved settings with direct writes to its components.
 
 A node closes devices in the reverse of the order it built them, so a composition closes before the components it was given.
 

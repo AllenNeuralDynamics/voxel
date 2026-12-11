@@ -12,7 +12,7 @@ if TYPE_CHECKING:
 from rigup.interface import Operation, OperationParamsError, StreamTier, bind_operations, describe_properties
 
 from ._checks import check_device_class, check_pairing
-from ._loop import DeviceLoop, take
+from ._loop import claim
 from ._protocol import DeviceInterface, OperationRequest, PropModel, PropResults, Result, Results
 
 # Typed events let subscribers receive the model and serialize on demand; schemaless streams go out as raw bytes.
@@ -44,12 +44,7 @@ class DeviceController[D: "Device"]:
         self._publish_typed_fn: PublishTypedFn | None = None
         self._publish_bytes_fn: PublishBytesFn | None = None
         check_pairing(type(device), type(self))
-        self._device_loop = DeviceLoop(device.id)
-        try:
-            take(device, self._device_loop)
-        except TypeError:
-            self._device_loop.close()
-            raise
+        self._device_loop = claim(device)
         self.log = logging.getLogger(f"{device.id}.{self.__class__.__name__}")
 
         device_operations = bind_operations(device)

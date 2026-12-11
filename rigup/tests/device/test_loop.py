@@ -144,7 +144,8 @@ async def test_cancelling_a_call_cancels_the_device_task(take: Callable[[Probe],
 
     with pytest.raises(asyncio.CancelledError):
         await call
-    await controller.execute("bump", times=1)  # the cancellation has run once this call returns
+    # The device task handles the cancel on a later turn of its loop, so a call made now could run before it.
+    assert await asyncio.to_thread(probe.cancelled.wait, 2)
     assert probe.events == ["cancelled on device-probe"]
 
 
