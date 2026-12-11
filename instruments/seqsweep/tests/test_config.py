@@ -10,7 +10,7 @@ from seqsweep.seqsweep_config_model import SeqSweepSystemConfig
 ACS = {"target": "seqsweep.devices.scan_controller.simulated.SimulatedScanController"}
 Z = {
     "target": "seqsweep.devices.z_stage.simulated.SimulatedZStage",
-    "init": {"limits_um": [3000, 7000], "park_um": 7000},
+    "init": {"limits_um": [3000, 7000], "park_um": 7000, "settle_s": 0, "motion_timeout_s": 60},
 }
 CONFIGS = Path(__file__).parents[1] / "configs" / "defaults"
 

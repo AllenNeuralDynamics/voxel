@@ -9,7 +9,7 @@ PARK = 7000.0
 
 
 def _stage(**overrides: object) -> SimulatedZStage:
-    settings = {"limits_um": LIMITS, "park_um": PARK, **overrides}
+    settings = {"limits_um": LIMITS, "park_um": PARK, "settle_s": 0.0, "motion_timeout_s": 60.0, **overrides}
     return SimulatedZStage("z", **settings)  # type: ignore[arg-type]
 
 
@@ -88,3 +88,11 @@ def test_abort_is_safe_when_idle():
 def test_unusable_settings_are_refused_at_construction(overrides: dict[str, object], message: str):
     with pytest.raises(ValueError, match=message):
         _stage(**overrides)
+
+
+@pytest.mark.parametrize("name", ["settle_s", "motion_timeout_s"])
+def test_settle_time_and_timeout_have_no_default(name: str):
+    settings = {"limits_um": LIMITS, "park_um": PARK, "settle_s": 0.0, "motion_timeout_s": 60.0}
+    del settings[name]
+    with pytest.raises(TypeError, match=name):
+        SimulatedZStage("z", **settings)  # type: ignore[arg-type]
