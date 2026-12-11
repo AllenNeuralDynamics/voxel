@@ -85,7 +85,9 @@ def test_every_strip_is_scanned_at_every_z_plane_then_z_is_parked(monkeypatch: p
     status, motion = run_job(JOB, events)
     assert status["status"] == "finished", status["error"]
     z_moves = [z for kind, *rest in motion if kind == "z" for z in rest]
-    assert z_moves == [7000] + [5000, 4500, 4000] * 2 + [7000]  # park first, 2 strips of 3 planes, park at the end
+    assert z_moves == [7000] + [5000, 5500, 6000] * 2 + [
+        7000
+    ]  # park first, 2 strips of 3 planes going up, park at the end
 
 
 def test_xy_moves_before_z_for_each_plane_and_z_is_parked_before_xy_homes(monkeypatch: pytest.MonkeyPatch):
@@ -133,8 +135,8 @@ def start_job(job: dict[str, Any]) -> None:
     [
         {"base_z_um": 2999.0, "num_z_planes": 1, "z_step_um": 0},  # the only plane is too close to the sample
         {"base_z_um": 7001.0, "num_z_planes": 1, "z_step_um": 0},  # and too far
-        {"base_z_um": 3500.0, "num_z_planes": 3, "z_step_um": 500},  # the last plane (2500) is too close
-        {"base_z_um": 7500.0, "num_z_planes": 2, "z_step_um": 500},  # the first plane is too far
+        {"base_z_um": 6500.0, "num_z_planes": 3, "z_step_um": 500},  # the last plane (7500) is too far
+        {"base_z_um": 2500.0, "num_z_planes": 2, "z_step_um": 500},  # the first plane (2500) is too close
     ],
 )
 def test_a_job_with_a_plane_outside_the_z_limits_is_refused_before_anything_moves(
@@ -151,7 +153,8 @@ def test_a_job_with_a_plane_outside_the_z_limits_is_refused_before_anything_move
     "z_plane",
     [
         {"base_z_um": 7000.0, "num_z_planes": 1, "z_step_um": 0},  # the travel maximum itself
-        {"base_z_um": 3500.0, "num_z_planes": 2, "z_step_um": 500},  # the last plane is the safe minimum
+        {"base_z_um": 3000.0, "num_z_planes": 2, "z_step_um": 500},  # the first plane is the safe minimum
+        {"base_z_um": 6500.0, "num_z_planes": 2, "z_step_um": 500},  # the last plane is the travel maximum
     ],
 )
 def test_planes_on_the_z_limits_are_accepted(monkeypatch: pytest.MonkeyPatch, z_plane: dict[str, Any]):

@@ -194,7 +194,7 @@ class SeqSweep:
                 f"scan {job.scan_start_mm:g}..{job.scan_end_mm:g} mm is outside scan_safe_range_mm "
                 f"[{low_mm:g}, {high_mm:g}]"
             )
-        # The planes descend from base_z_um, so only the first and the last can be out of range
+        # The planes ascend from base_z_um, so only the first and the last can be out of range
         z_planes = job.z_positions_um
         outside = [z for z in (z_planes[0], z_planes[-1]) if not z_limits.min_um <= z <= z_limits.max_um]
         if outside:
