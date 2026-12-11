@@ -237,6 +237,9 @@ class SeqSweep:
                         + strip * derived.tdi_image_width_um / 1000
                     )
                     # One pass per Z plane: the stage ends each pass at the far end, so XY is re-positioned every time
+                    # TODO: park Z and await it before every XY move below (between planes, strips and chambers).
+                    # For now Z is parked only before and after the whole scan, and nothing tracks Z between strips.
+                    # To be written when the Z scan with the Z topology is completed.
                     for plane, z_um in enumerate(job.z_positions_um):
                         # Go to the start of the lead-in, as the scan buffer's run_start: the margin sits before the
                         # imaged range, at X0 going forward and at X_end going reverse (snake)
