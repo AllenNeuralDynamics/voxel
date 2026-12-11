@@ -1,7 +1,7 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
   import DocsHeader from '$lib/DocsHeader.svelte';
-  import { Badge, Button, LinkChip, Spinner, toast } from '@voxel/kit';
+  import { Avatar, Badge, Button, LinkChip, Spinner, toast } from '@voxel/kit';
   import { wavelengthToColor } from '@voxel/kit/colors';
   import { reportFailure } from '@voxel/kit/failures';
   import { Check, CircleAlert, DotsSpinner, Square, TriangleAlert } from '@voxel/kit/icons';
@@ -22,6 +22,10 @@
     { tone: 'danger', text: 'Faulted' }
   ] as const;
   const WAVELENGTHS = [405, 488, 561, 640];
+  const AVATAR_TONES = ['hue', 'neutral', 'inverse'] as const;
+  const AVATAR_SIZES = ['sm', 'md', 'lg'] as const;
+  // Each name gets its own hue from `nameToColor`
+  const PEOPLE = ['Akira Sato', 'Jane Doe', 'Kwame Mensah', 'Tomás Ruiz', 'Élodie Dupont'];
   const here = resolve('/packages/voxel-kit/status');
 
   // A small dot in the color of each level. It uses the solid color, because the text color looks dull that small.
@@ -62,6 +66,38 @@
           <td class={styles.td}>
             <span class="flex flex-wrap items-center gap-3">
               {#each BADGES as { tone, text } (tone)}<Badge {tone}>{text}</Badge>{/each}
+            </span>
+          </td>
+        </tr>
+        <tr>
+          <th scope="row" class="{styles.td} text-sm font-normal text-fg-muted">Avatar tones</th>
+          <td class={styles.td}>
+            <span class="flex flex-wrap items-center gap-x-7 gap-y-2">
+              {#each AVATAR_TONES as tone (tone)}
+                <span class="inline-flex items-center gap-2"
+                  ><Avatar name="Maria Ortega" {tone} /><code class={styles.code}>{tone}</code></span
+                >
+              {/each}
+            </span>
+          </td>
+        </tr>
+        <tr>
+          <th scope="row" class="{styles.td} text-sm font-normal text-fg-muted">Avatar sizes</th>
+          <td class={styles.td}>
+            <span class="flex flex-wrap items-center gap-x-7 gap-y-2">
+              {#each AVATAR_SIZES as size (size)}
+                <span class="inline-flex items-center gap-2"
+                  ><Avatar name="Maria Ortega" {size} /><code class={styles.code}>{size}</code></span
+                >
+              {/each}
+            </span>
+          </td>
+        </tr>
+        <tr>
+          <th scope="row" class="{styles.td} text-sm font-normal text-fg-muted">Avatar hues</th>
+          <td class={styles.td}>
+            <span class="flex flex-wrap items-center gap-2">
+              {#each PEOPLE as name (name)}<Avatar {name} title={name} />{/each}
             </span>
           </td>
         </tr>

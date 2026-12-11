@@ -1,3 +1,4 @@
+export { default as Avatar } from './display/Avatar.svelte';
 export { default as Badge } from './display/Badge.svelte';
 export { default as Checkbox } from './controls/bool/Checkbox.svelte';
 export { default as Switch } from './controls/bool/Switch.svelte';

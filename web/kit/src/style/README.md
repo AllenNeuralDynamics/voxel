@@ -192,6 +192,8 @@ Each family sets 6 tokens, where `X` is the family name:
 - Data colors can share a hue with a family, because they show only in plots, maps and the axes.
 - Plot lines in the sync view do not use tokens. Lasers and cameras take their hue from the wavelength. Filters, the
   stage and waveforms use a fixed set for each mode.
+- An `Avatar` with the `hue` tone does not use tokens. `nameToColor` in `colors.ts` gives each name 1 of 12 hues, the
+  same for a name every time, with white initials.
 - Other marks use the neutral tokens. A selection and the minimap viewport box are `--fg`. Routing lines and plan
   tasks are `--fg-muted`. Grid tiles use the line, tint and control fill tokens.
 - Text and marks on the stage map or on a camera image use the `halo` utility from `surfaces.css`: a soft edge in

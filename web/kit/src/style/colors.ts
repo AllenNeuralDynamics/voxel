@@ -122,6 +122,17 @@ export function wavelengthToColor(wavelength: number | undefined): string {
 }
 
 /**
+ * A person's color, from their name: 1 of 12 hues 30° apart, all at the same lightness and chroma, so white text reads
+ * at about 5:1 on each. The same name always gets the same color. Independent of theme.
+ */
+export function nameToColor(name: string): string {
+  // FNV-1a over the code points. The top byte picks the hue: the low bits mix poorly for short names.
+  let hash = 0x811c9dc5;
+  for (const char of name.trim()) hash = Math.imul(hash ^ (char.codePointAt(0) ?? 0), 0x01000193) >>> 0;
+  return `oklch(0.5 0.1 ${((hash >>> 24) % 12) * 30 + 25})`;
+}
+
+/**
  * Blend a six-digit RGB color toward gray in light mode or white in dark mode. An amount of 0 keeps the input
  * color and 1 gives the target gray or white.
  */
