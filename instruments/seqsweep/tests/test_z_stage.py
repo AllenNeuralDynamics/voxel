@@ -25,6 +25,7 @@ def test_stage_exposes_its_settings():
     assert stage.motion_timeout_s == 30.0
 
 
+# Starts parked and not moving
 def test_stage_starts_parked_and_not_moving():
     stage = _stage()
     assert stage.position_um == PARK
