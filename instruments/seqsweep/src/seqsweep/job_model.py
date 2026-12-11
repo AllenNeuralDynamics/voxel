@@ -82,9 +82,25 @@ class ScanJob(FrozenModel):
         description="Distance from a chamber's step position to its first strip, along the step axis (across the scan)",
     )
     line_rate_hz: float = Field(gt=0, description="Camera line rate; stage speed = line rate x pixel size")
+    base_z_um: float = Field(description="Z of the first (top) plane; 0 is toward the sample, larger retracts")
+    num_z_planes: int = Field(default=1, ge=1, description="Z planes imaged at each strip")
+    z_step_um: float = Field(
+        default=0.0, ge=0, description="Distance between planes; each plane is this far closer to the sample"
+    )
 
     @model_validator(mode="after")
     def _check_scan_range(self) -> Self:
         if self.scan_start_mm >= self.scan_end_mm:
             raise ValueError("scan_start_mm must be below scan_end_mm")
         return self
+
+    @model_validator(mode="after")
+    def _check_z_stack(self) -> Self:
+        if self.num_z_planes > 1 and self.z_step_um == 0:
+            raise ValueError("a Z stack (num_z_planes > 1) needs a positive z_step_um")
+        return self
+
+    @property
+    def z_positions_um(self) -> list[float]:
+        """Z of each plane, in order: from base_z_um downwards, toward the sample."""
+        return [self.base_z_um - i * self.z_step_um for i in range(self.num_z_planes)]
