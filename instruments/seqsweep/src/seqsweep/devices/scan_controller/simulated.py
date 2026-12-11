@@ -8,7 +8,7 @@ from .base import AxisStatus, ScanController, StageStatus, XYPosition
 
 
 class SimulatedScanController(ScanController):
-    """Timer-only scan controller: a pass lasts its configured duration times ``time_scale``.
+    """Timer-only scan controller: a pass lasts ``time_scale`` seconds.
 
     Moves are instant: the stage position is tracked so the stage test calls give sensible answers,
     but there is no travel time and no limit check.
@@ -58,7 +58,7 @@ class SimulatedScanController(ScanController):
     def run(self, direction: ScanDirection) -> None:
         if self._pass is None:
             raise RuntimeError("configure() must be called before run()")
-        time.sleep(1)
+        time.sleep(self._time_scale)
         config, derived = self._pass
         # Like the real buffer: the pass ends at the far end of the lead-out; the step axis stays where it is
         if direction is ScanDirection.REVERSE:
