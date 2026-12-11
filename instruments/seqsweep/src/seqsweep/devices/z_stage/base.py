@@ -1,0 +1,115 @@
+"""Z stage: positions the sample plane for each Z-stack plane.
+
+On the BARSeq rig this is the PI C-414 Z stage. Z is in um, with 0 toward the sample and larger values retracting.
+Z only moves between passes, never during one.
+
+Abstract contract: a subclass must implement every abstract method below or it cannot be built.
+"""
+
+import logging
+from abc import ABC, abstractmethod
+
+from pydantic import BaseModel
+from rigup.device import Device
+from rigup.interface import action, fact, failsafe, stream
+
+
+class ZLimits(BaseModel, frozen=True):
+    """The Z range a move may target, in um."""
+
+    min_um: float
+    max_um: float
+
+
+class ZStage(Device, ABC, kind="z_stage"):
+    """Vendor-neutral Z stage with a safe range.
+
+    ``ABC`` is listed explicitly: rigup's ``Device`` is a plain class, so without it
+    ``@abstractmethod`` is not enforced.
+    """
+
+    def __init__(
+        self,
+        device_id: str,
+        *,
+        limits_um: tuple[float, float],
+        park_um: float,
+        settle_s: float = 0.0,
+        motion_timeout_s: float = 60.0,
+    ) -> None:
+        super().__init__(device_id)
+        low_um, high_um = limits_um
+        if low_um >= high_um:
+            raise ValueError("limits_um must be [min, max]")
+        if not low_um <= park_um <= high_um:
+            raise ValueError(f"park_um {park_um:g} is outside limits_um [{low_um:g}, {high_um:g}]")
+        if settle_s < 0:
+            raise ValueError("settle_s must not be negative")
+        if motion_timeout_s <= 0:
+            raise ValueError("motion_timeout_s must be positive")
+        self.log = logging.getLogger(__name__ + "." + self.__class__.__name__)
+        self._limits = ZLimits(min_um=low_um, max_um=high_um)
+        self._park_um = park_um
+        self._settle_s = settle_s
+        self._motion_timeout_s = motion_timeout_s
+
+    @property
+    @fact(label="Z limits", desc="Range a move may target: the safe minimum to the travel maximum", units="um")
+    def limits_um(self) -> ZLimits:
+        return self._limits
+
+    @property
+    @fact(label="Park position", desc="Retracted position the stage returns to before closing", units="um")
+    def park_um(self) -> float:
+        return self._park_um
+
+    @property
+    @fact(label="Settle time", desc="Wait after a move reaches its target before imaging", units="s")
+    def settle_s(self) -> float:
+        return self._settle_s
+
+    @property
+    @fact(label="Motion timeout", desc="Give up waiting for a move to end after this many seconds", units="s")
+    def motion_timeout_s(self) -> float:
+        return self._motion_timeout_s
+
+    def _check_in_limits(self, z_um: float) -> None:
+        """Raise ``ValueError`` if ``z_um`` is outside ``limits_um``; subclasses call it before every move."""
+        if not self._limits.min_um <= z_um <= self._limits.max_um:
+            raise ValueError(f"Z {z_um:g} um is outside the limits [{self._limits.min_um:g}, {self._limits.max_um:g}]")
+
+    @staticmethod
+    def _check_velocity(velocity_mm_s: float | None) -> None:
+        """Raise ``ValueError`` if a given speed is not positive; subclasses call it before every move."""
+        if velocity_mm_s is not None and velocity_mm_s <= 0:
+            raise ValueError(f"velocity_mm_s must be positive, got {velocity_mm_s:g}")
+
+    @property
+    @abstractmethod
+    @stream("fast", label="Position", desc="Feedback position", units="um")
+    def position_um(self) -> float:
+        """Current Z feedback position."""
+
+    @property
+    @abstractmethod
+    @stream("fast", label="Moving", desc="Whether the stage is still travelling to its target")
+    def is_moving(self) -> bool:
+        """True until the stage is on target."""
+
+    @action(label="Move To", desc="Move to an absolute Z in um; returns once the move has started")
+    @abstractmethod
+    def move_abs(self, z_um: float, velocity_mm_s: float | None = None) -> None:
+        """Start the move at ``velocity_mm_s`` (``None``: the stage's current speed).
+
+        Raises ``ValueError`` outside ``limits_um`` or for a speed that is not positive.
+        """
+
+    @action(label="Park", desc="Move to the park position; returns once the move has started")
+    def park(self) -> None:
+        """Start the move to ``park_um``."""
+        self.move_abs(self._park_um)
+
+    @failsafe(label="Abort", desc="Stop the stage where it is")
+    @abstractmethod
+    def abort(self) -> None:
+        """Halt motion; must be safe when idle."""
