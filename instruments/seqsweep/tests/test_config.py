@@ -106,3 +106,22 @@ def test_shipped_defaults_set_the_z_stage_timing_explicitly(name: str):
     z_init = rig["devices"][rig["z_stage"]]["init"]
     assert z_init["settle_s"] >= 0
     assert z_init["motion_timeout_s"] > 0
+
+
+def _simulated_data() -> dict:
+    return yaml.safe_load((CONFIGS / "seqsweep_simulated" / "default.yml").read_text())
+
+
+def test_the_router_server_ports_must_be_in_the_config():
+    data = _simulated_data()
+    del data["router_server_kwargs"]
+    with pytest.raises(ValidationError, match="router_server_kwargs"):
+        SeqSweepSystemConfig(**data, logging={"version": 1})
+
+
+@pytest.mark.parametrize("port", ["rpc_port", "broadcast_port"])
+def test_each_router_server_port_must_be_in_the_config(port: str):
+    data = _simulated_data()
+    del data["router_server_kwargs"][port]
+    with pytest.raises(ValidationError, match=port):
+        SeqSweepSystemConfig(**data, logging={"version": 1})
