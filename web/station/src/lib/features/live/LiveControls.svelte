@@ -8,10 +8,10 @@
   import { Quantity } from '$lib/core/utils/quantity';
   import { LightMap } from '$lib/features/devices/light-map';
   import ChannelDisplayMenu from '$lib/features/live-view/ChannelDisplayMenu.svelte';
-  import { Button, Checkbox, Choice, RadioBar, Ruler, Slider, Tooltip } from '@voxel/kit';
+  import { Button, Checkbox, Choice, NumberBox, RadioBar, Ruler, Slider, Tooltip } from '@voxel/kit';
   import { cn } from '@voxel/kit/cn';
   import { displayName } from '@voxel/kit/format';
-  import { Zap } from '@voxel/kit/icons';
+  import { Link, Zap } from '@voxel/kit/icons';
 
   import { type ChannelSection, LiveControlsLayout } from './live-controls';
   import type { PageLink } from './live-dock.svelte';
@@ -43,6 +43,10 @@
   const chosen = $derived(wanted ?? showing);
   // A run uses all the channels.
   const locked = $derived(spim?.acquisition !== undefined);
+
+  /** What the device reports, while it differs from the setting. */
+  const differs = (reading: number | undefined, target: number | undefined): number | undefined =>
+    reading !== undefined && target !== undefined && reading !== target ? reading : undefined;
 
   const groups = $derived(
     [
@@ -143,11 +147,11 @@
   {/if}
 {/snippet}
 
-<!-- The frame of every device row: its name, then the control and the reading of its kind. -->
-{#snippet row(id: string, control: Snippet, reading: Snippet, label?: Snippet, faint = !reached.has(id))}
+<!-- The frame of every device row: its name, then the control and the side text of its kind. -->
+{#snippet row(id: string, control: Snippet, label?: Snippet, faint = !reached.has(id), follows?: string, hint?: string)}
   <div
     class={cn(
-      'grid h-ui-sm grid-cols-[clamp(8rem,30%,12rem)_minmax(0,1fr)_6.5rem] items-center gap-2 px-2.5 text-sm not-last:mb-1',
+      'grid h-ui-sm grid-cols-[minmax(7rem,min(45%,16rem))_minmax(8rem,1fr)_6.5rem] items-center gap-2 px-2.5 text-sm not-last:mb-1.5',
       faint && 'opacity-50'
     )}
   >
@@ -156,10 +160,19 @@
     {:else}
       {@const wire = instrument?.wires.into(id)[0]}
       <span class="flex min-w-0 items-center gap-1">
-        <a
-          {...pageLink(`devices/${encodeURIComponent(id)}`)}
-          class="truncate text-fg-muted hover:text-fg hover:underline">{id}</a
-        >
+        <!-- A hint, such as the band of the filter in use, shows in the name's tooltip. -->
+        <Tooltip.Root delayDuration={100} disabled={!hint}>
+          <Tooltip.Trigger>
+            {#snippet child({ props })}
+              <a
+                {...props}
+                {...pageLink(`devices/${encodeURIComponent(id)}`)}
+                class="truncate text-fg-muted hover:text-fg hover:underline">{id}</a
+              >
+            {/snippet}
+          </Tooltip.Trigger>
+          <Tooltip.Content side="top">{hint}</Tooltip.Content>
+        </Tooltip.Root>
         {#if wire}
           <Tooltip.Root delayDuration={100}>
             <Tooltip.Trigger>
@@ -177,10 +190,21 @@
             </Tooltip.Content>
           </Tooltip.Root>
         {/if}
+        {#if follows}
+          <Tooltip.Root delayDuration={100}>
+            <Tooltip.Trigger>
+              {#snippet child({ props })}
+                <span {...props} class="shrink-0 text-fg-faint" role="img" aria-label={follows}
+                  ><Link class="size-[0.625rem]" /></span
+                >
+              {/snippet}
+            </Tooltip.Trigger>
+            <Tooltip.Content side="top">{follows}</Tooltip.Content>
+          </Tooltip.Root>
+        {/if}
       </span>
     {/if}
-    <span class="flex min-w-0 items-center">{@render control()}</span>
-    <span class="truncate text-right text-fg-muted tabular-nums">{@render reading()}</span>
+    <span class="col-span-2 grid min-w-0 grid-cols-subgrid items-center">{@render control()}</span>
   </div>
 {/snippet}
 
@@ -190,29 +214,35 @@
   {@const value = power ? powerOf(power) : undefined}
   {#snippet control()}
     {#if signal}
-      <span class="truncate text-fg-muted">{MODES[signal]}</span>
+      <span class="col-span-2 truncate text-fg-muted">{MODES[signal]}</span>
     {:else if value !== undefined && light.powerRange}
+      {@const step = light.prop<number>('power')?.step ?? 0.1}
+      {@const set = (next: number) =>
+        session?.powerMode === 'dim' ? session.setDimPower(id, next) : session?.setPower(id, next)}
       <Slider
         aria-label="{id} power"
         {value}
         min={light.powerRange[0]}
         max={light.powerRange[1]}
-        step={light.prop<number>('power')?.step ?? 0.1}
+        {step}
         disabled={locked}
-        class="w-full"
-        onChange={(next) =>
-          session?.powerMode === 'dim' ? session.setDimPower(id, next) : session?.setPower(id, next)}
+        class="w-full min-w-0"
+        onChange={set}
       />
+      {@render numberBox(
+        `${id} power`,
+        value,
+        light.powerUnit,
+        light.powerRange,
+        step,
+        set,
+        signal ? undefined : differs(light.power, value)
+      )}
     {:else}
-      <span class="text-fg-faint">Not set</span>
+      <span class="col-span-2 text-fg-faint">Not set</span>
     {/if}
   {/snippet}
-  {#snippet reading()}
-    {#if !signal && light.power !== undefined}
-      {light.power} {light.powerUnit}
-    {/if}
-  {/snippet}
-  {@render row(id, control, reading)}
+  {@render row(id, control)}
 {/snippet}
 
 {#snippet axisRow(id: string, axis: LinearAxis)}
@@ -226,15 +256,20 @@
         max={axis.limits[1]}
         step={axis.prop<number>('position')?.step ?? 1}
         disabled={locked}
-        class="w-full"
+        class="w-full min-w-0"
         onChange={(next) => axis.moveTo(next)}
       />
+      {@render numberBox(
+        `${id} position`,
+        axis.position,
+        axis.positionUnit,
+        axis.limits,
+        axis.prop<number>('position')?.step ?? 1,
+        (next) => axis.moveTo(next)
+      )}
     {/if}
   {/snippet}
-  {#snippet reading()}
-    {#if axis.position !== undefined}{axis.position} {axis.positionUnit}{/if}
-  {/snippet}
-  {@render row(id, control, reading)}
+  {@render row(id, control)}
 {/snippet}
 
 {#snippet slotsRow(id: string, slots: DiscreteAxis)}
@@ -248,20 +283,47 @@
         expected={typeof expected === 'string' ? expected : null}
         options={slots.labels}
         disabled={locked}
-        class="w-full"
+        class="col-span-2 w-full"
         onChange={(label) => slots.moveTo(label)}
       />
     {/if}
   {/snippet}
-  {#snippet reading()}
-    {#if rule && typeof rule === 'object'}Follows {rule.axis.toUpperCase()}{:else}{bandOf(slots.position)}{/if}
-  {/snippet}
-  {@render row(id, control, reading)}
+  {@const follows = rule && typeof rule === 'object' ? `Follows ${rule.axis.toUpperCase()}` : undefined}
+  {@const band = bandOf(slots.position)}
+  {@render row(id, control, undefined, !reached.has(id), follows, band && `${slots.position} (${band})`)}
+{/snippet}
+
+<!-- The number to type, next to its slider or ruler. Enter or leaving the box sends it; Esc puts the old one back. -->
+{#snippet numberBox(
+  label: string,
+  value: number,
+  unit: string | undefined,
+  range: readonly number[],
+  step: number | undefined,
+  onChange: (next: number) => unknown,
+  reported?: number
+)}
+  {@const limits = `${Math.min(...range)}–${Math.max(...range)} ${unit ?? ''}`.trim()}
+  <!-- A reading that differs from the setting outlines the box in amber; its tooltip names the reading. -->
+  <span class="contents" data-problem={reported !== undefined ? 'warning' : undefined}>
+    <NumberBox
+      aria-label={label}
+      {value}
+      min={Math.min(...range)}
+      max={Math.max(...range)}
+      {step}
+      suffix={unit}
+      disabled={locked}
+      title={reported !== undefined ? `Reported ${reported} ${unit ?? ''} · limits ${limits}` : limits}
+      class="w-full"
+      {onChange}
+    />
+  </span>
 {/snippet}
 
 {#snippet plainRow(id: string)}
   {#snippet nothing()}{/snippet}
-  {@render row(id, nothing, nothing)}
+  {@render row(id, nothing)}
 {/snippet}
 
 <!-- 1 number of a timeline, named by the knob; it links to the generator that plays it. -->
@@ -284,17 +346,24 @@
         max={Math.max(...now.bounds)}
         step={now.step ?? undefined}
         disabled={locked}
-        class="w-full"
+        class="w-full min-w-0"
         onChange={(next) => session?.setTuningKnob(knob.generator, knob.wire, knob.field, next)}
       />
+      {@render numberBox(
+        knob.label,
+        now.value,
+        now.unit,
+        [Math.min(...now.bounds), Math.max(...now.bounds)],
+        now.step ?? undefined,
+        (next) => session?.setTuningKnob(knob.generator, knob.wire, knob.field, next)
+      )}
     {:else}
-      <span class="truncate text-fg-faint" title={now && 'reason' in now ? now.reason : undefined}>Not available</span>
+      <span class="col-span-2 truncate text-fg-faint" title={now && 'reason' in now ? now.reason : undefined}
+        >Not available</span
+      >
     {/if}
   {/snippet}
-  {#snippet reading()}
-    {#if now && 'value' in now}{now.value} {now.unit}{/if}
-  {/snippet}
-  {@render row(knob.generator, control, reading, label, false)}
+  {@render row(knob.generator, control, label, false)}
 {/snippet}
 
 <!-- The only place that picks a device's kind. -->

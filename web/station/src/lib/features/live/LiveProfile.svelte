@@ -114,7 +114,7 @@
         class="min-h-0"
         panes={{
           image: { horizontal: { min: 30 }, vertical: { min: 15 } },
-          settings: { horizontal: { min: 28, default: 32, max: 48 }, vertical: { min: 12 } }
+          settings: { horizontal: { min: 32, default: 32, max: 48 }, vertical: { min: 12 } }
         }}
         persist="live-profile"
         bind:controls
