@@ -98,3 +98,11 @@ def test_problems_reports_every_missing_role_at_once():
 def test_z_stage_is_required():
     with pytest.raises(ValidationError, match="z_stage"):
         SeqSweepConfig(devices={"acs": ACS, "z": Z}, scan_controller="acs")  # type: ignore[call-arg]
+
+
+@pytest.mark.parametrize("name", ["seqsweep", "seqsweep_simulated"])
+def test_shipped_defaults_set_the_z_stage_timing_explicitly(name: str):
+    rig = yaml.safe_load((CONFIGS / name / "default.yml").read_text())["rig"]
+    z_init = rig["devices"][rig["z_stage"]]["init"]
+    assert z_init["settle_s"] >= 0
+    assert z_init["motion_timeout_s"] > 0

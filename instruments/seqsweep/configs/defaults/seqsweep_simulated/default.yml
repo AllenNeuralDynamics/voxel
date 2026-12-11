@@ -53,6 +53,8 @@ rig:
       init:
         limits_um: [3000, 7000]  # [safe minimum, travel maximum]; 0 is toward the sample
         park_um: 7000  # retracted
+        settle_s: 0.0  # wait after a move before imaging; tune on the real stage
+        motion_timeout_s: 60  # give up waiting for a move to end; the travel is 7 mm, so a move takes seconds
   scan_controller: acs
   z_stage: z
   # TODO: nodes (WS2/WS3 cameras over tcp://), cameras, lasers roles

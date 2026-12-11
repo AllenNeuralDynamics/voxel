@@ -12,8 +12,8 @@ class SimulatedZStage(ZStage):
         *,
         limits_um: tuple[float, float],
         park_um: float,
-        settle_s: float = 0.0,
-        motion_timeout_s: float = 60.0,
+        settle_s: float,
+        motion_timeout_s: float,
     ) -> None:
         super().__init__(
             device_id, limits_um=limits_um, park_um=park_um, settle_s=settle_s, motion_timeout_s=motion_timeout_s
