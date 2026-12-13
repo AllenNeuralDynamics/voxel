@@ -290,13 +290,13 @@ class SeqSweep:
         On a timeout the unresponsive device may still be moving; that is logged, not raised.
         """
         try:
-            async with asyncio.timeout(self.config.abort_timeout_s):
+            async with asyncio.timeout(self.config.rig.abort_timeout_s):
                 results = await asyncio.gather(
                     self._hal.scan_controller.abort(), self._hal.z_stage.abort(), return_exceptions=True
                 )
         except TimeoutError:
             self.log.exception(
-                "A device did not answer the abort within %g s; it may still be active", self.config.abort_timeout_s
+                "A device did not answer the abort within %g s; it may still be active", self.config.rig.abort_timeout_s
             )
             return
         for result in results:

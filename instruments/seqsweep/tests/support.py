@@ -22,7 +22,10 @@ def make_rig(
     z_stage: str = "z",
     acs_init: dict | None = None,
     z_init: dict | None = None,
+    abort_timeout_s: float | None = None,
 ) -> SeqSweepConfig:
+    """The rig; ``abort_timeout_s`` is left to its default unless given."""
+    extra = {} if abort_timeout_s is None else {"abort_timeout_s": abort_timeout_s}
     return SeqSweepConfig(
         devices={
             "acs": {"target": ACS_TARGET, "init": {**ACS_INIT, **(acs_init or {})}},
@@ -30,10 +33,9 @@ def make_rig(
         },
         scan_controller=scan_controller,
         z_stage=z_stage,
+        **extra,
     )
 
 
-def make_config(rig: SeqSweepConfig, abort_timeout_s: float | None = None) -> SeqSweepInstrumentConfig:
-    """The instrument config; ``abort_timeout_s`` is left to its default unless given."""
-    extra = {} if abort_timeout_s is None else {"abort_timeout_s": abort_timeout_s}
-    return SeqSweepInstrumentConfig(rig=rig, default=DEFAULTS, **extra)
+def make_config(rig: SeqSweepConfig) -> SeqSweepInstrumentConfig:
+    return SeqSweepInstrumentConfig(rig=rig, default=DEFAULTS)

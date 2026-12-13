@@ -90,12 +90,6 @@ class SeqSweepInstrumentConfig(BaseModel):
         description="The installation: rigup devices and nodes, plus the role each device plays"
     )
     default: SeqSweepInstrumentDefaults = Field(description="Baseline run settings")
-    # TODO: measure on the instrument how long the ACS abort takes; 5 s is a guess
-    abort_timeout_s: float = Field(
-        default=5.0,
-        gt=0,
-        description="Longest to wait for the scan controller and the Z stage to abort; an abort moves nothing",
-    )
 
 
 class SeqSweepSystemConfig(SeqSweepInstrumentConfig, validate_assignment=True):

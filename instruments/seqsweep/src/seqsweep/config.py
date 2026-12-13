@@ -20,6 +20,12 @@ class SeqSweepConfig(RigConfig, frozen=True):
 
     scan_controller: DeviceId = Field(description="ID of the scan controller in the rig")
     z_stage: DeviceId = Field(description="ID of the Z stage in the rig")
+    # TODO: measure on the instrument how long the ACS abort takes; 5 s is a guess
+    abort_timeout_s: float = Field(
+        default=5.0,
+        gt=0,
+        description="Longest to wait for the scan controller and the Z stage to abort; an abort moves nothing",
+    )
     # TODO: roles for the cameras and lasers, once each is a device.
     # TODO: stage (x, y, z -> device), as in Voxel's InstrumentConfig. Needs the ACS split into axis devices, or a
     #       HAL that accepts a combined scan controller (ask Walter).

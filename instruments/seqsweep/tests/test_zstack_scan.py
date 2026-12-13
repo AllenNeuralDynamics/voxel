@@ -271,7 +271,7 @@ def test_a_hung_abort_does_not_stop_the_other_abort_or_the_shutdown(monkeypatch:
     monkeypatch.setattr(SimulatedScanController, "abort", hanging_xy_abort)
 
     async def run() -> None:
-        seqsweep = SeqSweep(make_config(make_rig(acs_init={"time_scale": 0.5}), abort_timeout_s=0.05))
+        seqsweep = SeqSweep(make_config(make_rig(acs_init={"time_scale": 0.5}, abort_timeout_s=0.05)))
         await seqsweep.open()
         await seqsweep.start_acquisition(JOB)
         await asyncio.sleep(0.2)  # inside the first pass

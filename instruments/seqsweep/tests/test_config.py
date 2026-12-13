@@ -7,6 +7,8 @@ from seqsweep.codes import ConfigIssueCode
 from seqsweep.config import SeqSweepConfig
 from seqsweep.seqsweep_config_model import SeqSweepSystemConfig
 
+from .support import make_rig
+
 ACS = {"target": "seqsweep.devices.scan_controller.simulated.SimulatedScanController"}
 Z = {
     "target": "seqsweep.devices.z_stage.simulated.SimulatedZStage",
@@ -127,14 +129,15 @@ def test_each_router_server_port_must_be_in_the_config(port: str):
         SeqSweepSystemConfig(**data, logging={"version": 1})
 
 
-def test_the_abort_timeout_defaults_to_five_seconds_and_can_be_set():
+def test_the_abort_timeout_is_a_rig_setting_that_defaults_to_five_seconds_and_can_be_set():
     data = _simulated_data()
-    assert "abort_timeout_s" not in data  # the shipped configs leave it to the default
-    assert SeqSweepSystemConfig(**data, logging={"version": 1}).abort_timeout_s == 5.0
-    assert SeqSweepSystemConfig(**data, abort_timeout_s=2.5, logging={"version": 1}).abort_timeout_s == 2.5
+    assert "abort_timeout_s" not in data["rig"]  # the shipped configs leave it to the default
+    assert SeqSweepSystemConfig(**data, logging={"version": 1}).rig.abort_timeout_s == 5.0
+    assert make_rig().abort_timeout_s == 5.0
+    assert make_rig(abort_timeout_s=2.5).abort_timeout_s == 2.5
 
 
 @pytest.mark.parametrize("value", [0, -1.0])
 def test_the_abort_timeout_must_be_positive(value: float):
     with pytest.raises(ValidationError, match="abort_timeout_s"):
-        SeqSweepSystemConfig(**_simulated_data(), abort_timeout_s=value, logging={"version": 1})
+        make_rig(abort_timeout_s=value)
