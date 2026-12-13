@@ -6,6 +6,8 @@ from seqsweep.devices.z_stage.simulated import SimulatedZStage
 
 LIMITS = (3000.0, 7000.0)  # safe minimum to travel maximum, in um; 0 is toward the sample
 PARK = 7000.0
+INF = float("inf")
+NAN = float("nan")
 
 
 def _stage(**overrides: object) -> SimulatedZStage:
@@ -84,6 +86,15 @@ def test_abort_is_safe_when_idle():
         ({"park_um": 2000.0}, "outside limits_um"),
         ({"settle_s": -0.1}, "settle_s must not be negative"),
         ({"motion_timeout_s": 0.0}, "motion_timeout_s must be positive"),
+        ({"limits_um": (0.0, INF)}, "limits_um must be finite"),  # no upper limit would protect nothing
+        ({"limits_um": (-INF, 7000.0)}, "limits_um must be finite"),
+        ({"limits_um": (NAN, 7000.0)}, "limits_um must be finite"),
+        ({"limits_um": (3000.0, NAN)}, "limits_um must be finite"),
+        ({"settle_s": INF}, "settle_s must not be negative and must be finite"),
+        ({"settle_s": NAN}, "settle_s must not be negative and must be finite"),
+        ({"motion_timeout_s": INF}, "motion_timeout_s must be positive and finite"),
+        ({"motion_timeout_s": -INF}, "motion_timeout_s must be positive and finite"),
+        ({"motion_timeout_s": NAN}, "motion_timeout_s must be positive and finite"),  # a deadline that cannot expire
     ],
 )
 def test_unusable_settings_are_refused_at_construction(overrides: dict[str, object], message: str):

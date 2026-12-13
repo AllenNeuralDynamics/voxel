@@ -7,6 +7,7 @@ Abstract contract: a subclass must implement every abstract method below or it c
 """
 
 import logging
+import math
 from abc import ABC, abstractmethod
 
 from pydantic import BaseModel
@@ -39,14 +40,16 @@ class ZStage(Device, ABC, kind="z_stage"):
     ) -> None:
         super().__init__(device_id)
         low_um, high_um = limits_um
+        if not (math.isfinite(low_um) and math.isfinite(high_um)):
+            raise ValueError("limits_um must be finite")  # an infinite limit would protect nothing
         if low_um >= high_um:
             raise ValueError("limits_um must be [min, max]")
         if not low_um <= park_um <= high_um:
             raise ValueError(f"park_um {park_um:g} is outside limits_um [{low_um:g}, {high_um:g}]")
-        if settle_s < 0:
-            raise ValueError("settle_s must not be negative")
-        if motion_timeout_s <= 0:
-            raise ValueError("motion_timeout_s must be positive")
+        if not 0 <= settle_s < math.inf:  # also rejects NaN, which passes every ordinary comparison
+            raise ValueError("settle_s must not be negative and must be finite")
+        if not 0 < motion_timeout_s < math.inf:  # a NaN or infinite timeout would never expire on a stuck stage
+            raise ValueError("motion_timeout_s must be positive and finite")
         self.log = logging.getLogger(__name__ + "." + self.__class__.__name__)
         self._limits = ZLimits(min_um=low_um, max_um=high_um)
         self._park_um = park_um
