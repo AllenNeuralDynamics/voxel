@@ -284,12 +284,24 @@ class SeqSweep:
             await self._abort_motion()  # the stages and the laser must not stay active after a failed job
 
     async def _abort_motion(self) -> None:
-        """Abort the scan controller and the Z stage; each is attempted even if the other fails."""
-        for name, abort in (("scan controller", self._hal.scan_controller.abort), ("Z stage", self._hal.z_stage.abort)):
-            try:
-                await abort()
-            except Exception:
-                self.log.exception("Abort of the %s after the scan also failed", name)
+        """Abort the scan controller and the Z stage at once, waiting at most ``abort_timeout_s`` for them.
+
+        Each is attempted even if the other fails or never answers, so a dead device cannot block the shutdown.
+        On a timeout the unresponsive device may still be moving; that is logged, not raised.
+        """
+        try:
+            async with asyncio.timeout(self.config.abort_timeout_s):
+                results = await asyncio.gather(
+                    self._hal.scan_controller.abort(), self._hal.z_stage.abort(), return_exceptions=True
+                )
+        except TimeoutError:
+            self.log.exception(
+                "A device did not answer the abort within %g s; it may still be active", self.config.abort_timeout_s
+            )
+            return
+        for result in results:
+            if isinstance(result, BaseException):
+                self.log.error("Abort failed", exc_info=result)  # the traceback shows which device
 
     async def resume_run(self) -> None:
         """Continue a paused or failed job from its next pass."""

@@ -125,3 +125,16 @@ def test_each_router_server_port_must_be_in_the_config(port: str):
     del data["router_server_kwargs"][port]
     with pytest.raises(ValidationError, match=port):
         SeqSweepSystemConfig(**data, logging={"version": 1})
+
+
+def test_the_abort_timeout_defaults_to_five_seconds_and_can_be_set():
+    data = _simulated_data()
+    assert "abort_timeout_s" not in data  # the shipped configs leave it to the default
+    assert SeqSweepSystemConfig(**data, logging={"version": 1}).abort_timeout_s == 5.0
+    assert SeqSweepSystemConfig(**data, abort_timeout_s=2.5, logging={"version": 1}).abort_timeout_s == 2.5
+
+
+@pytest.mark.parametrize("value", [0, -1.0])
+def test_the_abort_timeout_must_be_positive(value: float):
+    with pytest.raises(ValidationError, match="abort_timeout_s"):
+        SeqSweepSystemConfig(**_simulated_data(), abort_timeout_s=value, logging={"version": 1})

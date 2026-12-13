@@ -33,5 +33,7 @@ def make_rig(
     )
 
 
-def make_config(rig: SeqSweepConfig) -> SeqSweepInstrumentConfig:
-    return SeqSweepInstrumentConfig(rig=rig, default=DEFAULTS)
+def make_config(rig: SeqSweepConfig, abort_timeout_s: float | None = None) -> SeqSweepInstrumentConfig:
+    """The instrument config; ``abort_timeout_s`` is left to its default unless given."""
+    extra = {} if abort_timeout_s is None else {"abort_timeout_s": abort_timeout_s}
+    return SeqSweepInstrumentConfig(rig=rig, default=DEFAULTS, **extra)
