@@ -145,7 +145,7 @@ def test_two_overlapping_starts_launch_only_one_scan(monkeypatch: pytest.MonkeyP
     results, homes = asyncio.run(run())
     refused = [r for r in results if isinstance(r, RuntimeError)]
     assert len(refused) == 1
-    assert "already running" in str(refused[0])
+    assert "busy" in str(refused[0])
     assert homes == 2  # one scan homes before and after; two scans would home four times
 
 
@@ -301,3 +301,34 @@ def test_a_failing_abort_does_not_stop_the_other_abort_or_hide_the_pass_error(mo
     status, motion = run_job(JOB, events)
     assert status["error"] == "pass failed"  # the abort error is logged, not raised over the pass error
     assert {event for event in motion if event[0] == "abort"} == {("abort", "xy"), ("abort", "z")}
+
+
+def test_new_work_is_refused_while_close_is_shutting_down(monkeypatch: pytest.MonkeyPatch):
+    record_motion(monkeypatch)
+    park_may_finish = threading.Event()
+    z_move_abs = SimulatedZStage.move_abs
+
+    def slow_z_move_abs(self, z_um, velocity_mm_s=None):
+        park_may_finish.wait(5)  # close() is held here, parking Z
+        z_move_abs(self, z_um, velocity_mm_s)
+
+    monkeypatch.setattr(SimulatedZStage, "move_abs", slow_z_move_abs)
+
+    async def run() -> SeqSweep:
+        seqsweep = SeqSweep(make_config(make_rig(acs_init=FAST)))
+        await seqsweep.open()
+        closing = asyncio.create_task(seqsweep.close())
+        try:
+            await asyncio.sleep(0.1)  # close() is now parking Z
+            with pytest.raises(RuntimeError, match="busy"):
+                await seqsweep.start_acquisition(JOB)
+            with pytest.raises(RuntimeError, match="busy"):
+                await seqsweep.stage_move_abs(150.0, 200.0)
+        finally:
+            park_may_finish.set()
+            await closing
+        return seqsweep
+
+    seqsweep = asyncio.run(run())
+    assert seqsweep._scan_task is not None
+    assert seqsweep._scan_task.done()  # the only task is the shutdown, so no scan was launched

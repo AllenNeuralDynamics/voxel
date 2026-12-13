@@ -47,6 +47,12 @@ class SeqSweep:
         if self._scan_task is not None:
             self._scan_task.cancel()
             await asyncio.gather(self._scan_task, return_exceptions=True)  # let it abort the stages first
+        # The shutdown takes the scan slot (no await since the line above): until it ends, a start or a stage move
+        # sees a busy task and is refused, so nothing can race with the park, the home and the rig teardown.
+        self._scan_task = asyncio.create_task(self._shutdown())
+        await self._scan_task
+
+    async def _shutdown(self) -> None:
         await self._safe_shutdown()
         # TODO: switch the lasers off before closing (the ACS controller already disables the laser output)
         await self._hal.close()
@@ -76,10 +82,10 @@ class SeqSweep:
         """
         scan_job = ScanJob.model_validate(job or {})
         z_limits = await self._hal.z_stage.limits_um.get()
-        # Check after the read, which suspends: another start may have launched a scan meanwhile. Nothing suspends
-        # from here to create_task, so this check holds and the one scan stays tracked (close() can stop it).
+        # Check after the read, which suspends: another start may have launched a scan, or close() begun, meanwhile.
+        # Nothing suspends from here to create_task, so this check holds and the one scan stays tracked.
         if self._scan_task is not None and not self._scan_task.done():
-            raise RuntimeError("a scan is already running")
+            raise RuntimeError("busy: a scan or a shutdown is in progress")
         self._check_job(scan_job, z_limits)
         self._derived = self.derive_scan(self._pass_config(scan_job))
         self._log_derived(scan_job.name, self._derived)
@@ -93,7 +99,7 @@ class SeqSweep:
         # TODO: the RuntimeError currently propagates to the RPC client and breaks it.
         # Return the error message in the RPC reply instead (or catch it client-side).
         if self._scan_task is not None and not self._scan_task.done():
-            raise RuntimeError("the stage cannot be moved during the acquisition")
+            raise RuntimeError("the stage cannot be moved while busy: a scan or a shutdown is in progress")
 
     async def stage_move_abs(self, x_mm: float, y_mm: float) -> None:
         """Move the stage to an absolute (X, Y) position in mm; returns once the move has started."""
