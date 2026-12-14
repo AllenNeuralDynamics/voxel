@@ -56,6 +56,9 @@ class SeqSweep:
         if scan is not None:
             scan.cancel()
             await asyncio.gather(scan, return_exceptions=True)  # let it abort the stages first
+        # TODO: bound the park and home with a timeout, and always attempt hal.close(), so a device whose thread is
+        #       blocked (e.g. after an abort that timed out) cannot stall the shutdown. Needs a measured shutdown
+        #       time and a way to close a stuck device.
         await self._safe_shutdown()
         # TODO: switch the lasers off before closing (the ACS controller already disables the laser output)
         await self._hal.close()
