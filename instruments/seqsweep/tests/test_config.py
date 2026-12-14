@@ -137,7 +137,7 @@ def test_the_abort_timeout_is_a_rig_setting_that_defaults_to_five_seconds_and_ca
     assert make_rig(abort_timeout_s=2.5).abort_timeout_s == 2.5
 
 
-@pytest.mark.parametrize("value", [0, -1.0])
-def test_the_abort_timeout_must_be_positive(value: float):
+@pytest.mark.parametrize("value", [0, -1.0, float("inf"), float("nan")])
+def test_the_abort_timeout_must_be_positive_and_finite(value: float):
     with pytest.raises(ValidationError, match="abort_timeout_s"):
         make_rig(abort_timeout_s=value)

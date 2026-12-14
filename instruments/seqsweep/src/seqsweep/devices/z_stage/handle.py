@@ -1,7 +1,6 @@
 """Typed Z-stage handle backed by the shared device-property cache."""
 
 import asyncio
-import time
 
 from pydantic import TypeAdapter
 from rigup.device import DeviceHandle
@@ -38,11 +37,12 @@ class ZStageHandle(DeviceHandle[ZStage]):
         ``timeout_s`` None: use the stage's ``motion_timeout_s``. Raises ``TimeoutError`` if the move does not end.
         """
         timeout_s = await self.motion_timeout_s.get() if timeout_s is None else timeout_s
-        deadline = time.monotonic() + timeout_s
-        while await self.is_moving.get():
-            if time.monotonic() > deadline:
-                raise TimeoutError(f"Z move did not end within {timeout_s:g} s")
-            await asyncio.sleep(_POLL_INTERVAL_S)
+        try:
+            async with asyncio.timeout(timeout_s):  # also bounds a status read that never answers
+                while await self.is_moving.get():  # noqa: ASYNC110 - the stage offers only is_moving to poll
+                    await asyncio.sleep(_POLL_INTERVAL_S)
+        except TimeoutError as error:
+            raise TimeoutError(f"Z move did not end within {timeout_s:g} s") from error
         await asyncio.sleep(await self.settle_s.get())
 
     async def abort(self) -> None:

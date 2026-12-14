@@ -1,5 +1,6 @@
 import asyncio
 import inspect
+import threading
 import time
 
 import pytest
@@ -193,3 +194,27 @@ def test_z_stage_await_movement_times_out_when_the_move_does_not_end(monkeypatch
 
     with pytest.raises(TimeoutError, match="did not end"):
         asyncio.run(run())
+
+
+def test_z_stage_await_movement_times_out_even_when_the_status_read_hangs(monkeypatch: pytest.MonkeyPatch):
+    release = threading.Event()
+
+    def hanging_is_moving(_self) -> bool:
+        release.wait(5)  # a stage that does not answer
+        return True
+
+    monkeypatch.setattr(SimulatedZStage, "is_moving", property(hanging_is_moving))
+
+    async def run() -> float:
+        hal = HAL(make_rig())
+        await hal.open()
+        start = time.monotonic()
+        try:
+            with pytest.raises(TimeoutError, match="did not end"):
+                await hal.z_stage.await_movement(timeout_s=0.2)
+            return time.monotonic() - start
+        finally:
+            release.set()
+            await hal.close()
+
+    assert asyncio.run(run()) < 2  # the deadline held, instead of waiting for the read

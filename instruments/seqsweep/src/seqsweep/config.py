@@ -24,6 +24,7 @@ class SeqSweepConfig(RigConfig, frozen=True):
     abort_timeout_s: float = Field(
         default=5.0,
         gt=0,
+        allow_inf_nan=False,
         description="Longest to wait for the scan controller and the Z stage to abort; an abort moves nothing",
     )
     # TODO: roles for the cameras and lasers, once each is a device.
