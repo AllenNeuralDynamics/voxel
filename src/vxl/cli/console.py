@@ -1,8 +1,11 @@
 """`vxl devices` as a Python shell: Python's plain interactive shell (`code`), with the rig's devices in it.
 
 Each device of the rig is a Python name: its properties read and set as attributes, its operations are methods. The
-shell's own tools are under 1 name, `rig`: they act on the rig's devices."""
+shell's own tools are under 1 name, `rig`: they act on the rig's devices.
 
+The devices of a rig file, opened on demand, plus stopping and closing."""
+
+import asyncio
 import builtins
 import code
 import contextlib
@@ -13,32 +16,121 @@ import rlcompleter
 import sys
 import time
 import traceback
-from collections.abc import Generator
+from collections.abc import Coroutine, Generator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any, override
+from typing import TYPE_CHECKING, Any, override
 
-from rich.console import Console, Group
+from rich.console import Group
 from rich.live import Live
-from rich.logging import RichHandler
 from rich.padding import Padding
 from rich.text import Text
 from rich_toolkit import RichToolkit
-from rigup.config import DeviceConfig
-from rigup.device import DeviceController
+from rigup.config import DeviceConfig, RigConfig
+from rigup.device import DeviceController, start_devices
+from vxl_core.files import load_yaml
+from vxl_core.machine import cache_dir
+from vxlib.issues import Problem, describe_chain, error_chain
 
-from vxl.settings import voxel_home
+from vxl.cli import kit
+from vxl.cli.kit import BLUE, GRAY, CommandError, grid, out, yaml_text
+from vxl.cli.logging import configure_logging
 
-from .kit import display
-from .kit.display import out, yaml_text
-from .kit.style import BLUE, GRAY, grid
-from .session import Session, stop
+if TYPE_CHECKING:
+    import rigup.device
 
 try:
     import readline
 except ImportError:  # Windows
     readline = None
+
+
+# === The session: the devices of a rig file ===
+
+
+def load_configs(path: Path) -> dict[str, DeviceConfig]:
+    """Collect device declarations from the rig and all its nodes. The shell opens selected devices locally."""
+    data = load_yaml(path) or {}
+    rig = RigConfig.model_validate({key: data[key] for key in ("devices", "nodes") if key in data})
+    configs = rig.all_devices
+    if not configs:
+        raise ValueError(f"No devices found in {path}")
+    return configs
+
+
+class Session:
+    """Open devices on demand in the shell process and reuse their dependencies across commands."""
+
+    def __init__(self, configs: dict[str, DeviceConfig]) -> None:
+        self.configs = configs
+        self.devices: dict[str, rigup.device.Device] = {}
+        self.controllers: dict[str, DeviceController[Any]] = {}
+        self._runner = asyncio.Runner()
+
+    def run[R](self, call: Coroutine[Any, Any, R]) -> R:
+        return self._runner.run(call)
+
+    def open(self, device_id: str) -> tuple[list[str], dict[str, Problem]]:
+        """Build a device and its unopened dependencies, each on its own thread, and start them. A constructor can
+        call an open dependency, as a laser reserves its slot on a hub."""
+        controllers, errors = self.run(start_devices(self._pending(device_id), ready=self.devices))
+        self.controllers.update(controllers)
+        self.devices.update({name: controller.device for name, controller in controllers.items()})
+        return list(controllers), errors
+
+    def close(self) -> dict[str, Exception]:
+        """Close dependents before their dependencies and return failures by UID."""
+        errors: dict[str, Exception] = {}
+        for device_id, controller in reversed(self.controllers.items()):
+            try:
+                self.run(controller.close())
+            except Exception as error:
+                errors[device_id] = error
+        self._runner.close()
+        return errors
+
+    def _pending(self, device_id: str) -> dict[str, DeviceConfig]:
+        pending: dict[str, DeviceConfig] = {}
+
+        def visit(name: str) -> None:
+            if name in pending or name in self.devices:
+                return
+            if name not in self.configs:
+                raise ValueError(f"Unknown device {name!r}")
+            pending[name] = self.configs[name]
+            for dependency in _references(self.configs[name].init, self.configs):
+                visit(dependency)
+
+        visit(device_id)
+        return pending
+
+
+def _said(problem: Problem) -> str:
+    """A problem as 1 line for the shell, with the chain of its cause."""
+    return f"{problem.msg} Cause: {describe_chain(problem.cause)}" if problem.cause else problem.msg
+
+
+async def stop(controller: DeviceController[Any]) -> bool:
+    """Attempt every declared failsafe and report operation errors together. Return False when none are declared."""
+    names = [name for name, info in controller.interface.operations.items() if info.intent == "failsafe"]
+    errors = [error for name in names if (error := (await controller.execute(name)).error) is not None]
+    if errors:
+        raise RuntimeError("; ".join(describe_chain(error) for error in errors))
+    return bool(names)
+
+
+def _references(value: Any, configs: Mapping[str, DeviceConfig]) -> set[str]:
+    if isinstance(value, list):
+        items = value
+    elif isinstance(value, dict):
+        items = value.values()
+    else:
+        return {value} if isinstance(value, str) and value in configs else set()
+    return {dev_id for item in items for dev_id in _references(item, configs)}
+
+
+# === The shell ===
 
 
 class Devices:
@@ -54,7 +146,7 @@ class Devices:
                 self.ui.print(f"Opened {', '.join(opened)}", mark="done")
             if errors:
                 raise RuntimeError(
-                    "; ".join(f"could not open {name}: {problem.msg}" for name, problem in errors.items())
+                    "; ".join(f"could not open {name}: {_said(problem)}" for name, problem in errors.items())
                 )
         return self.session.controllers[device_id]
 
@@ -94,8 +186,7 @@ class Device:
         model = self._devices.run(controller.get_props(name))[name].unwrap()
         if problem := out_of_range(value, model):
             raise ValueError(f"{value} is {problem}; limits: {limits_of(model)}")
-        if error := self._devices.run(controller.set_props(**{name: value}))[name].error:
-            raise ValueError(error)
+        self._devices.run(controller.set_props(**{name: value}))[name].unwrap()
 
     def __dir__(self) -> list[str]:  # what Tab completes after "camera."
         interface = self._devices.controller(self._id).interface
@@ -121,7 +212,7 @@ class Device:
             rows.add_row(Text("Properties:", style=heading), "", "")
             for name, info in props.items():
                 if (error := results[name].error) is not None:
-                    rows.add_row(f"  {name}", Text(error, style="red"), "")
+                    rows.add_row(f"  {name}", Text(describe_chain(error), style="red"), "")
                     continue
                 model = results[name].unwrap()
                 value = yaml_text(model.value, inline=True) + (f" {info.units}" if info.units else "")
@@ -263,7 +354,7 @@ class Rig:
 def python_shell(ui: RichToolkit, configs: dict[str, DeviceConfig], title: str, opening: list[str]) -> None:
     """Runs Python's plain shell with the rig's devices in it, until exit() or Ctrl+D; then the devices close. Each
     device is a name (when its id is a Python name), and `rig` holds the tools."""
-    configure_logging(ui.console)
+    configure_logging(ui.console, logging.WARNING)  # the devices' warnings and errors, above the prompt
     session = Session(configs)
     devices = Devices(ui, session)
     rig = Rig(devices)
@@ -281,16 +372,16 @@ def python_shell(ui: RichToolkit, configs: dict[str, DeviceConfig], title: str, 
                 detail=f'Run rig.devices["{left_out[0]}"] to use {"it" if one else "them"}',
             )
         ui.print(
-            f"{display.count(len(rig.devices), 'device')}, opened on first use",
+            f"{kit.count(len(rig.devices), 'device')}, opened on first use",
             mark="info",
             detail="Run rig to see them and the tools",
         )
         names = {name: device for name, device in rig.devices.items() if python_name(name)} | {"rig": rig}
-        with line_editing(names, voxel_home() / "devices-history"), shown_the_vxl_way():
+        with line_editing(names, cache_dir() / "devices-history"), shown_the_vxl_way():
             Shell(names, title).interact(banner="", exitmsg="")
     finally:
         for device_id, error in session.close().items():
-            ui.print(f"Could not close {device_id}", mark="error", detail=str(error))
+            ui.print(f"Could not close {device_id}", mark="error", cause=error_chain(error))
 
 
 class Shell(code.InteractiveConsole):
@@ -333,6 +424,7 @@ def line_editing(names: dict[str, Any], history: Path) -> Generator[None]:
     finally:
         readline.set_completer(previous)
         with contextlib.suppress(OSError):
+            history.parent.mkdir(parents=True, exist_ok=True)
             readline.write_history_file(history)
 
 
@@ -354,8 +446,19 @@ def shown_the_vxl_way() -> Generator[None]:
         sys.displayhook = previous
 
 
-def configure_logging(console: Console) -> None:
-    """Warnings and errors of the devices' loggers, printed above the prompt."""
-    terminal = RichHandler(console=console, show_time=False, show_path=False)
-    terminal.setFormatter(logging.Formatter("%(name)s: %(message)s"))
-    logging.basicConfig(level=logging.WARNING, handlers=[terminal])
+def try_devices(ui: RichToolkit, rig: Path, opening: list[str], command: str) -> bool:
+    """Runs the Python shell until exit. False when the rig file cannot be read (the menu goes on after it).
+    `command` is how the person named the rig, for the hint after a device name that is not in it."""
+
+    try:
+        with ui.progress(f"Reading {kit.called(rig)}…", transient=True):
+            configs = load_configs(rig)
+    except (OSError, ValueError) as error:
+        ui.print(str(error), mark="error", cause=error_chain(error)[1:])
+        return False
+    if unknown := [d for d in opening if d not in configs]:
+        raise CommandError(f"No device {', '.join(unknown)} in {kit.called(rig)}", f"Run {command} to choose one")
+    folder = rig.parent.name  # an instrument's rig.yaml is in its NAME.voxel folder; a loose file goes by its name
+    title = folder.removesuffix(".voxel") if folder.endswith(".voxel") else rig.stem
+    python_shell(ui, configs, title, opening)
+    return True

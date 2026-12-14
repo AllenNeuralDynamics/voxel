@@ -1,41 +1,36 @@
-"""`vxl start`: start what voxel.yaml says, a station or nodes, and keep it running until Ctrl+C.
+"""`vxl start`: start what voxel.yaml says, a station (with its lab, or not) or nodes, and keep it running until
+Ctrl+C.
 
-It checks every part first: if 1 part cannot start, nothing starts, and it exits with 2. The station service runs in
-this process. The station's web server and each node run as child processes, so camera nodes do not share 1 GIL and a
-crash stops only 1 part; a child that stops starts again.
-
-Run as a module (``python -m vxl.cli.start <node> <address> <debug>``), it is a node child."""
+It checks every part first: if 1 part cannot start, nothing starts, and it exits with 2. The station service and the lab
+service run in this process. Each web server and each node run as child processes, so camera nodes do not share 1 GIL
+and a crash stops only 1 part; a child that stops starts again. The station's server listens on this computer only,
+and uplinks to its lab: the lab next to it, or the lab at the address in voxel.yaml."""
 
 import asyncio
 import contextlib
-import functools
-import ipaddress
 import logging
 import shutil
 import signal
-import socket
 import sys
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from importlib.metadata import version
-from typing import TYPE_CHECKING, Annotated
+from typing import Annotated
 
 import typer
 from rich.padding import Padding
 from rich_toolkit import RichToolkit
+from vxl_core.machine import load_voxel_env, voxel_home
 
-from vxl._utils.logging import configure_logging
-from vxl.settings import NodeSettings, StationSettings, VoxelSettings, load_voxel_env, voxel_home
+from vxl.cli import computer, kit
+from vxl.cli.instrument import check_instrument, instrument_folder, instrument_names
+from vxl.cli.kit import GRAY, Command, CommandError, Style, grid, toolkit
+from vxl.cli.lab import ask_lab
+from vxl.cli.logging import configure_logging
+from vxl.settings import LabSettings, NodeSettings, VoxelSettings, station_dir
+from vxl.web.station import BUILT_APP, DEFAULT_PORT, StationService
 
-from . import checks, files
-from .instrument import check_instrument, instrument_folder, instrument_names
-from .kit import display
-from .kit.style import GRAY, Command, Style, grid, toolkit
-
-if TYPE_CHECKING:
-    from vxl.web.station.service import StationService
-
-app = typer.Typer()
+app = typer.Typer(add_completion=False)  # vxl itself has the completion options
 
 
 @app.command(
@@ -46,24 +41,24 @@ app = typer.Typer()
     """,
 )
 def start(debug: Annotated[bool, typer.Option("--debug", help="Log debug messages of every part")] = False) -> None:
-    """Start what voxel.yaml says: a station or nodes.
+    """Start what voxel.yaml says: a station, a lab, or nodes.
 
     Runs until Ctrl+C. Checks every part first: if 1 part cannot start, nothing starts, and it exits with 2."""
     load_voxel_env()
-    settings = files.read_file()
+    settings = computer.settings()
     with toolkit() as ui:
         ui.print_line()
         if isinstance(ui.style, Style):
             ui.console.print(ui.style.brand(f"Start {version('vxl')}"))
         ui.print_line()
-        if not (settings.station or settings.nodes):
+        if not (settings.station or settings.nodes or isinstance(settings.lab, LabSettings)):
             ui.print("Nothing runs here.", mark="info")
             return
         if problems := Start.problems(settings):
             for text, hint in problems:
                 ui.print(text, mark="error", detail=hint)
             raise typer.Exit(2)
-        configure_logging(level=logging.DEBUG if debug else logging.INFO)
+        configure_logging(ui.console, logging.DEBUG if debug else logging.INFO)
         with contextlib.suppress(asyncio.CancelledError):  # SIGTERM or SIGHUP: every part stopped
             asyncio.run(Start(ui, settings, debug=debug).run())
 
@@ -83,11 +78,11 @@ class ChildProcess:
         self._command = command
         self._port = port
 
-    async def keep(self, ready: Callable[[], None]) -> None:
-        """Run the program until the task is cancelled; call ``ready`` each time it is ready."""
+    async def keep(self, ready: Callable[[], Awaitable[None]]) -> None:
+        """Run the program until the task is cancelled; await ``ready`` each time it is ready."""
         wait = 1.0
         while True:
-            if self._port is not None and checks.port_in_use(self._port):
+            if self._port is not None and computer.port_in_use(self._port):
                 self._ui.print(
                     f"Port {self._port} is in use: {self._name} cannot start. Trying again in {wait:.0f} s.",
                     mark="warn",
@@ -98,7 +93,7 @@ class ChildProcess:
                 process = await asyncio.create_subprocess_exec(*self._command, stdin=asyncio.subprocess.PIPE)
                 try:
                     if await self._answers(process):
-                        ready()
+                        await ready()
                     code = await process.wait()
                 finally:
                     await self._stop(process)
@@ -140,8 +135,8 @@ class ChildProcess:
 
 
 class Start:
-    """1 run of `vxl start`: the station service in this process, and a child process for its web server and for each
-    node."""
+    """1 run of `vxl start`: the station service in this process, and a child process for its web server, which runs the
+    lab, and for each node."""
 
     def __init__(self, ui: RichToolkit, settings: VoxelSettings, *, debug: bool) -> None:
         self._ui = ui
@@ -153,26 +148,20 @@ class Start:
     def problems(settings: VoxelSettings) -> list[tuple[str, str | None]]:
         """Why a part cannot start, with what to do; empty when every part can."""
         found: list[tuple[str, str | None]] = []
-        if (station := settings.station) is not None:
-            try:
-                from vxl.web.station.service import DEFAULT_PORT
-            except ModuleNotFoundError as error:  # a package of the web extra
-                if (error.name or "vxl").partition(".")[0] == "vxl":
-                    raise
-                hint = "Run pip install 'vxl[web]' to install it"
-                return [(f"The station needs the web extra: {error.name} is missing.", hint)]
-            if (command := station.server.command) and not shutil.which(command):
-                found.append((f"The station's web server cannot start: {command} is not a program here.", None))
-            if checks.port_in_use(DEFAULT_PORT):
-                found.append(
-                    (f"Port {DEFAULT_PORT} of the station service is in use: is this station running already?", None)
-                )
-            if checks.port_in_use(station.server.port):
-                found.append((f"Port {station.server.port} of the station's web server is in use.", None))
+        server = settings.server
+        if settings.station is not None or isinstance(settings.lab, LabSettings):
+            if (command := server.command) and not shutil.which(command):
+                found.append((f"The web server cannot start: {command} is not a program here.", None))
+            if computer.port_in_use(server.port):
+                found.append((f"Port {server.port} of the web server is in use.", None))
+        if settings.station is not None and computer.port_in_use(DEFAULT_PORT):
+            found.append(
+                (f"Port {DEFAULT_PORT} of the station service is in use: is this station running already?", None)
+            )
         for node, entry in (settings.nodes or {}).items():
-            if host := checks.host_missing(entry.address):
+            if host := computer.host_missing(entry.address):
                 found.append((f"{node} cannot start: {host} is not an address of this computer now.", None))
-            elif not checks.port_free(port := checks.port_of(entry.address)):
+            elif not computer.port_free(port := computer.port_of(entry.address)):
                 found.append(
                     (
                         f"{node} cannot start: port {port} or {port + 1} is in use.",
@@ -189,63 +178,79 @@ class Start:
             loop = asyncio.get_running_loop()
             loop.add_signal_handler(signal.SIGTERM, task.cancel)
             loop.add_signal_handler(signal.SIGHUP, task.cancel)
-        kept: list[tuple[ChildProcess, Callable[[], None]]] = []
+        kept: list[tuple[ChildProcess, Callable[[], Awaitable[None]]]] = []
         for node, entry in (self._settings.nodes or {}).items():
-            kept.append((self._node(node, entry), lambda: None))
+            kept.append((self._node(node, entry), self._node_ready))
             self._ui.print(f"Node {node}", mark="done", detail=entry.address)
         if self._settings.nodes:
             self._ui.print_line()
             self._ui.print("Waiting for a station. Press Ctrl+C to stop.", mark="info")
         async with contextlib.AsyncExitStack() as stack:
-            if (station := self._settings.station) is not None:
-                from vxl.web.station.service import StationService
-
+            service = None
+            if self._settings.station is not None:
                 service = await stack.enter_async_context(StationService(self._settings))
-                kept.append((self._server(service, station), functools.partial(self._server_ready, station)))
+            if service is not None or isinstance(self._settings.lab, LabSettings):
+                kept.append((self._server(service), self._server_ready))
             await asyncio.gather(*(child.keep(ready) for child, ready in kept))
 
     def _node(self, node: str, entry: NodeSettings) -> ChildProcess:
-        command = [sys.executable, "-m", __name__, node, entry.address, "1" if self._debug else "0"]
+        command = [sys.executable, "-m", "vxl_core.devices.node", node, entry.address, "1" if self._debug else "0"]
         return ChildProcess(self._ui, f"Node {node}", command)
 
-    def _server(self, service: "StationService", station: StationSettings) -> ChildProcess:
-        """The web server and its flags, which are the same for every server program. The web app is the folder that
-        ``server.web`` names, or else the built station app, when it is there."""
-        from vxl.web.station.service import BUILT_APP
-
-        settings = station.server
+    def _server(self, service: StationService | None) -> ChildProcess:
+        """The 1 web server of this computer, and its flags, which are the same for every server program. It runs the
+        lab of ``voxel.yaml``, or uplinks the station to its lab on another computer. It listens at ``server.host``:
+        the lab network, or this computer only. The web app is the folder that ``server.web`` names, or else the built
+        station app, when it is there."""
+        settings = self._settings.server
         program = [settings.command] if settings.command else [sys.executable, "-m", "vxl.web.server"]
-        flags = ["--upstream", service.url, "--port", str(settings.port)]
-        flags += ["--records", str(service.station.records.path), "--data", str(self._settings.machine.store)]
+        flags = ["--stations", str(station_dir(self._settings.id).parent)]
+        flags += ["--port", str(settings.port), "--host", str(settings.host)]
+        if service is not None:
+            flags += ["--station", service.url, "--data", str(self._settings.machine.store)]
         web = settings.web or (BUILT_APP if (BUILT_APP / "index.html").is_file() else None)
         if web is not None:
             flags += ["--web", str(web)]
         return ChildProcess(self._ui, "The web server", program + flags, port=settings.port)
 
-    def _server_ready(self, station: StationSettings) -> None:
-        port = station.server.port
+    @staticmethod
+    async def _node_ready() -> None:
+        """A node prints nothing more when it is ready: its line is printed when it starts."""
+
+    async def _server_ready(self) -> None:
+        port = self._settings.server.port
         if self._shown:
             self._ui.print(f"The web server runs again at http://localhost:{port}", mark="info")
             return
         self._shown = True
         rows = grid(GRAY, "")
         rows.add_row("Local", f"http://localhost:{port}")
-        for index, host in enumerate(self.network_hosts()):
-            rows.add_row("Network" if index == 0 else "", f"http://{host}:{port}")
-        rows.add_row("Folder", display.called(voxel_home()))
-        rows.add_row("Data", display.called(self._settings.machine.store))
-        rows.add_row("Instruments", self._instruments())
-        self._ui.print(f"Station {station.name}", mark="done")
+        if self._settings.server.on_network:
+            for index, host in enumerate(computer.network_hosts()):
+                rows.add_row("Network" if index == 0 else "", f"http://{host}:{port}")
+        if (station := self._settings.station) is not None:
+            rows.add_row("Station", station.name)
+            rows.add_row("Instruments", self._instruments())
+        if (lab := await asyncio.to_thread(self._lab_row)) is not None:  # a slow lab must not hold up the station
+            rows.add_row("Lab", lab)
+        rows.add_row("Folder", kit.called(voxel_home()))
+        if station is not None:
+            rows.add_row("Data", kit.called(self._settings.machine.store))
+        self._ui.print("Running", mark="done")
         self._ui.print(Padding(rows, (0, 0, 0, 2)))
         self._ui.print_line()
         self._ui.print("Press Ctrl+C to stop.", mark="info")
 
-    @staticmethod
-    def network_hosts() -> list[str]:
-        """The names that other computers may reach this one by: its host name, then each of its IPv4 addresses that is
-        neither loopback nor link-local."""
-        found = [address for address in checks.addresses() if not ipaddress.ip_address(address).is_link_local]
-        return [socket.gethostname(), *sorted(found)]
+    def _lab_row(self) -> str | None:
+        """The lab of this computer with its number of stations, or the address of the lab it uplinks to."""
+        lab = self._settings.lab
+        if not isinstance(lab, LabSettings):
+            return lab
+        try:
+            count = len(ask_lab("GET", "/stations")["items"])
+        except CommandError:
+            return lab.name
+        return f"{lab.name}, {count} station{'' if count == 1 else 's'}"
 
     @staticmethod
     def _instruments() -> str:
@@ -257,18 +262,3 @@ class Start:
         if passing == len(names):
             return f"{len(names)}, all can open"
         return f"{len(names)} ({passing} can open)"
-
-
-def serve_node(node: str, address: str, *, debug: bool) -> None:
-    """A node child: rigup's node daemon, with logging set up (``python -m rigup.node`` sets up none). It stops as on
-    Ctrl+C when vxl start ends, also when vxl start is killed."""
-    from rigup.node import serve_node as serve
-
-    from vxl.system import end_with_parent
-
-    end_with_parent()
-    serve(node, address, debug=debug)
-
-
-if __name__ == "__main__":
-    serve_node(sys.argv[1], sys.argv[2], debug=sys.argv[3] == "1")

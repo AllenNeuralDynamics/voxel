@@ -70,9 +70,17 @@
 }
 
 /* The part of a page that scrolls. It is a placed box, so an absolutely placed part inside it with no placed ancestor
- * of its own, such as `sr-only` text, is placed from it and scrolls with it. */
+ * of its own, such as `sr-only` text, is placed from it and scrolls with it. Every page has the same room at the top;
+ * a page title takes off the room its line has above its capital letters, so the title starts where a box would. */
 @utility page-body {
-  @apply relative overflow-y-auto px-inset pb-5;
+  @apply relative overflow-y-auto px-inset pt-3 pb-5;
+}
+
+/* A page's title. Its line has room above and below the letters; the top margin takes off the room above the capital
+ * letters, so the page's top room looks the same above a title as above a box. */
+@utility page-title {
+  @apply text-lg font-medium;
+  margin-top: calc((1cap - 1lh) / 2);
 }
 
 /* The box around a table of labels and values: the label column follows the box's width, within bounds. A table

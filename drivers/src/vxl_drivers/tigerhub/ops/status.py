@@ -5,7 +5,7 @@ from vxl_drivers.tigerhub.model import ASIMode, AxisState, Reply, Request
 from vxl_drivers.tigerhub.model.build_report import BuildReport
 from vxl_drivers.tigerhub.model.card_info import WhoReportItem
 from vxl_drivers.tigerhub.protocol.errors import ASIDecodeError
-from vxl_drivers.tigerhub.protocol.linefmt import _line
+from vxl_drivers.tigerhub.protocol.linefmt import line
 from vxl_drivers.tigerhub.protocol.replies import joined_text, one, text
 
 
@@ -45,7 +45,7 @@ class GetWhoOp:
 
     @staticmethod
     def request() -> Request[list[WhoReportItem]]:
-        return Request(payload=_line("N"), decode=GetWhoOp._decode)
+        return Request(payload=line("N"), decode=GetWhoOp._decode)
 
 
 class IsBoxBusyOp:
@@ -63,13 +63,13 @@ class IsBoxBusyOp:
 
     @staticmethod
     def request() -> Request[bool]:
-        return Request(payload=_line("/"), decode=IsBoxBusyOp._decode)
+        return Request(payload=line("/"), decode=IsBoxBusyOp._decode)
 
 
 class GetVersionOp:
     @staticmethod
     def request(addr: int | None) -> Request[str]:
-        return Request(payload=_line("V", None, addr), decode=text("VERSION"))
+        return Request(payload=line("V", None, addr), decode=text("VERSION"))
 
 
 class SetModeOp:
@@ -89,7 +89,7 @@ class SetModeOp:
 
     @staticmethod
     def request(mode: ASIMode, addr: int | None = None) -> Request[None]:
-        payload = _line("VB", "F=1" if mode == ASIMode.TIGER else "F=0", addr)
+        payload = line("VB", "F=1" if mode == ASIMode.TIGER else "F=0", addr)
         # Never retried. Because _decode accepts silence, a retry after a ':N' refusal would come
         # back empty and read as success — turning a rejection into a false positive. Negotiation
         # has its own addressed-form fallback, so a refusal here is already handled.
@@ -109,7 +109,7 @@ class GetAxisStateOp:
         if len(a) != 1 or not a.isalpha():
             err = f"AxisInfo expects a single axis letter, got {a!r}"
             raise ValueError(err)
-        return Request(payload=_line("INFO", a), decode=GetAxisStateOp._decode)
+        return Request(payload=line("INFO", a), decode=GetAxisStateOp._decode)
 
 
 class GetPiezoInfoOp:  # '<addr>PZINFO'
@@ -121,7 +121,7 @@ class GetPiezoInfoOp:  # '<addr>PZINFO'
 
     @staticmethod
     def request(addr: int) -> Request[str]:
-        return Request(payload=_line("PZINFO", None, addr), decode=GetPiezoInfoOp._decode)
+        return Request(payload=line("PZINFO", None, addr), decode=GetPiezoInfoOp._decode)
 
 
 class GetBuildOp:  # 'BU X' or '<addr>BU X'
@@ -133,7 +133,7 @@ class GetBuildOp:  # 'BU X' or '<addr>BU X'
 
     @staticmethod
     def request(addr: int | None) -> Request[BuildReport]:
-        return Request(payload=_line("BU X", None, addr), decode=GetBuildOp._decode)
+        return Request(payload=line("BU X", None, addr), decode=GetBuildOp._decode)
 
 
 class GetCardMods:  # 'BU X' or '<addr>BU X'
@@ -146,7 +146,7 @@ class GetCardMods:  # 'BU X' or '<addr>BU X'
 
     @staticmethod
     def request(addr: int | None) -> Request[set[str]]:
-        return Request(payload=_line("BU X", None, addr), decode=GetCardMods._decode)
+        return Request(payload=line("BU X", None, addr), decode=GetCardMods._decode)
 
 
 def _norm(s: str) -> str:

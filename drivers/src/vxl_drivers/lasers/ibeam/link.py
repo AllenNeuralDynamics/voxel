@@ -96,7 +96,7 @@ class IBeamSmartLink:
                 port.write(f"{command}\r\n".encode("ascii"))
                 raw = port.read_until(PROMPT, size=65536)
             except OSError as e:
-                raise IBeamError(command, f"serial error: {e}") from e
+                raise IBeamError(command, "serial error") from e
         if not raw.endswith(PROMPT):
             raise IBeamError(command, f"no prompt from {self.port}; check the port and that TOPAS is closed")
         return Reply(command, raw[: -len(PROMPT)].decode("ascii", errors="replace"))

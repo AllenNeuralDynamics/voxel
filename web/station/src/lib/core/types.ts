@@ -1,3 +1,5 @@
+import type { ErrorInfo, Issue } from '@voxel/kit/failures';
+
 import type { Timeline, TuningField } from './signals';
 
 export type StreamTier = 'fast' | 'normal' | 'slow';
@@ -193,15 +195,8 @@ export interface InstrumentConfig {
   autosave: Record<string, '*' | string[]>;
 }
 
-/** Ends by itself when the state changes back. */
-export interface Alert {
-  code: string;
-  level: 'fatal' | 'error' | 'warning';
-  msg: string;
-  loc: (string | number)[];
-  detail: string | null;
-  since: string;
-}
+/** Something wrong with the running instrument now, since `since`. It ends by itself when the state changes back. */
+export type Alert = Issue & { since: string };
 
 /** `level` is a Python logging level, such as 20. */
 export interface LogEntry {
@@ -213,14 +208,10 @@ export interface LogEntry {
   message: string;
   node_id: string | null;
   attributes: Record<string, unknown>;
-  exception: LogException | null;
-}
-
-export interface LogException {
-  kind: string;
-  message: string;
-  traceback: string;
-  truncated: boolean;
+  /** The chain of the error logged with the line, outermost first. Empty when none was. */
+  cause: ErrorInfo[];
+  /** That error's traceback. A cut one ends with the line "[The traceback is cut here.]". */
+  detail: string | null;
 }
 
 /** A kind of activity can add fields. */
@@ -326,8 +317,8 @@ export interface StageFollowRule {
   margin: number;
 }
 
-/** 1 field of a metadata form's JSON Schema. `$ref` points into the form's `$defs` for a group of fields. `isKey` marks
- * the field that tells which specimen a task is about; `isAnnotation`, a field that stays editable in a run's record. */
+/** 1 field of a metadata type's JSON Schema. `$ref` points into the schema's `$defs` for a group of fields.
+ * `x-voxel-editable` marks a field that stays editable after imaging, such as notes. */
 export interface MetadataField {
   type?: 'string' | 'number' | 'integer' | 'boolean' | 'array' | 'object';
   title?: string;
@@ -336,26 +327,96 @@ export interface MetadataField {
   items?: { type?: string };
   properties?: Record<string, MetadataField>;
   $ref?: string;
-  isKey?: boolean;
-  isAnnotation?: boolean;
+  'x-voxel-editable'?: boolean;
 }
 
-/** The JSON Schema of the form that each task's metadata has. */
+/** The JSON Schema of the metadata type version that each task's metadata has. */
 export interface MetadataSchema extends MetadataField {
   $defs?: Record<string, MetadataField>;
 }
 
+/** 1 version of a metadata type of the lab. */
+export interface MetadataSchemaRef {
+  type_id: string;
+  version: number;
+}
+
+/** The metadata type version that each task's metadata fits, with its JSON Schema, as a window chose it. The instrument keeps this copy. */
+export interface MetadataSchemaChoice extends MetadataSchemaRef {
+  body: MetadataSchema;
+}
+
+/** 1 metadata type of the lab, with its newest version. */
+export interface MetadataType {
+  id: string;
+  applies_to: 'project' | 'experiment' | 'specimen' | 'procedure';
+  name: string;
+  version: number;
+}
+
+/** How a run names its folders, as path templates: the run's folder, and each task's folder inside it. */
+export interface FolderLayout {
+  id: string;
+  name: string;
+  run_folder: string;
+  task_folder: string;
+  created_at: number;
+  created_by: string;
+  archived_at: number | null;
+}
+
+/** 1 experiment of the lab, with the folder layout of its project. */
+export interface Experiment {
+  id: string;
+  project_id: string;
+  name: string;
+  folder_layout: FolderLayout;
+}
+
+/** The experiment that the runs are for, as a window chose it. The instrument keeps this copy. */
+export interface ExperimentChoice {
+  id: string;
+  name: string;
+  folder_layout: FolderLayout;
+}
+
+/** The specimen that a task images, as a window chose it. The instrument keeps this copy. */
+export interface SpecimenChoice {
+  id: string;
+  name: string;
+}
+
+/** 1 specimen of an experiment. `pending` while the station's outbox has not sent it to the lab yet. */
+export interface Specimen {
+  id: string;
+  experiment_id: string;
+  name: string;
+  pending: boolean;
+}
+
+/** `specimen` is the specimen of the task's experiment that the task images, if any. */
 export interface Task {
   id: string;
   profiles: string[];
+  specimen: SpecimenChoice | null;
   metadata: Record<string, unknown>;
 }
 
-/** An object store and a root in it. With `stage`, each computer writes to its own disk first and copies after. */
+/** Where an S3 store is: both null for AWS. */
+export interface StoreAddress {
+  endpoint: string | null;
+  region: string | null;
+}
+
+/**
+ * An object store and a root in it, with the store's address, which the window copies from the lab's stores. With
+ * `stage`, each computer writes to its own disk first and copies after.
+ */
 export interface RemoteTarget {
   store: string;
   root: string;
   stage: boolean;
+  address: StoreAddress | null;
 }
 
 /** Where a run writes: each computer's own storage root, or `remote`. The run's folders come from its templates. */
@@ -365,7 +426,8 @@ export interface StorageSpec {
 
 /** `positions` are the same for every profile: 1 position, or a stage-follow rule. `storage` is where the next run writes. */
 export interface InstrumentState {
-  metadata_cls: string;
+  experiment: ExperimentChoice;
+  metadata_schema: MetadataSchemaChoice;
   profiles: Record<string, Profile>;
   positions: Record<string, number | string | StageFollowRule>;
   plan: Task[];

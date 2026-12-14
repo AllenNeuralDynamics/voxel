@@ -4,10 +4,12 @@ The node protocol (``rigup.node``) carries these models between processes."""
 
 import dataclasses
 import logging
+import traceback
 from enum import Enum
 from typing import Annotated, Any, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, RootModel
+from vxlib.issues import ErrorInfo, RemoteError, error_chain
 
 from rigup.interface import OperationInfo, PropInfo, StreamTier
 from rigup.interface.limits import ChoiceValue, IntegerValue, NumberValue
@@ -84,8 +86,11 @@ class OperationRequest(BaseModel):
 
 
 class Err(BaseModel):
+    """The error of a request: its :func:`~vxlib.issues.error_chain` on the device's side, and its traceback there."""
+
     ok: Literal[False] = False
-    msg: str
+    error: tuple[ErrorInfo, ...]
+    detail: str
 
 
 class Ok[T](BaseModel):
@@ -101,15 +106,19 @@ class Result[T](RootModel[Annotated[Ok[T] | Err, Field(discriminator="ok")]]):
         return cls(Ok(value=value))
 
     @classmethod
-    def err(cls, msg: str) -> Self:
-        return cls(Err(msg=msg))
+    def err(cls, error: BaseException) -> Self:
+        return cls(Err(error=error_chain(error), detail="".join(traceback.format_exception(error))))
 
     def __bool__(self) -> bool:
         return isinstance(self.root, Ok)
 
     def unwrap(self) -> T:
+        """The value, or the device's error raised again here as a ``RemoteError``, with its traceback there as a
+        note."""
         if isinstance(self.root, Err):
-            raise RuntimeError(self.root.msg)
+            failure = RemoteError(self.root.error)
+            failure.add_note(f"On the device's side:\n{self.root.detail}")
+            raise failure
         return self.root.value
 
     def unwrap_or(self, default: T) -> T:
@@ -120,8 +129,9 @@ class Result[T](RootModel[Annotated[Ok[T] | Err, Field(discriminator="ok")]]):
         return isinstance(self.root, Ok)
 
     @property
-    def error(self) -> str | None:
-        return self.root.msg if isinstance(self.root, Err) else None
+    def error(self) -> tuple[ErrorInfo, ...] | None:
+        """The chain of the device's error, or ``None`` for a success."""
+        return self.root.error if isinstance(self.root, Err) else None
 
 
 class Results[V](BaseModel):
@@ -146,11 +156,12 @@ class Results[V](BaseModel):
         return {k: v.unwrap() for k, v in self.results.items() if v.is_ok}
 
     @property
-    def errors(self) -> dict[str, str]:
+    def errors(self) -> dict[str, tuple[ErrorInfo, ...]]:
+        """The chain of each error, by key."""
         return {k: v.error for k, v in self.results.items() if v.error is not None}
 
     def unwrap(self) -> dict[str, V]:
-        """Unwrap every result, raising ``RuntimeError`` on the first error."""
+        """Unwrap every result, raising the first error as a ``RemoteError``."""
         return {k: v.unwrap() for k, v in self.results.items()}
 
     def unwrap_or(self, default: V) -> dict[str, V]:

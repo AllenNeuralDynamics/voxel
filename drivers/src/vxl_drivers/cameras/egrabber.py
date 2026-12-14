@@ -25,10 +25,7 @@ from egrabber import (
     ct,
 )
 from rigup.interface import choice, integer, number
-from vxl_drivers.utils import thread_safe_singleton
-from vxlib.vector import IVec2D, Vec2D
-
-from vxl.devices.camera import (
+from vxl_core.devices.camera import (
     AreaCamera,
     AreaROI,
     CameraSensor,
@@ -39,6 +36,8 @@ from vxl.devices.camera import (
     TriggerMode,
     TriggerPolarity,
 )
+from vxl_drivers.utils import MinMaxIncProp, MinMaxProp, thread_safe_singleton
+from vxlib.vector import IVec2D, Vec2D
 
 DEFAULT_PIXEL_SIZE_UM = Vec2D(y=3.76, x=3.76)
 
@@ -115,26 +114,6 @@ class Binning:
             raise ValueError(err_msg) from e
 
 
-@dataclass
-class MinMaxIncProp:
-    val: float
-    min: float
-    max: float
-    inc: float = 1.0
-
-
-@dataclass
-class MinMaxProp:
-    val: float
-    min: float
-    max: float
-
-
-@dataclass
-class ExposureTime(MinMaxIncProp):
-    pass
-
-
 @final
 class VieworksCamera(AreaCamera):
     BUFFER_SIZE_MB = 4096  # 4 GB
@@ -154,7 +133,7 @@ class VieworksCamera(AreaCamera):
         self._pixel_format_options: list[PixelFormat] = self._query_pixel_format_options()
 
         self._binning = Binning()
-        self._exposure_ms = ExposureTime(min=float("-inf"), max=float("inf"), val=10.0)
+        self._exposure_ms = MinMaxIncProp(min=float("-inf"), max=float("inf"), val=10.0)
         self._frame_rate_hz = MinMaxProp(min=0.0, max=12.0, val=3.0)
         self._refresh_binning_info()
         self._refresh_exposure_ms()
@@ -384,7 +363,7 @@ class VieworksCamera(AreaCamera):
         min_exp = self._dev.fetch_remote("ExposureTime.Min", int)
         max_exp = self._dev.fetch_remote("ExposureTime.Max", int)
         cur_exp = self._dev.fetch_remote("ExposureTime", int)
-        self._exposure_ms = ExposureTime(min=min_exp / 1000, max=max_exp / 1000, val=cur_exp / 1000)
+        self._exposure_ms = MinMaxIncProp(min=min_exp / 1000, max=max_exp / 1000, val=cur_exp / 1000)
         self._frame_rate_hz = MinMaxProp(
             min=self._dev.fetch_remote("AcquisitionFrameRate.Min", float),
             max=self._dev.fetch_remote("AcquisitionFrameRate.Max", float),

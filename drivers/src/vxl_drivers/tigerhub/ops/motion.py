@@ -2,7 +2,7 @@ from collections.abc import Mapping, Sequence
 
 from vxl_drivers.tigerhub.model import Reply, Request
 from vxl_drivers.tigerhub.protocol.errors import ASIDecodeError
-from vxl_drivers.tigerhub.protocol.linefmt import _ax, _fmt_axes, _fmt_kv, _fmt_q_axes, _line
+from vxl_drivers.tigerhub.protocol.linefmt import ax, fmt_axes, fmt_kv, fmt_q_axes, line
 from vxl_drivers.tigerhub.protocol.replies import ack, one
 
 
@@ -23,7 +23,7 @@ class WhereOp:
         if r.kv:
             out = {k: float(v) for k, v in r.kv.items() if k in req_set}
         elif r.text:
-            out = {ax: float(val) for ax, val in zip(q, r.text.split(), strict=False)}
+            out = {axis: float(val) for axis, val in zip(q, r.text.split(), strict=False)}
         else:
             out = {}
         if len(out) != len(req_set):
@@ -35,39 +35,39 @@ class WhereOp:
 
     @staticmethod
     def request(axes: Sequence[str]) -> Request[dict[str, float]]:
-        q = tuple(_ax(a) for a in axes)
-        return Request(payload=_line("W", _fmt_axes(q)), decode=lambda frames: WhereOp._decode(frames, q))
+        q = tuple(ax(a) for a in axes)
+        return Request(payload=line("W", fmt_axes(q)), decode=lambda frames: WhereOp._decode(frames, q))
 
 
 class MoveAbsOp:
     @staticmethod
     def request(mapping: Mapping[str, float]) -> Request[None]:
-        return Request(payload=_line("M", _fmt_kv(mapping)), decode=ack("MOVE_ABS"))
+        return Request(payload=line("M", fmt_kv(mapping)), decode=ack("MOVE_ABS"))
 
 
 class MoveRelOp:
     @staticmethod
     def request(mapping: Mapping[str, float]) -> Request[None]:
         # Relative moves accumulate: re-sending one after a lost reply would travel twice.
-        return Request(payload=_line("R", _fmt_kv(mapping)), decode=ack("MOVE_REL"), retry_safe=False)
+        return Request(payload=line("R", fmt_kv(mapping)), decode=ack("MOVE_REL"), retry_safe=False)
 
 
 class HereOp:
     @staticmethod
     def request(mapping: Mapping[str, float]) -> Request[None]:
-        return Request(payload=_line("H", _fmt_kv(mapping)), decode=ack("HERE"))
+        return Request(payload=line("H", fmt_kv(mapping)), decode=ack("HERE"))
 
 
 class HomeOp:
     @staticmethod
     def request(axes: Sequence[str]) -> Request[None]:
-        return Request(payload=_line("!", _fmt_axes(axes)), decode=ack("HOME"))
+        return Request(payload=line("!", fmt_axes(axes)), decode=ack("HOME"))
 
 
 class HaltOp:
     @staticmethod
     def request() -> Request[None]:
-        return Request(payload=_line("\\"), decode=ack("HALT"))
+        return Request(payload=line("\\"), decode=ack("HALT"))
 
 
 class CardHaltOp:
@@ -85,7 +85,7 @@ class CardHaltOp:
 
     @staticmethod
     def request(card_hex: int) -> Request[None]:
-        return Request(payload=_line("HALT", None, card_hex), decode=CardHaltOp._decode)
+        return Request(payload=line("HALT", None, card_hex), decode=CardHaltOp._decode)
 
 
 class StatusByteOp:
@@ -105,7 +105,7 @@ class StatusByteOp:
 
     @staticmethod
     def request(axis: str) -> Request[int]:
-        return Request(payload=_line("RS", _fmt_axes([axis])), decode=StatusByteOp._decode)
+        return Request(payload=line("RS", fmt_axes([axis])), decode=StatusByteOp._decode)
 
 
 class IsAxisBusyOp:
@@ -135,8 +135,8 @@ class IsAxisBusyOp:
 
     @staticmethod
     def request(axes: Sequence[str]) -> Request[dict[str, bool]]:
-        q = tuple(_ax(a) for a in axes)
+        q = tuple(ax(a) for a in axes)
         return Request(
-            payload=_line("RS", _fmt_q_axes(q)),
+            payload=line("RS", fmt_q_axes(q)),
             decode=lambda frames: IsAxisBusyOp._decode(frames, q),
         )

@@ -9,19 +9,24 @@ import asyncio
 import contextlib
 import json
 import os
+import shutil
 import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 from multiprocessing.shared_memory import SharedMemory
+from pathlib import Path
 
 import psutil
 from ome_zarr_writer.dataset import ScaleLevel
 from ome_zarr_writer.slot import BatchSlot
 from rigup.config import DeviceConfig, NodeConfig, RigConfig
 from rigup.rig import Rig
+from vxl_core.machine import voxel_home
 from vxlib.dtype import Dtype
+from vxlib.schema import new_id
 from vxlib.vector import UIVec3D
 
 
@@ -35,14 +40,14 @@ class Station:
             sys.executable,
             "-m",
             "vxl.web.server",
-            "--upstream",
-            "http://127.0.0.1:9/api/stations/s",
+            "--stations",
+            str(voxel_home() / "stations"),
             "--port",
             str(port),
             "--host",
             "127.0.0.1",
         )
-        laser = DeviceConfig(target="vxl.devices.light.simulated.SimulatedLaser", init={"wavelength": 488})
+        laser = DeviceConfig(target="vxl_core.devices.light.simulated.SimulatedLaser", init={"wavelength": 488})
         rig = Rig(RigConfig(nodes={"lasers": NodeConfig(kind="subprocess", devices={"laser": laser})}), "hard-stop")
         await rig.open()
         name = f"hard_stop{os.getpid()}"
@@ -66,7 +71,12 @@ class HardKill:
         self._settle_s = settle_s
 
     def run(self) -> None:
-        station = subprocess.Popen([sys.executable, __file__, "station"], stdout=subprocess.PIPE, text=True)
+        home = tempfile.mkdtemp(prefix="hard-stop-")  # a Voxel home of its own, so the check leaves yours alone
+        settings = f"schema_version: 1\nid: {new_id()}\nlab:\n  name: hard-stop lab\nstation:\n  name: hard-stop\n"
+        Path(home, "voxel.yaml").write_text(settings)
+        command = [sys.executable, __file__, "station"]
+        env = os.environ | {"VOXEL_HOME": home}
+        station = subprocess.Popen(command, stdout=subprocess.PIPE, text=True, env=env)
         assert station.stdout is not None
         started = json.loads(station.stdout.readline())
         time.sleep(1.0)  # the server child takes its port
@@ -98,6 +108,7 @@ class HardKill:
                 shm = SharedMemory(name=name, create=False, track=False)
                 shm.close()
                 shm.unlink()
+        shutil.rmtree(home)
 
     @staticmethod
     def _what(process: psutil.Process) -> str:

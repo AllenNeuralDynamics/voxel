@@ -28,18 +28,18 @@ rig:
     right_tunable_lens: {kind: tunable_lens}
     positive_galvo:     {kind: galvo}
     negative_galvo:     {kind: galvo}
-    objective:          {target: vxl.parts.Objective, magnification: 5.0}
+    objective:          {target: vxl_core.parts.Objective, magnification: 5.0}
     splitter:           {kind: beam_splitter}        # sends the light to all 4 cameras
-    BP450:              {target: vxl.parts.Filter, band: [425 nm, 475 nm]}
-    BP480:              {target: vxl.parts.Filter, band: [465 nm, 495 nm]}
-    BP525:              {target: vxl.parts.Filter, band: [500 nm, 550 nm]}
-    BP545:              {target: vxl.parts.Filter, band: [530 nm, 560 nm]}
-    BP600:              {target: vxl.parts.Filter, band: [575 nm, 625 nm]}
-    BP630:              {target: vxl.parts.Filter, band: [615 nm, 645 nm]}
-    BP700:              {target: vxl.parts.Filter, band: [663 nm, 737 nm]}
-    BP720:              {target: vxl.parts.Filter, band: [705 nm, 735 nm]}
-    QB_A:               {target: vxl.parts.Filter, band: [420 nm, 740 nm]}   # wide, for the shared wheel
-    QB_B:               {target: vxl.parts.Filter, band: [460 nm, 740 nm]}   # wide, for the shared wheel
+    BP450:              {target: vxl_core.parts.Filter, band: [425 nm, 475 nm]}
+    BP480:              {target: vxl_core.parts.Filter, band: [465 nm, 495 nm]}
+    BP525:              {target: vxl_core.parts.Filter, band: [500 nm, 550 nm]}
+    BP545:              {target: vxl_core.parts.Filter, band: [530 nm, 560 nm]}
+    BP600:              {target: vxl_core.parts.Filter, band: [575 nm, 625 nm]}
+    BP630:              {target: vxl_core.parts.Filter, band: [615 nm, 645 nm]}
+    BP700:              {target: vxl_core.parts.Filter, band: [663 nm, 737 nm]}
+    BP720:              {target: vxl_core.parts.Filter, band: [705 nm, 735 nm]}
+    QB_A:               {target: vxl_core.parts.Filter, band: [420 nm, 740 nm]}   # wide, for the shared wheel
+    QB_B:               {target: vxl_core.parts.Filter, band: [460 nm, 740 nm]}   # wide, for the shared wheel
 
   optics: &optics
     laser_405: {to: aom_405}
@@ -107,71 +107,71 @@ rig:
 
   devices:                                        # simulated drivers: swap each target for the driver of your hardware
     sim_wiring:                                   # plays the wires above for the simulated devices
-      target: vxl.devices.simulated.SimulatedWiring
+      target: vxl_core.devices.simulated.SimulatedWiring
       init: {wiring: *wiring}
 
     nidaq_1:
-      target: vxl.devices.signals.cards.simulated.SimulatedDaqmx
+      target: vxl_core.devices.signals.cards.simulated.SimulatedDaqmx
       init: {device_name: Dev3}
     ao_main:
-      target: vxl.devices.signals.generator.simulated.SimulatedGenerator
+      target: vxl_core.devices.signals.generator.simulated.SimulatedGenerator
       init: {hub: nidaq_1, wiring: sim_wiring}
 
     laser_405:
-      target: vxl.devices.light.simulated.SimulatedLaser
+      target: vxl_core.devices.light.simulated.SimulatedLaser
       init: {wavelength: 405, wiring: sim_wiring}
     laser_445:
-      target: vxl.devices.light.simulated.SimulatedLaser
+      target: vxl_core.devices.light.simulated.SimulatedLaser
       init: {wavelength: 445, wiring: sim_wiring}
     laser_488:
-      target: vxl.devices.light.simulated.SimulatedLaser
+      target: vxl_core.devices.light.simulated.SimulatedLaser
       init: {wavelength: 488, wiring: sim_wiring}
     laser_514:
-      target: vxl.devices.light.simulated.SimulatedLaser
+      target: vxl_core.devices.light.simulated.SimulatedLaser
       init: {wavelength: 514, wiring: sim_wiring}
     laser_561:
-      target: vxl.devices.light.simulated.SimulatedLaser
+      target: vxl_core.devices.light.simulated.SimulatedLaser
       init: {wavelength: 561, wiring: sim_wiring}
     laser_594:
-      target: vxl.devices.light.simulated.SimulatedLaser
+      target: vxl_core.devices.light.simulated.SimulatedLaser
       init: {wavelength: 594, wiring: sim_wiring}
     laser_640:
-      target: vxl.devices.light.simulated.SimulatedLaser
+      target: vxl_core.devices.light.simulated.SimulatedLaser
       init: {wavelength: 640, wiring: sim_wiring}
     laser_685:
-      target: vxl.devices.light.simulated.SimulatedLaser
+      target: vxl_core.devices.light.simulated.SimulatedLaser
       init: {wavelength: 685, wiring: sim_wiring}
 
     aom_405:
-      target: vxl.devices.light.simulated.SimulatedModulator
+      target: vxl_core.devices.light.simulated.SimulatedModulator
       init: {pins: [ttl_in], wiring: sim_wiring}
     aom_445:
-      target: vxl.devices.light.simulated.SimulatedModulator
+      target: vxl_core.devices.light.simulated.SimulatedModulator
       init: {pins: [ttl_in], wiring: sim_wiring}
     aom_488:
-      target: vxl.devices.light.simulated.SimulatedModulator
+      target: vxl_core.devices.light.simulated.SimulatedModulator
       init: {pins: [ttl_in], wiring: sim_wiring}
     aom_514:
-      target: vxl.devices.light.simulated.SimulatedModulator
+      target: vxl_core.devices.light.simulated.SimulatedModulator
       init: {pins: [ttl_in], wiring: sim_wiring}
     aom_561:
-      target: vxl.devices.light.simulated.SimulatedModulator
+      target: vxl_core.devices.light.simulated.SimulatedModulator
       init: {pins: [ttl_in], wiring: sim_wiring}
     aom_594:
-      target: vxl.devices.light.simulated.SimulatedModulator
+      target: vxl_core.devices.light.simulated.SimulatedModulator
       init: {pins: [ttl_in], wiring: sim_wiring}
     aom_640:
-      target: vxl.devices.light.simulated.SimulatedModulator
+      target: vxl_core.devices.light.simulated.SimulatedModulator
       init: {pins: [ttl_in], wiring: sim_wiring}
     aom_685:
-      target: vxl.devices.light.simulated.SimulatedModulator
+      target: vxl_core.devices.light.simulated.SimulatedModulator
       init: {pins: [ttl_in], wiring: sim_wiring}
 
     excitation_side_axis:                         # moves the mirror that picks the illumination arm
-      target: vxl.devices.axes.continuous.simulated.SimulatedLinearAxis
+      target: vxl_core.devices.axes.continuous.simulated.SimulatedLinearAxis
       init: {lower: 0, upper: 100, speed: 10000}
     excitation_side_selector:                     # the same mirror, as 2 named positions
-      target: vxl.devices.axes.discrete.MappedDiscreteAxis
+      target: vxl_core.devices.axes.discrete.MappedDiscreteAxis
       init:
         axis: excitation_side_axis
         tolerance: 1
@@ -180,28 +180,28 @@ rig:
           "1": {label: right, position: 100}
 
     fw_shared:
-      target: vxl.devices.axes.simulated.SimulatedDiscreteAxis
+      target: vxl_core.devices.axes.simulated.SimulatedDiscreteAxis
       init:
         slots: {"0": QB_A, "1": QB_B}
     fw_1:
-      target: vxl.devices.axes.simulated.SimulatedDiscreteAxis
+      target: vxl_core.devices.axes.simulated.SimulatedDiscreteAxis
       init:
         slots: {"0": BP450, "1": BP480, "2": BP525, "3": BP545, "4": BP600, "5": BP630, "6": BP700, "7": BP720}
     fw_2:
-      target: vxl.devices.axes.simulated.SimulatedDiscreteAxis
+      target: vxl_core.devices.axes.simulated.SimulatedDiscreteAxis
       init:
         slots: {"0": BP450, "1": BP480, "2": BP525, "3": BP545, "4": BP600, "5": BP630, "6": BP700, "7": BP720}
     fw_3:
-      target: vxl.devices.axes.simulated.SimulatedDiscreteAxis
+      target: vxl_core.devices.axes.simulated.SimulatedDiscreteAxis
       init:
         slots: {"0": BP450, "1": BP480, "2": BP525, "3": BP545, "4": BP600, "5": BP630, "6": BP700, "7": BP720}
     fw_4:
-      target: vxl.devices.axes.simulated.SimulatedDiscreteAxis
+      target: vxl_core.devices.axes.simulated.SimulatedDiscreteAxis
       init:
         slots: {"0": BP450, "1": BP480, "2": BP525, "3": BP545, "4": BP600, "5": BP630, "6": BP700, "7": BP720}
 
     x_axis: &stage
-      target: vxl.devices.axes.continuous.simulated.SimulatedLinearAxis
+      target: vxl_core.devices.axes.continuous.simulated.SimulatedLinearAxis
       init:
         lower: 0
         upper: 50000
@@ -209,7 +209,7 @@ rig:
         wiring: sim_wiring
     y_axis: *stage
     z_axis:
-      target: vxl.devices.axes.continuous.simulated.SimulatedLinearAxis
+      target: vxl_core.devices.axes.continuous.simulated.SimulatedLinearAxis
       init:
         lower: 0
         upper: 50000
@@ -228,25 +228,25 @@ rig:
     camera_1:
       devices:
         cam_1:
-          target: vxl.devices.camera.simulated.SimulatedCamera
+          target: vxl_core.devices.camera.simulated.SimulatedCamera
           init:
             frame_source: {sensor_size_px: {x: 7096, y: 5320}, pixel_size_um: {x: 3.76, y: 3.76}}
     camera_2:
       devices:
         cam_2:
-          target: vxl.devices.camera.simulated.SimulatedCamera
+          target: vxl_core.devices.camera.simulated.SimulatedCamera
           init:
             frame_source: {sensor_size_px: {x: 7096, y: 5320}, pixel_size_um: {x: 3.76, y: 3.76}}
     camera_3:
       devices:
         cam_3:
-          target: vxl.devices.camera.simulated.SimulatedCamera
+          target: vxl_core.devices.camera.simulated.SimulatedCamera
           init:
             frame_source: {sensor_size_px: {x: 7096, y: 5320}, pixel_size_um: {x: 3.76, y: 3.76}}
     camera_4:
       devices:
         cam_4:
-          target: vxl.devices.camera.simulated.SimulatedCamera
+          target: vxl_core.devices.camera.simulated.SimulatedCamera
           init:
             frame_source: {sensor_size_px: {x: 7096, y: 5320}, pixel_size_um: {x: 3.76, y: 3.76}}
 

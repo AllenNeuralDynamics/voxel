@@ -4,7 +4,16 @@ import { ObjectDiff } from '@voxel/kit/object-diff';
 import { type LightPathPlace, LightPaths } from './light-paths';
 import { State } from './state.svelte';
 import type { Topics } from './topics.svelte';
-import type { DeviceConfig, Filter, InstrumentConfig, InstrumentState, Objective, Part, PassBand } from './types';
+import type {
+  DeviceConfig,
+  Filter,
+  InstrumentConfig,
+  InstrumentState,
+  MetadataSchemaChoice,
+  Objective,
+  Part,
+  PassBand
+} from './types';
 import { Wires } from './wires';
 
 /**
@@ -33,9 +42,14 @@ export class Instrument<C extends InstrumentConfig = InstrumentConfig, S extends
     return this.defaultState.fields.reduce((sum, field) => sum + ObjectDiff.count(now[field], was[field]), 0);
   }
 
-  /** The dotted class path of the form that each task's metadata has. */
-  get metadataForm(): string | undefined {
-    return this.state.get('metadata_cls');
+  /** The metadata type version that each task's metadata has. */
+  get metadataType(): MetadataSchemaChoice | undefined {
+    return this.state.get('metadata_schema');
+  }
+
+  /** The experiment of the tasks: their specimens are its specimens. */
+  get experimentId(): string | undefined {
+    return this.state.get('experiment')?.id;
   }
 
   get config(): C | undefined {

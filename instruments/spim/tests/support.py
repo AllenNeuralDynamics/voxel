@@ -4,11 +4,10 @@ from pathlib import Path
 from typing import Any
 
 import vxl_spim
+from vxl_core.files import load_yaml
 from vxl_spim.config import SPIMConfig
 from vxl_spim.state import SPIMState
 from vxlib.issues import Problems
-
-from vxl._utils.files import load_yaml
 
 TEMPLATES = Path(vxl_spim.__file__).parent / "templates"
 """The templates that the SPIM package ships: complete instruments to start from."""
@@ -21,9 +20,9 @@ _CONFIG: dict[str, Any] = {
     "target": "vxl_spim.Microscope",
     "parts": {
         "galvo": {"kind": "galvo"},
-        "objective": {"target": "vxl.parts.Objective", "magnification": 5},
-        "GFP": {"target": "vxl.parts.Filter", "band": ["500 nm", "550 nm"]},
-        "RFP": {"target": "vxl.parts.Filter", "band": ["575 nm", "625 nm"]},
+        "objective": {"target": "vxl_core.parts.Objective", "magnification": 5},
+        "GFP": {"target": "vxl_core.parts.Filter", "band": ["500 nm", "550 nm"]},
+        "RFP": {"target": "vxl_core.parts.Filter", "band": ["575 nm", "625 nm"]},
     },
     "devices": {
         **{
@@ -192,8 +191,8 @@ def two_cameras(data: dict[str, Any]) -> dict[str, Any]:
     return data
 
 
-_SIMULATED_AXIS = "vxl.devices.axes.continuous.simulated.SimulatedLinearAxis"
-_STAGE_AXIS = "vxl.devices.axes.continuous.simulated.SimulatedLinearAxis"
+_SIMULATED_AXIS = "vxl_core.devices.axes.continuous.simulated.SimulatedLinearAxis"
+_STAGE_AXIS = "vxl_core.devices.axes.continuous.simulated.SimulatedLinearAxis"
 
 
 def simulated(data: dict[str, Any]) -> dict[str, Any]:
@@ -203,26 +202,26 @@ def simulated(data: dict[str, Any]) -> dict[str, Any]:
     data["autosave"] = {"camera": ["exposure_time_ms"], "x_axis": "*"}
     devices = data["devices"]
     devices["ao_hub"] = {
-        "target": "vxl.devices.signals.cards.simulated.SimulatedDaqmx",
+        "target": "vxl_core.devices.signals.cards.simulated.SimulatedDaqmx",
         "init": {"device_name": "MockDev1"},
     }
     devices["ao_main"] = {
-        "target": "vxl.devices.signals.generator.simulated.SimulatedGenerator",
+        "target": "vxl_core.devices.signals.generator.simulated.SimulatedGenerator",
         "init": {"hub": "ao_hub"},
     }
     sensor = {"sensor_size_px": {"x": 2048, "y": 2048}, "pixel_size_um": {"x": 6.5, "y": 6.5}}
     devices["camera"] = {
-        "target": "vxl.devices.camera.simulated.SimulatedCamera",
+        "target": "vxl_core.devices.camera.simulated.SimulatedCamera",
         "init": {"frame_source": sensor, "start_delay_s": 0, "stop_delay_s": 0},
     }
     devices["laser"] = {
-        "target": "vxl.devices.light.simulated.SimulatedLaser",
+        "target": "vxl_core.devices.light.simulated.SimulatedLaser",
         "init": {"wavelength": 488},
     }
     for axis in ("x_axis", "y_axis", "z_axis"):
         devices[axis] = {"target": _STAGE_AXIS, "init": {"lower": -50000, "upper": 50000, "speed": 100_000}}
     devices["fw"] = {
-        "target": "vxl.devices.axes.discrete.mapped.OwnedMappedDiscreteAxis",
+        "target": "vxl_core.devices.axes.discrete.mapped.OwnedMappedDiscreteAxis",
         "init": {
             "axis": {"target": _SIMULATED_AXIS, "init": {"lower": 0, "upper": 100}},
             "slots": {"0": {"label": "GFP", "position": 0}, "1": {"label": "RFP", "position": 10}},
@@ -235,12 +234,12 @@ def simulated(data: dict[str, Any]) -> dict[str, Any]:
 def objective_turret(data: dict[str, Any]) -> dict[str, Any]:
     """Add to simulated ``data`` an objective turret between the specimen and the filter wheel: ``low`` holds the 5x
     objective, ``high`` a 10x one. Profile ``gfp`` puts it at ``low``."""
-    data["parts"]["objective_10x"] = {"target": "vxl.parts.Objective", "magnification": 10}
+    data["parts"]["objective_10x"] = {"target": "vxl_core.parts.Objective", "magnification": 10}
     data["optics"]["specimen"] = {"to": "turret"}
     data["optics"]["turret"] = {"to": {"low": "objective", "high": "objective_10x"}}
     data["optics"]["objective_10x"] = {"to": "fw"}
     data["devices"]["turret"] = {
-        "target": "vxl.devices.axes.discrete.mapped.OwnedMappedDiscreteAxis",
+        "target": "vxl_core.devices.axes.discrete.mapped.OwnedMappedDiscreteAxis",
         "init": {
             "axis": {"target": _SIMULATED_AXIS, "init": {"lower": 0, "upper": 100}},
             "slots": {"0": {"label": "low", "position": 0}, "1": {"label": "high", "position": 10}},

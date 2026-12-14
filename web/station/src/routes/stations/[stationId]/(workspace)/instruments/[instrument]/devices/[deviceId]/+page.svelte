@@ -13,7 +13,7 @@
   }));
 </script>
 
-<div class="page-body h-full pt-4">
+<div class="page-body h-full">
   {#if selection.instrument?.config?.parts[id]}
     <PartPanel {id} />
   {:else}

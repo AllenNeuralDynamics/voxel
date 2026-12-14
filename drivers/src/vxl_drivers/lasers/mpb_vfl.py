@@ -6,10 +6,10 @@ from time import monotonic, sleep
 from typing import ClassVar
 
 from rigup.interface import action, fact, query, stream
+from vxl_core.devices.base import Pin
+from vxl_core.devices.light import ControlMode, Laser
 from vxlib.vector import Span
 
-from vxl.devices.base import Pin
-from vxl.devices.light import ControlMode, Laser
 from vxl_drivers.serial import SerialTransport
 
 DEFAULT_BAUD = 9600

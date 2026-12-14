@@ -1,9 +1,9 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
   import DocsHeader from '$lib/DocsHeader.svelte';
-  import { Avatar, Badge, Button, LinkChip, Spinner, toast } from '@voxel/kit';
+  import { Avatar, Badge, Button, IssueMessage, LinkChip, Spinner, toast } from '@voxel/kit';
   import { wavelengthToColor } from '@voxel/kit/colors';
-  import { reportFailure } from '@voxel/kit/failures';
+  import { reportFailure, type Issue } from '@voxel/kit/failures';
   import { Check, CircleAlert, DotsSpinner, Square, TriangleAlert } from '@voxel/kit/icons';
 
   import { styles } from '../guide-styles';
@@ -27,6 +27,27 @@
   // Each name gets its own hue from `nameToColor`
   const PEOPLE = ['Akira Sato', 'Jane Doe', 'Kwame Mensah', 'Tomás Ruiz', 'Élodie Dupont'];
   const here = resolve('/packages/voxel-kit/status');
+
+  // Issues as the station sends them. An issue takes the text color around it.
+  const WARNING: Issue = {
+    code: 'profile.spacing.rounded',
+    level: 'warning',
+    msg: 'Spacing 1.5 µm is rounded to 1.6 µm: z_axis moves in steps of 0.4 µm.',
+    loc: ['profiles', 'gfp', 'spacing'],
+    cause: [],
+    detail: null
+  };
+  const FAILED: Issue = {
+    code: 'acquisition.visit_failed',
+    level: 'error',
+    msg: 'Volume 3 failed.',
+    loc: ['camera'],
+    cause: [
+      { type: 'CaptureError', message: 'The capture of camera failed.' },
+      { type: 'TransferError', message: 'Uploading 2 files failed after 3 tries.' }
+    ],
+    detail: 'Traceback (most recent call last):\n  ...\nTransferError: Uploading 2 files failed after 3 tries.'
+  };
 
   // A small dot in the color of each level. It uses the solid color, because the text color looks dull that small.
   const LEVEL_DOT = { error: 'bg-danger', warning: 'bg-warning' } as const;
@@ -158,6 +179,14 @@
     <div class="grid grid-cols-2 gap-x-10 frame-raised p-4">
       {@render meter('18 of 42 volumes', 43, 'bg-success-muted')}
       {@render meter('Buffer', 71, 'bg-accent-muted')}
+    </div>
+  </section>
+
+  <section class={styles.section}>
+    <h2 class={styles.heading}>Issues</h2>
+    <div class="flex flex-col gap-3 frame-raised p-4 text-base">
+      <IssueMessage issue={WARNING} place={{ label: 'gfp', href: here }} class="text-warning-fg" />
+      <IssueMessage issue={FAILED} class="text-danger-fg" />
     </div>
   </section>
 

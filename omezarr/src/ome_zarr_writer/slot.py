@@ -11,6 +11,7 @@ from concurrent.futures import Future, ProcessPoolExecutor, ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import IntEnum
+from multiprocessing.process import BaseProcess
 from multiprocessing.shared_memory import SharedMemory
 from pathlib import Path
 
@@ -119,6 +120,10 @@ def _worker_init(shm_layout: list[tuple[int, str, tuple[int, int, int]]], dtype_
     # otherwise each worker blocked in the pool's call queue dumps a KeyboardInterrupt traceback.
     # The parent handles the interrupt and tears the pool down via the normal close() path.
     signal.signal(signal.SIGINT, signal.SIG_IGN)
+    # The pool's queue never tells a worker that its parent is gone, so after a hard stop of the parent, this thread
+    # ends the worker. A normal close stops the worker first.
+    if (parent := mp.parent_process()) is not None:
+        threading.Thread(target=_exit_after, args=(parent,), daemon=True).start()
     numba.set_num_threads(
         _NUMBA_THREADS
     )  # cap pyramid parallelism to avoid memory oversubscription (see _NUMBA_THREADS)
@@ -130,6 +135,11 @@ def _worker_init(shm_layout: list[tuple[int, str, tuple[int, int, int]]], dtype_
         arr = np.ndarray(shape, dtype=dtype_str, buffer=shm.buf)
         _WORKER_SHMS.append(shm)
         _WORKER_ARRAYS[ScaleLevel(level_value)] = arr
+
+
+def _exit_after(parent: BaseProcess) -> None:
+    parent.join()
+    os._exit(1)
 
 
 def _worker_bind_output(setup: OutputSetup) -> None:
@@ -239,7 +249,9 @@ class BatchSlot:
                 shape = (shp.z, shp.y, shp.x)
                 nbytes = int(np.prod(shape)) * self._dtype.itemsize
                 shm_name = f"{self.name}_{level.value}"
-                shm = SharedMemory(name=shm_name, create=True, size=nbytes, track=False)
+                # Tracked, so that after a hard stop the resource tracker removes it once the worker is gone too.
+                # The worker attaches untracked, so its own exit does not remove it.
+                shm = SharedMemory(name=shm_name, create=True, size=nbytes)
                 arr = np.ndarray(shape, dtype=self._dtype, buffer=shm.buf)
                 _prefault_zero(arr)
                 self._shms[level] = shm

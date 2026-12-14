@@ -3,7 +3,7 @@
   import { getInstrumentSelection } from '$lib/context.svelte';
   import { type OutlineKind, SpimInstrument, SpimSession, type SpimTask } from '$lib/core/spim.svelte';
   import RunCard from '$lib/features/run/RunCard.svelte';
-  import { LEVEL_ICONS } from '$lib/ui/levels';
+  import LevelIcon from '$lib/ui/LevelIcon.svelte';
   import { Section } from '@voxel/kit';
   import { reportFailure } from '@voxel/kit/failures';
   import * as Sortable from '@voxel/kit/sortable';
@@ -19,7 +19,7 @@
   function plan(task: SpimTask): { volumes: number } | { problem: string } | undefined {
     const planned = session?.planned(task.id);
     if (!planned) return undefined;
-    if ('msg' in planned) return { problem: planned.msg };
+    if ('code' in planned) return { problem: planned.msg };
     if (planned.stops.length === 0) return { problem: 'Has no tiles' };
     return { volumes: planned.stops.length * task.profiles.length };
   }
@@ -92,18 +92,14 @@
                     </span>
                     <span class="truncate text-sm text-fg-muted">{task.profiles.join(', ')}</span>
                     {#if alerts[0] && !acquisition}
-                      {@const Icon = LEVEL_ICONS[alerts[0].level]}
-                      {@const text = alerts[0].msg.startsWith(`${task.id}: `)
-                        ? alerts[0].msg.slice(task.id.length + 2)
-                        : alerts[0].msg}
                       <span
                         class={[
-                          'mt-0.5 flex min-w-0 items-center gap-1.5 text-sm',
+                          'mt-0.5 flex min-w-0 items-start gap-1.5 text-sm',
                           alerts[0].level === 'warning' ? 'text-warning-fg' : 'text-danger-fg'
                         ]}
                       >
-                        <Icon class="size-3.5 shrink-0" aria-hidden="true" />
-                        <span class="min-w-0 flex-1 truncate" title={text}>{text}</span>
+                        <LevelIcon level={alerts[0].level} />
+                        <span class="min-w-0 flex-1 truncate" title={alerts[0].msg}>{alerts[0].msg}</span>
                         {#if alerts.length > 1}
                           <span class="shrink-0 text-fg-muted">{alerts.length - 1} more</span>
                         {/if}

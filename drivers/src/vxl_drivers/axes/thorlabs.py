@@ -5,8 +5,7 @@ from time import monotonic, sleep
 
 from pylablib.devices.Thorlabs import MFF
 from rigup.interface import integer, stream
-
-from vxl.devices.axes.discrete.base import DiscreteAxis, DiscreteAxisState, SlotContent
+from vxl_core.devices.axes.discrete.base import DiscreteAxis, DiscreteAxisState, SlotContent
 
 
 class MFF101(DiscreteAxis):

@@ -60,7 +60,12 @@
   @apply w-full border-collapse text-sm tabular-nums;
 
   & th {
-    @apply px-3 pt-2 pb-1 text-left font-normal whitespace-nowrap text-fg-muted;
+    @apply px-3 pt-2 pb-1 font-normal whitespace-nowrap text-fg-muted;
+  }
+
+  /* Left by default, with no weight, so a header's own text-right wins. */
+  :where(&) :where(th) {
+    text-align: left;
   }
 
   & td {

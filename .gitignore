@@ -19,4 +19,4 @@ notes
 .old
 
 # web/station build
-src/vxl/web/station/static/
+src/vxl/web/static/

@@ -23,6 +23,7 @@ export const box = tv({
       plain: 'ring-transparent'
     },
     size: {
+      xs: 'text-sm',
       sm: 'text-base',
       md: 'text-base',
       lg: 'text-lg'
@@ -43,6 +44,7 @@ export const box = tv({
     }
   },
   compoundVariants: [
+    { row: true, size: 'xs', class: 'h-ui-xs' },
     { row: true, size: 'sm', class: 'h-ui-sm' },
     { row: true, size: 'md', class: 'h-ui-md' },
     { row: true, size: 'lg', class: 'h-ui-lg' },

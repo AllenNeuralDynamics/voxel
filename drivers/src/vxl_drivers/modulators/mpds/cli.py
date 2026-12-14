@@ -31,10 +31,10 @@ from pydantic import model_validator
 from rich.console import Console
 from rich.progress import Progress, TaskID
 from rigup.device import Device
+from vxl_core.devices.light import Laser, PowerMeter
 from vxlib.schema import FrozenModel
 
 from rigup import BuildConfig
-from vxl.devices.light import Laser, PowerMeter
 from vxl_drivers.modulators.mpds.calibration import SweepConfig, SweepResult, collect, fit_settings, save_plot
 from vxl_drivers.modulators.mpds.hub import MPDSHub
 from vxl_drivers.modulators.mpds.settings import MPDSSettings
@@ -49,10 +49,10 @@ class CalibrationConfig(FrozenModel):
     @model_validator(mode="after")
     def _check_devices(self) -> "CalibrationConfig":
         if set(self.devices) != {"source", "mpds", "meter"}:
-            raise ValueError("devices must contain exactly source, mpds, and meter")
+            raise ValueError("Devices must contain exactly source, mpds, and meter")
         for config in self.devices.values():
             if "device_id" in config.init:
-                raise ValueError("device IDs are supplied by the source/mpds/meter role names")
+                raise ValueError("Device IDs are supplied by the source/mpds/meter role names")
         return self
 
 

@@ -1,11 +1,12 @@
 """Reliable frames are ``[kind, req_id, action, payload]``, ``[kind, req_id, status, payload]`` or ``[kind, action,
-payload]``; an error response carries its message as UTF-8.
+payload]``; an error response carries the handler's error chain and its traceback as JSON.
 """
 
 import asyncio
 import logging
 import struct
 import sys
+import traceback
 import warnings
 from collections import defaultdict
 from collections.abc import Awaitable, Callable
@@ -14,6 +15,8 @@ from itertools import count
 
 import zmq
 import zmq.asyncio
+from pydantic import BaseModel, ValidationError
+from vxlib.issues import ErrorInfo, error_chain
 from vxlib.lifecycle import Teardown
 
 from ._base import (
@@ -34,6 +37,19 @@ if sys.platform == "win32":
 
 _STATUS_OK = b"ok"
 _STATUS_ERR = b"err"
+
+
+class _ErrorReply(BaseModel):
+    """The payload of an error reply: the chain of the handler's error, and its traceback there."""
+
+    error: tuple[ErrorInfo, ...]
+    detail: str
+
+    @classmethod
+    def of(cls, error: BaseException) -> bytes:
+        detail = "".join(traceback.format_exception(error))
+        return cls(error=error_chain(error), detail=detail).model_dump_json().encode()
+
 
 type _SendResponse = Callable[[bytes, bytes, bytes], Awaitable[None]]
 
@@ -91,8 +107,17 @@ class _Reliable:
             return
         if status == _STATUS_OK:
             future.set_result(payload)
-        else:
-            future.set_exception(TransportError(payload.decode(errors="replace")))
+            return
+        try:
+            reply = _ErrorReply.model_validate_json(payload)
+        except ValidationError as error:
+            unreadable = RuntimeError("The error reply does not parse.")
+            unreadable.__cause__ = error  # as `raise ... from error`: the reason stays in the chain
+            future.set_exception(unreadable)
+            return
+        failure = TransportError(reply.error)
+        failure.add_note(f"On the other side:\n{reply.detail}")
+        future.set_exception(failure)
 
     def _fail_pending(self, exc: BaseException) -> None:
         for future in self._pending.values():
@@ -106,18 +131,16 @@ class _Reliable:
         action: str,
         payload: bytes,
         send_response: _SendResponse,
-        log: logging.Logger,
     ) -> None:
         req_id_bytes = _pack_req_id(req_id)
         if self._request_handler is None:
-            log.warning("request received but no handler registered (action=%s)", action)
-            await send_response(req_id_bytes, _STATUS_ERR, b"no request handler registered")
+            missing = RuntimeError("No request handler is registered.")
+            await send_response(req_id_bytes, _STATUS_ERR, _ErrorReply.of(missing))
             return
         try:
             response = await self._request_handler(action, payload)
-        except Exception as e:
-            log.exception("request handler raised (action=%s)", action)
-            await send_response(req_id_bytes, _STATUS_ERR, f"{e}".encode())
+        except Exception as e:  # the requester gets it, and handles it 1 time
+            await send_response(req_id_bytes, _STATUS_ERR, _ErrorReply.of(e))
             return
         await send_response(req_id_bytes, _STATUS_OK, response)
 
@@ -270,7 +293,6 @@ class ZMQTransportClient(_Reliable, TransportClient):
                     action_bytes.decode(errors="replace"),
                     payload,
                     self._send_response,
-                    self._log,
                 ),
                 name=f"zmq-client-handle-{req_id}",
             )
@@ -449,7 +471,6 @@ class ZMQTransportServer(_Reliable, TransportServer):
                     action_bytes.decode(errors="replace"),
                     payload,
                     send_response,
-                    self._log,
                 ),
                 name=f"zmq-server-handle-{req_id}",
             )

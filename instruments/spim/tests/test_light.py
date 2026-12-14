@@ -1,27 +1,26 @@
 """The light of the SPIM preview: dim and full power, lights and lasers off during a preview, and a preview that
-runs dark. How every instrument sets its light is tested in ``tests/station/test_light.py``."""
+runs dark. How every instrument sets its light is tested in ``core/tests/instrument/test_light.py``."""
 
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
 
 import pytest
+from vxl_core.instrument.folder import InstrumentFolder
+from vxl_core.machine import Machine, MachineSettings
 from vxl_spim.instrument import Microscope
 
-from vxl.instrument.folder import InstrumentFolder
-from vxl.records import Records
-from vxl.settings import MachineSettings
-from vxl.system import System
+from vxl.station.records import StationRecords
 
 from .support import simulated, template
 
 _DIGITAL = {"kind": "digital", "off": "0 V", "on": "5 V"}
-_LIGHT = "vxl.devices.light.simulated"
+_LIGHT = "vxl_core.devices.light.simulated"
 _FLIP = {
-    "target": "vxl.devices.axes.discrete.mapped.OwnedMappedDiscreteAxis",
+    "target": "vxl_core.devices.axes.discrete.mapped.OwnedMappedDiscreteAxis",
     "init": {
         "axis": {
-            "target": "vxl.devices.axes.continuous.simulated.SimulatedLinearAxis",
+            "target": "vxl_core.devices.axes.continuous.simulated.SimulatedLinearAxis",
             "init": {"lower": 0, "upper": 100},
         },
         "slots": {
@@ -73,9 +72,9 @@ async def microscope(config_data: dict[str, Any], tmp_path: Path) -> AsyncIterat
     }
 
     folder = InstrumentFolder.create(template(data), "left", tmp_path)
-    records = Records(tmp_path / "records.sqlite3", resolve_root=lambda _spec: tmp_path)
-    system = System(MachineSettings(store=tmp_path / "data", scratch=tmp_path / "scratch", max_ram_fraction=0.1))
-    microscope = Microscope(folder, records=records, system=system)
+    records = StationRecords(tmp_path / "records.sqlite3", resolve_root=lambda _spec: tmp_path)
+    machine = Machine(MachineSettings(store=tmp_path / "data", scratch=tmp_path / "scratch", max_ram_fraction=0.1))
+    microscope = Microscope(folder, recorder=records, machine=machine)
     await microscope.open()
     yield microscope
     await microscope.close()

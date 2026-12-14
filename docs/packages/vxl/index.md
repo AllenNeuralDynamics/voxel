@@ -4,14 +4,14 @@ state: draft
 
 # vxl
 
-vxl is Voxel's main package. It holds the instrument core and the device interfaces that kinds and drivers build on,
-the station service with its acquisition records, the `vxl` command, and, with the `web` extra, the server and the
-built station app.
+vxl is Voxel's main package and the whole install: the station service with its acquisition records, the lab's
+records, the `vxl` command, the server and the built station app. The instruments that it runs are built on
+[vxl-core](../vxl-core/index.md).
 
-Install it from the workspace root with the station's web interface:
+Install it from the workspace root:
 
 ```bash
-uv sync --all-packages --extra web
+uv sync --all-packages
 ```
 
 The rest of these docs describe what vxl does. [Concepts](../../overview/concepts.md) introduces its model, and

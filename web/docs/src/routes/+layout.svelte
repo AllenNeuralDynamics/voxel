@@ -224,7 +224,7 @@
       </div>
 
       <main class="min-w-0 px-(--docs-gutter) pt-(--docs-top-gap)">
-        <div class="flex h-ui-sm items-center gap-3 text-(length:--docs-small)">
+        <div class="flex h-ui-xs items-center gap-3 text-(length:--docs-small)">
           <Breadcrumb.Root>
             <Breadcrumb.List class="text-(length:--docs-small)">
               {#each crumbs as crumb, index (crumb.label)}

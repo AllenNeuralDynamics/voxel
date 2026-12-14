@@ -35,6 +35,7 @@
   const inline = $derived(size === 'inline');
   const pad = $derived(
     {
+      xs: '[--pad:calc((var(--ui-xs)-2px-1lh)/2)]',
       sm: '[--pad:calc((var(--ui-sm)-2px-1lh)/2)]',
       lg: '[--pad:calc((var(--ui-lg)-2px-1lh)/2)]',
       inline: '[--pad:calc(var(--spacing)/2)]'

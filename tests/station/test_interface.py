@@ -5,10 +5,10 @@ from typing import Annotated, Any, TypedDict, Unpack
 import pytest
 from pydantic import BaseModel, Field
 from rigup.interface import action, create, delete, query, update
+from vxl_core.instrument.interface import InstrumentInterface, check_operations
 from vxlib.schema import Key
 
-from vxl.instrument.interface import InstrumentInterface, check_operations
-from vxl.web.station.interface import HttpInstrumentInterface
+from vxl.web.station import HttpInstrumentInterface
 
 
 class Item(BaseModel):

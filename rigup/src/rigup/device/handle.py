@@ -259,7 +259,7 @@ class DeviceHandle[D: Device]:
         return await self._adapter.cached_interface()
 
     async def call(self, operation: str, *args: Any, **kwargs: Any) -> Any:
-        """Run an operation and return its value, raising ``RuntimeError`` when it fails."""
+        """Run an operation and return its value, raising the device's error as a ``RemoteError`` when it fails."""
         response = await self._adapter.execute(operation, *args, **kwargs)
         return response.unwrap()
 

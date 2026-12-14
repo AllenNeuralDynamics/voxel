@@ -1,12 +1,23 @@
 import { untrack } from 'svelte';
 
+import type { Issue } from '@voxel/kit/failures';
+
 import { Client, type ClientOptions, type Unsub } from './client.svelte';
 import { Instrument } from './instrument.svelte';
 import type { AcquisitionQuery, AcquisitionRecord, AcquisitionSummary, ImageStatus, Page } from './records';
 import { InstrumentSession } from './session.svelte';
 import { SpimInstrument, SpimSession } from './spim.svelte';
 import { Topics } from './topics.svelte';
-import type { InstrumentConfig, LogEntry, MetadataSchema, StorageSpec } from './types';
+import type {
+  Experiment,
+  InstrumentConfig,
+  LogEntry,
+  MetadataSchema,
+  MetadataSchemaRef,
+  MetadataType,
+  Specimen,
+  StorageSpec
+} from './types';
 
 export type RunResult = 'completed' | 'failed' | 'cancelled' | 'interrupted';
 
@@ -62,14 +73,6 @@ export interface SessionInfo {
   instrument_name: string;
 }
 
-export interface Problem {
-  code: string;
-  level: 'fatal' | 'error' | 'warning';
-  msg: string;
-  loc: (string | number)[];
-  detail: string | null;
-}
-
 /** The first key of a problem's `loc`. */
 export type FolderFileName = 'rig' | 'default' | 'state';
 
@@ -87,6 +90,7 @@ export interface FolderFile {
  * its own keys for it.
  */
 export interface RemoteStore {
+  name: string;
   endpoint: string | null;
   region: string | null;
   roots: Record<string, string>;
@@ -94,7 +98,7 @@ export interface RemoteStore {
 
 /** An instrument folder checked without hardware. It can open when no problem is an error. */
 export interface InstrumentInspection {
-  problems: Problem[];
+  problems: Issue[];
   files?: Record<FolderFileName, FolderFile>;
 }
 
@@ -192,6 +196,16 @@ export class Station {
     const defaults = inspection.files?.default.model as Record<string, unknown> | null | undefined;
     if (!config || !defaults) return null;
     const state = (inspection.files?.state.model as Record<string, unknown> | null | undefined) ?? defaults;
+    return Station.instrumentOf(name, config, state, defaults);
+  }
+
+  /** An instrument read from files, such as the record of a run: its config, a saved state and a default state. */
+  static instrumentOf(
+    name: string,
+    config: InstrumentConfig,
+    state: Record<string, unknown>,
+    defaults: Record<string, unknown>
+  ): Instrument {
     const kind = KINDS[config.target] ?? PLAIN;
     return new kind.instrument(
       name,
@@ -230,18 +244,12 @@ export class Station {
     return this.topics.get<StationStatus>('status');
   }
 
-  get error(): string | null {
-    return this.topics.get<string>('error') ?? null;
-  }
-
-  /** What is wrong with `voxel.yaml` that the station works around. */
-  get problems(): Problem[] {
-    return this.topics.get<Problem[]>('problems') ?? [];
-  }
-
-  /** The S3 stores that runs can write to, by name. */
-  get stores(): Record<string, RemoteStore> {
-    return this.topics.get<Record<string, RemoteStore>>('stores') ?? {};
+  /**
+   * What went wrong when the last session did not open or close, until the next open. A station that is `faulted`
+   * has one, and cannot recover without a restart.
+   */
+  get fault(): Issue | null {
+    return this.topics.get<Issue>('fault') ?? null;
   }
 
   initialize(stationId: string): void {
@@ -262,13 +270,43 @@ export class Station {
     );
   }
 
-  /** The metadata forms that the station offers, by name: each class's dotted path and its JSON Schema. None until
-   * the station is known. */
-  metadataForms(): Promise<Record<string, { path: string; schema: MetadataSchema }>> {
-    if (!this.#stationId) return Promise.resolve({});
-    return this.#client.get<Record<string, { path: string; schema: MetadataSchema }>>(
-      `/stations/${this.#stationId}/metadata-forms`
-    );
+  /** The procedure types that the station offers, each with its newest version. None until the station is known. */
+  metadataTypes(): Promise<MetadataType[]> {
+    if (!this.#stationId) return Promise.resolve([]);
+    return this.#client.get<MetadataType[]>(`/stations/${this.#stationId}/metadata-schemas`);
+  }
+
+  /** The JSON Schema of 1 version of a metadata type. */
+  metadataSchema(ref: MetadataSchemaRef): Promise<MetadataSchema> {
+    const path = `${encodeURIComponent(ref.type_id)}/${ref.version}`;
+    return this.#client.get<MetadataSchema>(`/stations/${this.#stationId}/metadata-schemas/${path}`);
+  }
+
+  /** The S3 stores of the lab that runs can write to. None until the station is known. */
+  stores(): Promise<RemoteStore[]> {
+    if (!this.#stationId) return Promise.resolve([]);
+    return this.#client.get<RemoteStore[]>(`/stations/${this.#stationId}/stores`);
+  }
+
+  /** The experiments of the lab, each with its folder layout. None until the station is known. */
+  experiments(): Promise<Experiment[]> {
+    if (!this.#stationId) return Promise.resolve([]);
+    return this.#client.get<Experiment[]>(`/stations/${this.#stationId}/experiments`);
+  }
+
+  /** The specimens of 1 experiment, with those that the outbox adds. None until the station is known. */
+  specimens(experimentId: string): Promise<Specimen[]> {
+    if (!this.#stationId) return Promise.resolve([]);
+    const query = new URLSearchParams({ experiment: experimentId });
+    return this.#client.get<Specimen[]>(`/stations/${this.#stationId}/specimens?${query}`);
+  }
+
+  /** Asks the lab to add a specimen to an experiment. The outbox sends it, so it is pending at first. */
+  addSpecimen(experimentId: string, name: string): Promise<Specimen> {
+    return this.#client.post<Specimen>(`/stations/${this.#stationId}/specimens`, {
+      experiment_id: experimentId,
+      name
+    });
   }
 
   /** Reloads with file contents into `inspections`. No-op until the station is known. */
@@ -309,11 +347,14 @@ export class Station {
   }
 
   loadAcquisition(id: string): Promise<AcquisitionRecord> {
+    // Until the station knows its id, wait: it reads the id here, so a page's effect runs again when it comes.
+    if (!this.#stationId) return new Promise(() => {});
     return this.#client.get<AcquisitionRecord>(`/stations/${this.#stationId}/acquisitions/${id}`);
   }
 
   /** The log lines of 1 acquisition after `afterSeq`, in order, 1 page. `next_after_seq` is null at the end. */
   loadAcquisitionLog(id: string, afterSeq = 0): Promise<{ items: LogEntry[]; next_after_seq: number | null }> {
+    if (!this.#stationId) return new Promise(() => {});
     return this.#client.get(`/stations/${this.#stationId}/acquisitions/${id}/log?after_seq=${afterSeq}`);
   }
 

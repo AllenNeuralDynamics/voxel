@@ -24,8 +24,9 @@ export type TextProps = (ValueSource | ModelSource) & {
   live?: boolean;
   placeholder?: string;
   disabled?: boolean;
-  /** `inline`: the font and color of the text around it, and no box until you point at it or type. */
-  size?: 'sm' | 'lg' | 'inline';
+  /** `xs` suits a compact row, such as a card header. `inline`: the font and color of the text around it, and no box
+   * until you point at it or type. */
+  size?: 'xs' | 'sm' | 'lg' | 'inline';
   class?: string;
 };
 

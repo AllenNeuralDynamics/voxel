@@ -38,19 +38,6 @@ def test_a_name_in_use_is_refused(tmp_path: Path) -> None:
     assert "bench is in use already" in again.stderr
 
 
-def test_check_shows_a_task_form_that_does_not_load_as_a_warning(tmp_path: Path) -> None:
-    vxl(tmp_path, "setup", "--station", "--station-name", "rig-5", "--no-input")
-    with (tmp_path / "voxel.yaml").open("a") as file:
-        file.write("lab:\n  metadata:\n    Broken: no_such_module.Form\n")
-
-    checked = vxl(tmp_path, "check", "--json")
-
-    assert checked.returncode == 0, checked.stderr
-    [warning] = json.loads(checked.stdout)["targets"][0]["violations"]
-    assert warning["loc"] == ["lab", "metadata", "Broken"]
-    assert warning["level"] == "warning"
-
-
 def test_a_node_port_leaves_room_for_the_next_port(tmp_path: Path) -> None:
     (tmp_path / "voxel.yaml").write_text(
         "schema_version: 1\nid: a000000000000000000000000a\nnodes:\n  camera_2: {address: 'tcp://127.0.0.1:65535'}\n"

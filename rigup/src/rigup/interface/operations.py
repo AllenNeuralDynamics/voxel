@@ -258,13 +258,13 @@ class OperationInfo(AttributeInfo):
     @model_validator(mode="after")
     def _fits_intent(self) -> Self:
         if self.intent in ("create", "update", "delete") and self.resource is None:
-            raise ValueError(f"a {self.intent} names its resource")
+            raise ValueError(f"A {self.intent} names its resource")
         if self.intent == "delete" and self.key is None:
-            raise ValueError("a delete names its key")
+            raise ValueError("A delete names its key")
         if self.intent in ("create", "update", "delete") and self.verb is not None:
-            raise ValueError(f"a {self.intent} has no verb: its intent says what it does")
+            raise ValueError(f"A {self.intent} has no verb: its intent says what it does")
         if self.intent == "failsafe" and (self.key is not None or self.params.get("required")):
-            raise ValueError("a failsafe has no key and no required arguments")
+            raise ValueError("A failsafe has no key and no required arguments")
         return self
 
     @classmethod
@@ -342,8 +342,8 @@ class Operation[R]:
                 bound_args.apply_defaults()
                 kwargs = dict(bound_args.arguments)
                 args = ()
-            except TypeError as e:
-                raise OperationParamsError(self, [f"Parameter binding error: {e}"]) from e
+            except TypeError as e:  # its text says all: chaining it would say it 2 times
+                raise OperationParamsError(self, [f"Parameter binding error: {e}"]) from None
 
         try:
             validated = self._param_model(**kwargs)
@@ -352,7 +352,7 @@ class Operation[R]:
             return (), {k: getattr(validated, k) for k in kept}
         except ValidationError as e:
             errors = [f"{'.'.join(str(part) for part in err['loc'])}: {err['msg']}" for err in e.errors()]
-            raise OperationParamsError(self, errors) from e
+            raise OperationParamsError(self, errors) from None  # the list says all that the error says
 
 
 class DeclaredOperation(NamedTuple):
@@ -467,7 +467,7 @@ def _describe(
             params = params_model(declared)
             info = OperationInfo.build(name, declared, declaration, params)
     except (PydanticSchemaGenerationError, PydanticInvalidForJsonSchema, PydanticJsonSchemaWarning) as error:
-        raise TypeError(f"{where} cannot be described for the wire: {error}") from error
+        raise TypeError(f"{where} cannot be described for the wire") from error
     return DeclaredOperation(declared, params, info)
 
 

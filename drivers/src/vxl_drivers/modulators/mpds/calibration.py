@@ -18,10 +18,10 @@ from time import sleep
 from typing import Literal, Self, TextIO
 
 from pydantic import Field, FiniteFloat, model_validator
+from vxl_core.devices.light import Laser, PowerMeter
 from vxlib.calibration import CalibrationModel, PiecewiseLinearCalibration, PolynomialCalibration
 from vxlib.schema import FrozenModel
 
-from vxl.devices.light import Laser, PowerMeter
 from vxl_drivers.modulators.mpds.hub import InputMode, MPDSHub
 from vxl_drivers.modulators.mpds.settings import MPDSCalibration, MPDSSettings
 
@@ -47,22 +47,22 @@ class SweepConfig(FrozenModel):
         grid(self.min_frequency_mhz, self.max_frequency_mhz, self.frequency_step_mhz, 3)
         powers = grid(self.min_rf_power_dbm, self.max_rf_power_dbm, self.rf_power_step_dbm, 1)
         if len(powers) < 2:
-            raise ValueError("power sweep requires at least two RF settings")
+            raise ValueError("Power sweep requires at least two RF settings")
         return self
 
 
 def grid(lower: float, upper: float, step: float, digits: int) -> list[float]:
     """Inclusive grid with exact hardware-resolution endpoints and no hidden rounding."""
     if upper < lower or step <= 0:
-        raise ValueError("sweep limits must be ordered and step positive")
+        raise ValueError("Sweep limits must be ordered and step positive.")
     for value in (lower, upper, step):
         if not isfinite(value) or not isclose(value, round(value, digits), rel_tol=0, abs_tol=1e-9):
-            raise ValueError(f"sweep values must use {10**-digits:g} increments")
+            raise ValueError(f"Sweep values must use {10**-digits:g} increments.")
     count = (upper - lower) / step
     if not isclose(count, round(count), rel_tol=0, abs_tol=1e-7):
-        raise ValueError("sweep step must divide the interval exactly")
+        raise ValueError("Sweep step must divide the interval exactly.")
     if count > 100000:
-        raise ValueError("sweep axis exceeds 100000 intervals")
+        raise ValueError("Sweep axis exceeds 100000 intervals.")
     return [round(lower + i * step, digits) for i in range(round(count) + 1)]
 
 
@@ -108,19 +108,19 @@ def collect(
         source.off()
         source.set_control_mode("software")
         if source.control_mode != "software":
-            raise RuntimeError("source did not establish software control")
+            raise RuntimeError("Source did not establish software control.")
         source.set_power(config.source_power_mw)
         reference = float(source.power)
         if not isclose(reference, config.source_power_mw, rel_tol=0, abs_tol=1e-6):
-            raise ValueError("source cannot represent the requested calibration reference")
+            raise ValueError("Source cannot represent the requested calibration reference.")
         wavelength = float(source.wavelength)
         meter.wavelength = wavelength
         if not isclose(float(meter.wavelength), wavelength, rel_tol=0, abs_tol=1e-6):
-            raise ValueError("meter cannot represent the source wavelength")
+            raise ValueError("Meter cannot represent the source wavelength.")
         mpds.set_input_mode(config.line, InputMode.INTERNAL)
         source.on()
         if not source.is_on:
-            raise RuntimeError("source did not enable")
+            raise RuntimeError("Source did not enable.")
 
         measure = partial(_measure, source, mpds, meter, config, output)
 
@@ -161,10 +161,10 @@ def _measure(
         if sample:
             sleep(config.sample_interval_s)
         if not source.is_on:
-            raise RuntimeError("source enable was lost during calibration")
+            raise RuntimeError("Source enable was lost during calibration.")
         reading = meter.power
         if reading is None or not isfinite(reading):
-            raise ValueError("meter returned no valid reading")
+            raise ValueError("Meter returned no valid reading.")
         readings.append(reading)
         writer.writerow((phase, frequency, power, sample, reading))
         output.flush()
@@ -183,7 +183,7 @@ def fit_settings(
     peak = max(range(len(response)), key=lambda index: response[index].power_mw)
     full_scale = response[peak].power_mw
     if full_scale <= 0:
-        raise ValueError("no positive optical response measured")
+        raise ValueError("No positive optical response measured.")
     left = right = peak
     while left > 0 and 0 <= response[left - 1].power_mw < response[left].power_mw:
         left -= 1
@@ -192,7 +192,7 @@ def fit_settings(
     branches = [response[left : peak + 1], response[peak : right + 1]]
     usable = [branch for branch in branches if len(branch) >= 2]
     if not usable:
-        raise ValueError("no monotonic branch reaches the maximum; inspect CSV and adjust sampling")
+        raise ValueError("No monotonic branch reaches the maximum; inspect CSV and adjust sampling.")
     branch = min(usable, key=lambda values: min(point.power_mw for point in values))
     points = tuple((point.rf_power_dbm, point.power_mw / full_scale * 100) for point in branch)
     domain = (points[0][0], points[-1][0])
@@ -203,7 +203,7 @@ def fit_settings(
         fitted = PolynomialCalibration.fit(points, degree=degree)
         endpoint_maximum = max(fitted.forward(domain[0]), fitted.forward(domain[1]))
         if endpoint_maximum <= 0:
-            raise ValueError("polynomial fit has no positive full-scale response")
+            raise ValueError("Polynomial fit has no positive full-scale response.")
         mapping = PolynomialCalibration(
             domain=domain, coefficients=tuple(value * 100 / endpoint_maximum for value in fitted.coefficients)
         )
@@ -251,7 +251,7 @@ def save_plot(result: SweepResult, settings: MPDSSettings, path: Path) -> None:
     sweep_ax.legend()
     calibration = settings.calibration
     if calibration is None:
-        raise ValueError("plot requires calibrated settings")
+        raise ValueError("Plot requires calibrated settings.")
     x = np.linspace(settings.min_rf_power_dbm, settings.max_rf_power_dbm, 300)
     y = [calibration.mapping.forward(float(value)) / 100 * calibration.measured_full_scale_mw for value in x]
     response_ax.scatter(

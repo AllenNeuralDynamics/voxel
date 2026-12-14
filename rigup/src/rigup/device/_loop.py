@@ -204,8 +204,8 @@ def _as_exception(error: BaseException) -> Exception:
     """Wrap ``SystemExit`` and ``KeyboardInterrupt`` so a device cannot stop a thread or loop it does not own."""
     if isinstance(error, Exception):
         return error
-    wrapped = RuntimeError(f"the device raised {type(error).__name__}: {error}")
-    wrapped.__cause__ = error
+    wrapped = RuntimeError("The device tried to stop the thread or the loop that runs it.")
+    wrapped.__cause__ = error  # as `raise ... from error`: the type and text stay in the chain
     return wrapped
 
 

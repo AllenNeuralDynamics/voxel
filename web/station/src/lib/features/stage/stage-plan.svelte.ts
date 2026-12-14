@@ -63,7 +63,7 @@ export class StagePlan {
     const tiles: Tile[] = [];
     for (const task of session.instrument.state.get('plan') ?? []) {
       const planned = session.planned(task.id);
-      if (!planned || !('stops' in planned)) continue;
+      if (!planned || 'code' in planned) continue;
       planned.stops.forEach(([i, j, zone], stop) => {
         const base: Record<SpecimenAxis, number> = { x: 0, y: 0, z: 0 };
         base[tiled[0]] = planned.axis_values_um[tiled[0]]?.[i] ?? 0;
@@ -162,7 +162,7 @@ export class StagePlan {
   volumePoint(index: number): Point | null {
     const volume = this.volumes[index];
     const planned = volume ? this.#session.planned(volume.task) : undefined;
-    if (!volume || !planned || !('scan' in planned)) return null;
+    if (!volume || !planned || 'code' in planned) return null;
     const at = { ...volume.at, [this.axes.scan]: planned.scan.start_um };
     return { x: at[this.axes.h] ?? 0, y: at[this.axes.v] ?? 0 };
   }

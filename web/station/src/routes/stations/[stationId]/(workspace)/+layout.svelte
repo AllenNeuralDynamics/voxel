@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
+  import { onDestroy, tick } from 'svelte';
 
   import { afterNavigate, goto } from '$app/navigation';
   import { page } from '$app/state';
@@ -25,9 +25,12 @@
   import * as Rail from '$lib/shell/rail';
   import StationMenu from '$lib/shell/StationMenu.svelte';
   import { Linger } from '$lib/ui/linger.svelte';
+  import LogFilters, { LogFilter } from '$lib/ui/LogFilters.svelte';
+  import LogLine from '$lib/ui/LogLine.svelte';
   import { Prefs } from '$lib/ui/prefs';
   import { shortcutText, useShortcut } from '$lib/ui/shortcuts';
-  import { Button, Dialog, DropdownMenu, Select, TextBox } from '@voxel/kit';
+  import { shortTime, time } from '$lib/ui/time';
+  import { Button, Dialog, DropdownMenu, IssueMessage } from '@voxel/kit';
   import { cn } from '@voxel/kit/cn';
   import { reportFailure } from '@voxel/kit/failures';
   import {
@@ -73,6 +76,7 @@
     return [
       { href: selection.href(name, 'run'), label: 'Run', icon: Play },
       { href: selection.href(name, 'history'), label: 'History', icon: History },
+      // For now: the new History page, next to the old one.
       { href: selection.href(name, 'profiles'), label: 'Profiles', icon: ChartNoAxesColumn },
       { href: selection.href(name, 'timing'), label: 'Timing', icon: Activity },
       { href: selection.href(name, 'light'), label: 'Light', icon: Route },
@@ -183,17 +187,20 @@
   }
 
   const alerts = $derived(station.session?.alerts ?? []);
-  // A station problem's loc is in voxel.yaml, not in the instrument, so it has no place to link to.
-  const alertRows = $derived([
-    ...station.problems.map((problem) => ({ problem, place: null })),
-    ...alerts.map((alert) => ({ problem: alert, place: selection.placeOf(alert.loc) }))
-  ]);
+  const alertRows = $derived(alerts.map((alert) => ({ problem: alert, place: selection.placeOf(alert.loc) })));
   const failureList = getFailures();
   const failures = $derived(failureList.entries);
-  // A faulted station cannot recover without a restart.
-  const stationFault = $derived(
-    station.status === 'faulted' ? `Station faulted: ${station.error ?? 'unknown error'}. Restart the station.` : null
+  // The Diagnostics button in a failure's toast opens Diagnostics at the failure.
+  $effect(() =>
+    failureList.onReveal((key) => {
+      if (!diagnosticsOpen) toggleDiagnostics();
+      void tick().then(() =>
+        document.querySelector(`[data-failure="${CSS.escape(key)}"]`)?.scrollIntoView({ block: 'nearest' })
+      );
+    })
   );
+  // What went wrong when a session did not close. A faulted station cannot recover without a restart.
+  const stationFault = $derived(station.status === 'faulted' ? station.fault : null);
   const issueCount = $derived(alertRows.length + failures.length + (stationFault ? 1 : 0));
   const worstIssueLevel = $derived(
     stationFault || failures.length > 0 || alertRows.some(({ problem }) => problem.level !== 'warning')
@@ -212,29 +219,12 @@
     const acquisition = station.sessionOf(SpimSession)?.acquisition;
     if (!acquisition) return null;
     const step = acquisition.stopping ? 'Stopping' : station.runStep(acquisition.visit);
-    return step ? `Volume ${acquisition.visit + 1} of ${acquisition.visits}: ${step}` : null;
+    return step ? `Volume ${acquisition.visit} of ${acquisition.visits}: ${step}` : null;
   }, 1000);
   // Skips debug lines, which would flicker past.
   const newestLogLine = $derived(station.log.findLast((line) => line.level >= 20) ?? null);
-  const logLineColor = (level: number): string =>
-    level >= 40 ? 'text-danger-fg' : level >= 30 ? 'text-warning-fg' : level >= 20 ? 'text-fg' : 'text-fg-faint';
-  const logTime = (iso: string): string => new Date(iso).toLocaleTimeString([], { hour12: false });
-  const LOG_LEVELS = { 10: 'Debug', 20: 'Info', 30: 'Warning', 40: 'Error' } as const;
-  let logSource = $state('');
-  let logSearch = $state('');
-  const logSources = $derived([...new Set(station.log.map((line) => line.logger))].sort());
-  const shownLog = $derived.by(() => {
-    const words = logSearch.trim().toLowerCase();
-    const lowest = Prefs.logLevel.get();
-    return station.log.filter(
-      (line) =>
-        line.level >= lowest &&
-        (!logSource || line.logger === logSource) &&
-        (!words || line.message.toLowerCase().includes(words) || line.logger.toLowerCase().includes(words))
-    );
-  });
-  const shortTime = (at: number): string =>
-    new Date(at).toLocaleTimeString([], { hour12: false, hour: '2-digit', minute: '2-digit' });
+  const logFilter = new LogFilter();
+  const shownLog = $derived(logFilter.shown(station.log));
 </script>
 
 {#snippet historyBar()}
@@ -404,7 +394,10 @@
                                   aria-label="Fatal"
                                   role="img"
                                 ></span>
-                                <span class="min-w-0 wrap-break-word">{stationFault}</span>
+                                <div class="min-w-0">
+                                  <p>Station faulted. Restart the station.</p>
+                                  <IssueMessage issue={stationFault} class="text-fg-muted" />
+                                </div>
                               </li>
                             {/if}
                             {#each alertRows as { problem: alert, place } (`${alert.code}:${alert.loc.join('.')}`)}
@@ -423,17 +416,7 @@
                                       : 'Warning'}
                                   role="img"
                                 ></span>
-                                <span class="min-w-0">
-                                  {alert.msg}
-                                  {#if place}
-                                    ·
-                                    <a
-                                      class="text-fg-muted hover:text-fg hover:underline"
-                                      href={place.href}
-                                      title={alert.loc.join('.')}>{place.label}</a
-                                    >
-                                  {/if}
-                                </span>
+                                <IssueMessage issue={alert} {place} />
                               </li>
                             {/each}
                           </ul>
@@ -452,17 +435,30 @@
                           <ul>
                             {#each failures as failure (failure.key)}
                               <li
-                                class="grid grid-cols-[0.5rem_minmax(0,1fr)_1.75rem_2.5rem_auto] items-start gap-2 rounded-sm py-1 pr-1 pl-2 hover:bg-tint"
+                                data-failure={failure.key}
+                                class="grid scroll-mt-ui-sm grid-cols-[0.5rem_minmax(0,1fr)_1.75rem_2.5rem_auto] items-start gap-2 rounded-sm py-1 pr-1 pl-2 hover:bg-tint"
                               >
                                 <span
                                   class="mt-[0.45rem] size-2 rounded-full bg-danger-fg"
                                   aria-label="Error"
                                   role="img"
                                 ></span>
-                                <span class="min-w-0 wrap-break-word">
-                                  {failure.title}
-                                  {#if failure.detail}<span class="block text-fg-muted">{failure.detail}</span>{/if}
-                                </span>
+                                <!-- A refused request shows its issues. The title goes above them only when the
+                                     report named what the person tried: then the error's text is the detail. -->
+                                <div class="min-w-0 wrap-break-word">
+                                  {#if failure.issues.length === 0 || failure.detail !== undefined}
+                                    <p>{failure.title}</p>
+                                  {/if}
+                                  {#each failure.issues as issue, index (index)}
+                                    <IssueMessage
+                                      {issue}
+                                      class={failure.detail === undefined ? undefined : 'text-fg-muted'}
+                                    />
+                                  {:else}
+                                    {#if failure.detail}<p class="text-fg-muted">{failure.detail}</p>{/if}
+                                    {#if failure.cause}<p class="text-fg-muted">{failure.cause}</p>{/if}
+                                  {/each}
+                                </div>
                                 <span
                                   class="text-right text-fg-muted tabular-nums"
                                   title="Failed {failure.count} times"
@@ -472,7 +468,8 @@
                                 <time
                                   class="text-right font-mono text-fg-faint"
                                   datetime={new Date(failure.last).toISOString()}
-                                  title={new Date(failure.last).toLocaleString()}>{shortTime(failure.last)}</time
+                                  title={new Date(failure.last).toLocaleString()}
+                                  >{shortTime(new Date(failure.last))}</time
                                 >
                                 <button
                                   type="button"
@@ -517,7 +514,7 @@
                   </span>
                 {:else if newestLogLine}
                   <time class="w-[5rem] shrink-0 font-mono text-fg-faint" datetime={newestLogLine.emitted_at}
-                    >{logTime(newestLogLine.emitted_at)}</time
+                    >{time(new Date(newestLogLine.emitted_at))}</time
                   >
                   <span class="truncate text-fg-faint">{newestLogLine.message}</span>
                 {/if}
@@ -573,35 +570,7 @@
   <section class="flex h-full min-h-0 flex-col" aria-label="Log">
     <div class="flex h-ui-sm shrink-0 items-center gap-1 px-inset text-sm">
       <h3 class="mr-2 font-medium text-fg-muted">Log</h3>
-      <Select
-        size="sm"
-        variant="plain"
-        class="min-w-0 flex-[0_1_10rem] text-sm"
-        aria-label="Source"
-        value={logSource}
-        options={['', ...logSources]}
-        formatLabel={(source) => source || 'All sources'}
-        onChange={(source) => (logSource = source)}
-      />
-      <Select
-        size="sm"
-        variant="plain"
-        class="flex-[0_0_7.5rem] text-sm"
-        aria-label="Lowest level"
-        value={Prefs.logLevel.get()}
-        options={[10, 20, 30, 40] as const}
-        formatLabel={(level) => (level === 40 ? 'Errors' : `${LOG_LEVELS[level]} and up`)}
-        onChange={Prefs.logLevel.set}
-      />
-      <TextBox
-        class="ml-1 h-ui-xs min-w-24 flex-[0_1_13rem] text-sm"
-        live
-        placeholder="Search"
-        aria-label="Search the log"
-        value={logSearch}
-        onChange={(text) => (logSearch = text)}
-      />
-      <span class="flex-1"></span>
+      <LogFilters filter={logFilter} lines={station.log} />
       <Button
         variant="quiet"
         size="icon-sm"
@@ -614,24 +583,7 @@
     <!-- Reversed so the newest line stays in view. -->
     <ol class="flex min-h-0 flex-1 flex-col-reverse overflow-y-auto py-2 font-mono text-sm">
       {#each shownLog.toReversed() as line (line.seq)}
-        <li
-          class={cn('grid grid-cols-[5rem_minmax(0,1fr)_auto] gap-x-3 px-inset hover:bg-tint', wrap && 'items-start')}
-        >
-          <time class="text-fg-faint" datetime={line.emitted_at}>{logTime(line.emitted_at)}</time>
-          <span
-            class={cn(wrap ? 'wrap-break-word whitespace-pre-wrap' : 'truncate', logLineColor(line.level))}
-            title={wrap ? undefined : line.message}>{line.message}</span
-          >
-          <span class="max-w-48 truncate text-fg-faint">{line.logger}</span>
-          {#if line.exception}
-            <details class="col-span-2 col-start-2 pb-1">
-              <summary class={cn('cursor-pointer', logLineColor(line.level))}
-                >{line.exception.kind}: {line.exception.message}</summary
-              >
-              <pre class="overflow-x-auto text-fg-muted">{line.exception.traceback}</pre>
-            </details>
-          {/if}
-        </li>
+        <LogLine {line} {wrap} class="px-inset" />
       {:else}
         <li class="px-inset font-sans text-fg-muted">{station.log.length ? 'No lines match' : 'No log lines'}</li>
       {/each}

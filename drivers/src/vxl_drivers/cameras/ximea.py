@@ -7,11 +7,7 @@ from typing import Any
 
 import numpy as np
 from rigup.interface import action, choice, failsafe, integer, number, stream
-from vxlib.vector import IVec2D, Vec2D
-from ximea_python import xiapi
-from ximea_python.xidefs import XI_BIT_DEPTH, XI_DOWNSAMPLING_VALUE
-
-from vxl.devices.camera import (
+from vxl_core.devices.camera import (
     AreaCamera,
     AreaROI,
     CameraSensor,
@@ -22,6 +18,9 @@ from vxl.devices.camera import (
     TriggerMode,
     TriggerPolarity,
 )
+from vxlib.vector import IVec2D, Vec2D
+from ximea_python import xiapi
+from ximea_python.xidefs import XI_BIT_DEPTH, XI_DOWNSAMPLING_VALUE
 
 DEFAULT_PIXEL_SIZE_UM = Vec2D(y=1.0, x=1.0)
 

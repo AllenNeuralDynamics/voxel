@@ -9,16 +9,39 @@
     SpimSession,
     type WriterSettings
   } from '$lib/core/spim.svelte';
-  import type { Alert, KeyPath, MetadataField, MetadataSchema, SpecimenAxis, StorageSpec } from '$lib/core/types';
+  import type { RemoteStore } from '$lib/core/station.svelte';
+  import type {
+    Alert,
+    Experiment,
+    KeyPath,
+    MetadataField,
+    MetadataSchema,
+    MetadataType,
+    SpecimenAxis,
+    StorageSpec
+  } from '$lib/core/types';
   import { StopConfirm } from '$lib/features/live/ActivityButton.svelte';
   import { SPATIAL_UNITS } from '$lib/features/run/StageNumericField.svelte';
-  import { LEVEL_ICONS } from '$lib/ui/levels';
+  import LevelIcon from '$lib/ui/LevelIcon.svelte';
   import { OperatorName } from '$lib/ui/operator.svelte';
   import { Prefs } from '$lib/ui/prefs';
-  import { Button, Checkbox, Dialog, Field, NumberBox, RadioList, Section, Select, Spinner, TextBox } from '@voxel/kit';
+  import {
+    Button,
+    Checkbox,
+    CopyButton,
+    Dialog,
+    Field,
+    IssueMessage,
+    NumberBox,
+    RadioList,
+    Section,
+    Select,
+    Spinner,
+    TextBox
+  } from '@voxel/kit';
   import { reportFailure } from '@voxel/kit/failures';
   import { displayName } from '@voxel/kit/format';
-  import { Check, ChevronDown, Folder, RefreshCw } from '@voxel/kit/icons';
+  import { Check, ChevronDown, RefreshCw } from '@voxel/kit/icons';
 
   const AXES: SpecimenAxis[] = ['x', 'y', 'z'];
   const LOCAL = 'local';
@@ -41,18 +64,45 @@
   const writer = $derived(spim?.state.get('writer'));
   const acquisition = $derived(session?.acquisition);
   const unit = $derived(SPATIAL_UNITS[Prefs.spatialUnit.get()]);
-  const stores = $derived(station.stores);
+  // The lab's stores, each with its address, which a pick copies into the storage.
+  let stores = $state<RemoteStore[]>([]);
+  const storeNamed = (name: string): RemoteStore | undefined => stores.find((found) => found.name === name);
 
   const next = getNextRun();
-  let open = $state<'destination' | 'format' | 'metadata' | null>(null);
+  let open = $state<'destination' | 'format' | 'experiment' | 'metadata' | null>(null);
   let starting = $state(false);
-  // The station's metadata forms by name, and the form as the Metadata dialog holds it until Save.
-  let forms = $state<Record<string, { path: string; schema: MetadataSchema }>>({});
-  let formPick = $state('');
-  const formPath = $derived(spim?.metadataForm ?? '');
-  const nameOf = (path: string): string =>
-    Object.entries(forms).find(([, form]) => form.path === path)?.[0] ?? path.split('.').at(-1) ?? '–';
-  const formName = $derived(nameOf(formPath));
+  // The procedure types that the station offers, and the type as the Metadata dialog holds it until Save, with its
+  // newest version's schema. The tasks' metadata follows the version in the state, which may be older.
+  let types = $state<MetadataType[]>([]);
+  let typePick = $state('');
+  let pickedSchema = $state<MetadataSchema>();
+  const typeRef = $derived(spim?.metadataType);
+  const nameOf = (id: string): string => types.find((type) => type.id === id)?.name ?? id;
+  const newest = (id: string): MetadataType | undefined => types.find((type) => type.id === id);
+  const typeName = $derived.by(() => {
+    if (!typeRef) return '–';
+    const name = nameOf(typeRef.type_id);
+    return newest(typeRef.type_id)?.version === typeRef.version ? name : `${name}, version ${typeRef.version}`;
+  });
+  const typeChanged = $derived.by(() => {
+    const picked = newest(typePick);
+    return picked !== undefined && (picked.id !== typeRef?.type_id || picked.version !== typeRef.version);
+  });
+  $effect(() => {
+    const picked = newest(typePick);
+    pickedSchema = undefined;
+    if (picked)
+      void station.metadataSchema({ type_id: picked.id, version: picked.version }).then((found) => {
+        if (typePick === picked.id) pickedSchema = found;
+      }, reportFailure);
+  });
+
+  // The lab's experiments, and the experiment as the Experiment dialog holds it until Save.
+  let experiments = $state<Experiment[]>([]);
+  let experimentPick = $state('');
+  const experimentId = $derived(spim?.experimentId ?? '');
+  const experimentName = (id: string): string => experiments.find((found) => found.id === id)?.name ?? id;
+  const specimenCount = $derived(tasks.filter((task) => task.specimen !== null).length);
 
   // Each field that holds a value, as `group.field` inside a group, with its title and default.
   const leavesOf = (schema: MetadataSchema | undefined): Map<string, { title: string; default: unknown }> => {
@@ -74,7 +124,7 @@
   // What the picked form changes: the fields it drops, with how many tasks hold a value in each, and those it adds.
   const formChange = $derived.by(() => {
     const now = leavesOf(session?.metadataSchema);
-    const next = leavesOf(Object.values(forms).find((form) => form.path === formPick)?.schema);
+    const next = leavesOf(pickedSchema);
     const valueAt = (metadata: Record<string, unknown>, path: string): unknown =>
       path.split('.').reduce<unknown>((at, key) => (at as Record<string, unknown> | undefined)?.[key], metadata);
     const filled = (value: unknown): boolean =>
@@ -94,23 +144,43 @@
         ])
     };
   });
+  // The lab's lists, loaded again when a dialog opens or closes: a pick sees what another window or the CLI added
   $effect(() => {
-    void station.metadataForms().then((found) => (forms = found), reportFailure);
+    if (open === 'format') return;
+    void station.metadataTypes().then((found) => (types = found), reportFailure);
+    void station.experiments().then((found) => (experiments = found), reportFailure);
+    void station.stores().then((found) => (stores = found), reportFailure);
   });
 
   function openMetadata(): void {
-    formPick = formPath;
+    typePick = typeRef?.type_id ?? '';
     open = 'metadata';
   }
 
   async function saveMetadata(): Promise<void> {
     open = null;
-    if (formPick && formPick !== formPath) await reportFailure(session?.setMetadataForm(formPick));
+    const picked = newest(typePick);
+    if (!picked || !typeChanged) return;
+    const ref = { type_id: picked.id, version: picked.version };
+    await reportFailure(station.metadataSchema(ref).then((body) => session?.setMetadataType({ ...ref, body })));
+  }
+
+  function openExperiment(): void {
+    experimentPick = experimentId;
+    open = 'experiment';
+  }
+
+  async function saveExperiment(): Promise<void> {
+    open = null;
+    const picked = experiments.find((found) => found.id === experimentPick);
+    if (!picked || picked.id === experimentId) return;
+    const { id, name, folder_layout } = picked;
+    await reportFailure(session?.setExperiment({ id, name, folder_layout }));
   }
 
   const storage = $derived(next.storage);
   const store = $derived(storage.remote?.store ?? LOCAL);
-  const roots = $derived(stores[store]?.roots ?? {});
+  const roots = $derived(storeNamed(store)?.roots ?? {});
   const pick = (spec: StorageSpec): void => {
     reportFailure(session?.setStorage(spec));
   };
@@ -129,22 +199,16 @@
   const run = $derived(station.lastRun);
 
   const volumes = $derived(session?.plannedVolumes.length ?? 0);
-  // What stops Start: the alerts at error or worse, no tasks, and no operator. A task's alert names that task, with
-  // its id taken off the front of the message. `loc` is where the problem is fixed.
-  const problems = $derived.by((): { task?: string; loc: KeyPath; text: string; level: Alert['level'] }[] => {
+  /** What stops Start that no alert says, such as no tasks. It has no code: the card finds it. */
+  type Missing = { loc: KeyPath; level: 'error'; msg: string };
+  // What stops Start: the alerts at error or worse, no tasks, and no operator. `loc` is where the problem is fixed.
+  const problems = $derived.by((): (Alert | Missing)[] => {
     if (!session) return [];
     const tasks = session.instrument.state.get('plan') ?? [];
     return [
-      ...(tasks.length === 0 ? [{ loc: ['plan'], text: 'No tasks planned', level: 'error' as const }] : []),
-      ...session.alerts
-        .filter((alert) => alert.level !== 'warning')
-        .map((alert) => {
-          const task =
-            alert.loc[0] === 'plan' && typeof alert.loc[1] === 'number' ? tasks[alert.loc[1]]?.id : undefined;
-          const text = task && alert.msg.startsWith(`${task}: `) ? alert.msg.slice(task.length + 2) : alert.msg;
-          return { task, loc: alert.loc, text, level: alert.level };
-        }),
-      ...(Operator.name ? [] : [{ loc: ['operator'], text: 'No name given', level: 'error' as const }])
+      ...(tasks.length === 0 ? [{ loc: ['plan'], level: 'error' as const, msg: 'No tasks planned' }] : []),
+      ...session.alerts.filter((alert) => alert.level !== 'warning'),
+      ...(Operator.id ? [] : [{ loc: ['operator'], level: 'error' as const, msg: 'No name given' }])
     ];
   });
   const storageLabel = (spec: StorageSpec | undefined, folder?: string): string => {
@@ -153,19 +217,17 @@
     return folder ? `${place}/${folder}` : place;
   };
   const ready = $derived(session !== undefined && problems.length === 0 && session.planFingerprint != null);
-  // A task's problems show on its card, and the operator's at its row; the card lists the rest.
-  const otherProblems = $derived(problems.filter((problem) => !problem.task && problem.loc[0] !== 'operator'));
-  const RESULTS = { completed: 'Completed', cancelled: 'Stopped', interrupted: 'Interrupted', failed: 'Failed' };
+  const ACCESS_LINE = 'relative py-[calc((var(--ui-sm)-1lh)/2)]';
+  const ACCESS_ICON = 'absolute top-0 right-full mr-3 flex h-ui-sm items-center';
 
-  // A check shows on the copy button for a moment after a copy.
-  let copied = $state(false);
-  let copiedTimer: ReturnType<typeof setTimeout> | undefined;
-  function copyPath(path: string): void {
-    void navigator.clipboard.writeText(path);
-    copied = true;
-    clearTimeout(copiedTimer);
-    copiedTimer = setTimeout(() => (copied = false), 1500);
-  }
+  // A task's problems show on its card, and the operator's and the storage's under their rows; the card lists the rest.
+  const otherProblems = $derived(
+    problems.filter(
+      ({ loc: [area, index] }) =>
+        !(area === 'plan' && typeof index === 'number' && tasks[index]) && area !== 'operator' && area !== 'storage'
+    )
+  );
+  const RESULTS = { completed: 'Completed', cancelled: 'Stopped', interrupted: 'Interrupted', failed: 'Failed' };
 
   /** The stage position of the visit that runs now: its stop on the tiled axes and its task's span on the scan axis. */
   const position = $derived.by(() => {
@@ -200,12 +262,13 @@
   }
 </script>
 
+<!-- A row's problems show under it, where they are fixed: the list under the rows leaves them out. -->
 {#snippet row(
   label: string,
   value: string,
   onclick: () => void,
   disabled = false,
-  problem = '',
+  problems: (Alert | Missing)[] = [],
   path = false,
   busy = '',
   note = ''
@@ -213,7 +276,6 @@
   <button
     type="button"
     class="col-span-full grid w-full cursor-pointer grid-cols-subgrid items-start rounded-sm px-1.5 py-0.5 text-left hover:bg-element-hover focus-visible:outline-2 focus-visible:outline-focus disabled:cursor-default disabled:hover:bg-transparent"
-    title={problem || undefined}
     {disabled}
     {onclick}
   >
@@ -221,10 +283,6 @@
       {label}
       {#if busy}
         <Spinner class="size-3" aria-label={busy} />
-      {:else if problem}
-        {@const Icon = LEVEL_ICONS.error}
-        <Icon class="size-3 text-danger-fg" aria-hidden="true" />
-        <span class="sr-only">{problem}</span>
       {/if}
     </span>
     <span class="flex min-w-0 flex-col">
@@ -236,6 +294,27 @@
     </span>
     <ChevronDown class="size-3.5 -rotate-90 self-center text-fg-muted" aria-hidden="true" />
   </button>
+  <!-- Out of the button, which cannot hold the disclosure of an issue. The icon hangs at the end of the label column,
+       so the message lines up with the values. -->
+  {#if problems.length > 0}
+    <ul class="col-span-full grid grid-cols-subgrid gap-y-0.5 px-1.5 pb-0.5 text-sm">
+      {#each problems as problem, index (index)}
+        <li
+          class={[
+            'col-span-full grid grid-cols-subgrid',
+            problem.level === 'warning' ? 'text-warning-fg' : 'text-danger-fg'
+          ]}
+        >
+          <span class="flex justify-end"><LevelIcon level={problem.level} /></span>
+          {#if 'code' in problem}
+            <IssueMessage issue={problem} class="col-span-2" />
+          {:else}
+            <p class="col-span-2 min-w-0">{problem.msg}</p>
+          {/if}
+        </li>
+      {/each}
+    </ul>
+  {/if}
 {/snippet}
 
 {#snippet squares(states: string[])}
@@ -252,39 +331,43 @@
       <Select
         aria-label="Store"
         value={store}
-        options={[LOCAL, ...Object.keys(stores)]}
+        options={[LOCAL, ...stores.map((found) => found.name)]}
         formatLabel={(option) => (option === LOCAL ? 'Local' : option)}
-        onChange={(option) =>
+        onChange={(option) => {
+          const found = storeNamed(option);
           pick({
-            remote:
-              option === LOCAL
-                ? null
-                : {
-                    store: option,
-                    root: Object.values(stores[option]?.roots ?? {})[0] ?? '',
-                    stage: storage.remote?.stage ?? false
-                  }
-          })}
+            remote: found
+              ? {
+                  store: found.name,
+                  root: Object.values(found.roots)[0] ?? '',
+                  stage: storage.remote?.stage ?? false,
+                  address: { endpoint: found.endpoint, region: found.region }
+                }
+              : null
+          });
+        }}
       />
     </Field.Row>
-    {#if store !== LOCAL}
-      <Field.Row label="Root">
-        <Select
-          aria-label="Root"
-          value={storage.remote?.root ?? ''}
-          options={Object.values(roots)}
-          formatLabel={(value) => Object.keys(roots).find((label) => roots[label] === value) ?? value}
-          onChange={(value) => storage.remote && pick({ remote: { ...storage.remote, root: value } })}
-        />
-      </Field.Row>
-      <Field.Row label="Stage upload" controlsClass="min-h-ui-sm items-center *:grow-0 *:basis-auto">
-        <Checkbox
-          value={storage.remote?.stage ?? false}
-          onChange={(value) => storage.remote && pick({ remote: { ...storage.remote, stage: value } })}
-          aria-label="Stage upload"
-        />
-      </Field.Row>
-    {/if}
+    <Field.Row label="Root" hidden={store === LOCAL}>
+      <Select
+        aria-label="Root"
+        value={storage.remote?.root ?? ''}
+        options={Object.values(roots)}
+        formatLabel={(value) => Object.keys(roots).find((label) => roots[label] === value) ?? value}
+        onChange={(value) => storage.remote && pick({ remote: { ...storage.remote, root: value } })}
+      />
+    </Field.Row>
+    <Field.Row
+      label="Stage upload"
+      hidden={store === LOCAL}
+      controlsClass="min-h-ui-sm items-center *:grow-0 *:basis-auto"
+    >
+      <Checkbox
+        value={storage.remote?.stage ?? false}
+        onChange={(value) => storage.remote && pick({ remote: { ...storage.remote, stage: value } })}
+        aria-label="Stage upload"
+      />
+    </Field.Row>
     <Field.Row label="Name">
       <TextBox
         live
@@ -300,26 +383,27 @@
         {#each (next.folders?.run ?? '').split(/(?<=_)/) as part, i (i)}{part}<wbr />{/each}
       </span>
     </Field.Row>
-    <!-- Always shown, so a check that starts or ends does not change the dialog's height. -->
+    <!-- Always shown, so a check that starts or ends does not change the dialog's height. Like in the run card, each
+         line's icon hangs at the end of the label column (mr-3 is the gap of Field.Rows), so the text lines up with
+         the controls above. Each line's first line sits in the middle of a control's height, like the label. -->
     <Field.Row label="Access" controlsClass="flex-nowrap">
       <div class="flex items-start gap-1">
         <ul class="flex min-w-0 flex-1 flex-col">
           {#if checking}
-            <li class="flex min-h-ui-sm items-center gap-2 text-fg-muted">
-              <Spinner class="size-3.5 shrink-0" aria-hidden="true" />
-              Checking…
+            <li class={ACCESS_LINE}>
+              <span class={ACCESS_ICON}><Spinner class="size-3.5 text-fg-muted" aria-hidden="true" /></span>
+              <span class="text-fg-muted">Checking…</span>
             </li>
           {:else if storageAlerts.length === 0}
-            <li class="flex min-h-ui-sm items-center gap-2">
-              <Check class="size-3.5 shrink-0 text-success-fg" aria-hidden="true" />
+            <li class={ACCESS_LINE}>
+              <span class={ACCESS_ICON}><Check class="size-3.5 text-success-fg" aria-hidden="true" /></span>
               No problems found
             </li>
           {:else}
             {#each storageAlerts as alert, index (index)}
-              {@const Icon = LEVEL_ICONS[alert.level]}
-              <li class="flex min-h-ui-sm items-center gap-2 text-danger-fg">
-                <Icon class="size-3.5 shrink-0" aria-hidden="true" />
-                <span class="min-w-0 flex-1">{alert.msg}</span>
+              <li class={[ACCESS_LINE, alert.level === 'warning' ? 'text-warning-fg' : 'text-danger-fg']}>
+                <span class={ACCESS_ICON}><LevelIcon level={alert.level} /></span>
+                <IssueMessage issue={alert} />
               </li>
             {/each}
           {/if}
@@ -441,7 +525,7 @@
               <div class={FACTS}>
                 <span class="text-fg-muted">Volume</span>
                 <span class="tabular-nums"
-                  >{Math.min(acquisition.visit + 1, acquisition.visits)} of {acquisition.visits}</span
+                  >{Math.min(acquisition.visit, acquisition.visits - 1)} of {acquisition.visits}</span
                 >
               </div>
               <div class={FACTS}>
@@ -473,19 +557,7 @@
                   {@const where = storageLabel(run.storage, run.folder)}
                   <span class="flex min-w-0 items-center gap-1">
                     <span class="truncate font-mono" title={where}>{where}</span>
-                    <button
-                      type="button"
-                      class="grid size-ui-xs shrink-0 place-items-center rounded-sm text-fg-muted hover:bg-element-hover hover:text-fg"
-                      title="Copy path"
-                      aria-label="Copy path"
-                      onclick={() => copyPath(where)}
-                    >
-                      {#if copied}
-                        <Check class="size-3.5 text-success-fg" aria-hidden="true" />
-                      {:else}
-                        <Folder class="size-3.5" aria-hidden="true" />
-                      {/if}
-                    </button>
+                    <CopyButton text={where} label="Copy path" />
                   </span>
                 {:else}
                   <span>–</span>
@@ -521,7 +593,7 @@
                 next.folders === undefined ? '' : storageLabel(storage, next.folders.run),
                 () => (open = 'destination'),
                 false,
-                storageAlerts[0]?.msg ?? '',
+                storageAlerts,
                 true,
                 checking ? 'Checking storage' : '',
                 storage.remote?.stage ? 'Staged' : ''
@@ -534,20 +606,24 @@
               )}
               {@render row(
                 'Operator',
-                Operator.name || 'No name',
+                Operator.name || '–',
                 () => OperatorName.show(),
                 false,
-                Operator.name ? '' : 'No name given'
+                Operator.name ? [] : [{ loc: ['operator'], level: 'error', msg: 'No name given' }]
               )}
-              {@render row('Metadata', formName, openMetadata, !session)}
+              {@render row('Experiment', experimentName(experimentId), openExperiment, !session)}
+              {@render row('Metadata', typeName, openMetadata, !session)}
             </div>
             {#if otherProblems.length > 0}
               <ul class="flex flex-col gap-0.5 border-t border-line-faint pt-2 text-sm">
                 {#each otherProblems as problem, index (index)}
-                  {@const Icon = LEVEL_ICONS[problem.level]}
-                  <li class="flex items-center gap-2 text-danger-fg">
-                    <Icon class="size-3.5 shrink-0" aria-hidden="true" />
-                    <span class="min-w-0 flex-1">{problem.text}</span>
+                  <li class="flex items-start gap-2 text-danger-fg">
+                    <LevelIcon level={problem.level} />
+                    {#if 'code' in problem}
+                      <IssueMessage issue={problem} class="flex-1" />
+                    {:else}
+                      <span class="min-w-0 flex-1">{problem.msg}</span>
+                    {/if}
                   </li>
                 {/each}
               </ul>
@@ -582,33 +658,26 @@
 
 <Dialog.Root bind:open={() => open === 'metadata', (shown) => (open = shown ? 'metadata' : null)}>
   <Dialog.Content size="sm" showCloseButton={false}>
-    {@const options = Object.values(forms).map((form) => form.path)}
-    {@const changed = formPick !== '' && formPick !== formPath}
+    {@const options = types.map((type) => type.id)}
     <Dialog.Header>
       <Dialog.Title>Metadata</Dialog.Title>
     </Dialog.Header>
     <Field.Rows>
-      <Field.Row label="Form">
+      <Field.Row label="Type">
         {#if options.length >= 2 && options.length <= 4}
-          <RadioList
-            aria-label="Form"
-            value={formPick}
-            {options}
-            display={nameOf}
-            onChange={(path) => (formPick = path)}
-          />
+          <RadioList aria-label="Type" value={typePick} {options} display={nameOf} onChange={(id) => (typePick = id)} />
         {:else}
           <Select
-            aria-label="Form"
-            value={formPick}
+            aria-label="Type"
+            value={typePick}
             {options}
             formatLabel={nameOf}
-            onChange={(path) => (formPick = path)}
+            onChange={(id) => (typePick = id)}
           />
         {/if}
       </Field.Row>
     </Field.Rows>
-    {#if formPick && formPick !== formPath}
+    {#if typeChanged && pickedSchema}
       {#each [['Dropped', formChange.dropped] as const, ['Added', formChange.added] as const] as [heading, rows] (heading)}
         <div class="flex flex-col gap-1">
           <span class="text-sm text-fg-muted">{heading}</span>
@@ -630,7 +699,36 @@
     {/if}
     <Dialog.Footer>
       <Button variant="secondary" onclick={() => (open = null)}>Cancel</Button>
-      <Button disabled={!changed} onclick={saveMetadata}>Save</Button>
+      <Button disabled={!typeChanged} onclick={saveMetadata}>Save</Button>
+    </Dialog.Footer>
+  </Dialog.Content>
+</Dialog.Root>
+
+<Dialog.Root bind:open={() => open === 'experiment', (shown) => (open = shown ? 'experiment' : null)}>
+  <Dialog.Content size="sm" showCloseButton={false}>
+    {@const changed = experimentPick !== '' && experimentPick !== experimentId}
+    <Dialog.Header>
+      <Dialog.Title>Experiment</Dialog.Title>
+    </Dialog.Header>
+    <Field.Rows>
+      <Field.Row label="Experiment">
+        <Select
+          aria-label="Experiment"
+          value={experimentPick}
+          options={experiments.map((found) => found.id)}
+          formatLabel={experimentName}
+          onChange={(id) => (experimentPick = id)}
+        />
+      </Field.Row>
+    </Field.Rows>
+    {#if changed && specimenCount > 0}
+      <p class="frame-tinted px-3 py-2 text-sm text-fg-muted">
+        {specimenCount === 1 ? '1 task loses its specimen' : `${specimenCount} tasks lose their specimens`}
+      </p>
+    {/if}
+    <Dialog.Footer>
+      <Button variant="secondary" onclick={() => (open = null)}>Cancel</Button>
+      <Button disabled={!changed} onclick={saveExperiment}>Save</Button>
     </Dialog.Footer>
   </Dialog.Content>
 </Dialog.Root>

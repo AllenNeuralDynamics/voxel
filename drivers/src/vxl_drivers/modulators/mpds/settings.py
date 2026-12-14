@@ -44,13 +44,13 @@ class MPDSSettings(FrozenModel):
             return self
         mapping = self.calibration.mapping
         if mapping.domain[0] > lower or mapping.domain[1] < upper:
-            raise ValueError("calibration domain must cover the RF operating interval")
+            raise ValueError("Calibration domain must cover the RF operating interval")
         # Analyze a restricted copy so inversions cannot select roots outside the operating interval.
         restricted = mapping.model_copy(update={"domain": (lower, upper)})
         validate_monotonic(restricted)
         endpoints = (restricted.forward(lower), restricted.forward(upper))
         if min(endpoints) < 0 or not isclose(max(endpoints), 100, rel_tol=0, abs_tol=1e-6):
-            raise ValueError("calibrated output must run from a nonnegative percentage to 100%")
+            raise ValueError("Calibrated output must run from a nonnegative percentage to 100%")
         return self
 
     @property

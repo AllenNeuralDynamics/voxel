@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 import rich_toolkit.utils.colors
 
-from vxl.cli.kit.style import Style
+from vxl.cli.kit import Style
 
 from .support import vxl
 

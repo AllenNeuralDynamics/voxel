@@ -1,0 +1,93 @@
+{
+  "$defs": {
+    "AnatomicalDirections": {
+      "description": "The anatomical direction of the specimen along each stage axis.",
+      "properties": {
+        "x": {
+          "default": "Anterior_to_posterior",
+          "enum": [
+            "Anterior_to_posterior",
+            "Posterior_to_anterior"
+          ],
+          "title": "X",
+          "type": "string"
+        },
+        "y": {
+          "default": "Inferior_to_superior",
+          "enum": [
+            "Inferior_to_superior",
+            "Superior_to_inferior"
+          ],
+          "title": "Y",
+          "type": "string"
+        },
+        "z": {
+          "default": "Left_to_right",
+          "enum": [
+            "Left_to_right",
+            "Right_to_left"
+          ],
+          "title": "Z",
+          "type": "string"
+        }
+      },
+      "title": "AnatomicalDirections",
+      "type": "object"
+    },
+    "Chamber": {
+      "description": "The chamber that holds the specimen: its immersion medium, and the refractive index of that medium.",
+      "properties": {
+        "medium": {
+          "default": "other",
+          "title": "Medium",
+          "type": "string"
+        },
+        "refractive_index": {
+          "default": 1.33,
+          "title": "Refractive Index",
+          "type": "number"
+        }
+      },
+      "title": "Chamber",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "The metadata of 1 exaSPIM light-sheet imaging of a specimen. The specimen is the task's, in the lab's records.",
+  "properties": {
+    "notes": {
+      "default": "",
+      "description": "Notes on the imaging",
+      "title": "Notes",
+      "type": "string",
+      "x-voxel-editable": true
+    },
+    "experimenters": {
+      "default": [],
+      "description": "Experimenter name(s)",
+      "items": {
+        "type": "string"
+      },
+      "title": "Experimenters",
+      "type": "array"
+    },
+    "chamber": {
+      "$ref": "#/$defs/Chamber",
+      "default": {
+        "medium": "other",
+        "refractive_index": 1.33
+      }
+    },
+    "anatomical_directions": {
+      "$ref": "#/$defs/AnatomicalDirections",
+      "default": {
+        "x": "Anterior_to_posterior",
+        "y": "Inferior_to_superior",
+        "z": "Left_to_right"
+      }
+    }
+  },
+  "title": "exaSPIM imaging",
+  "type": "object",
+  "x-voxel-applies-to": "procedure"
+}

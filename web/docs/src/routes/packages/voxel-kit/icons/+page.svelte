@@ -3,8 +3,7 @@
   import type { SvelteHTMLElements } from 'svelte/elements';
 
   import DocsHeader from '$lib/DocsHeader.svelte';
-  import { TextBox, toast } from '@voxel/kit';
-  import { reportFailure } from '@voxel/kit/failures';
+  import { copyText, TextBox, toast } from '@voxel/kit';
   import * as icons from '@voxel/kit/icons';
   import { Flashlight, Microscope, Video } from '@voxel/kit/icons';
 
@@ -20,7 +19,7 @@
   const shown = $derived(ALL.filter(([name]) => name.toLowerCase().includes(query.trim().toLowerCase())));
 
   function copy(name: string): void {
-    reportFailure(navigator.clipboard.writeText(name).then(() => toast.success(`Copied ${name}`)));
+    void copyText(name).then((copied) => copied && toast.success(`Copied ${name}`));
   }
 </script>
 

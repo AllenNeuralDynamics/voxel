@@ -335,7 +335,7 @@ class MPDSHub(Device, kind="generic"):
             return self._write_read(payload, terminator)
         except (SerialException, UnicodeError, MPDSCommunicationError) as error:
             self._faulted = True
-            raise MPDSCommunicationError(f"MPDS exchange failed for {payload!r}: {error}") from error
+            raise MPDSCommunicationError(f"MPDS exchange failed for {payload!r}.") from error
 
     def _write_read(self, payload: bytes, terminator: bytes | None) -> str:
         with self._transport.transaction() as port:

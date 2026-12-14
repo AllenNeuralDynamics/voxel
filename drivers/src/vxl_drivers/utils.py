@@ -2,6 +2,7 @@
 
 import threading
 from collections.abc import Callable
+from dataclasses import dataclass
 from functools import wraps
 from typing import Any, cast
 
@@ -23,4 +24,20 @@ def thread_safe_singleton[T](func: Callable[..., T]) -> Callable[..., T]:
     return wrapper
 
 
-__all__ = ["thread_safe_singleton"]
+@dataclass
+class MinMaxProp:
+    """A camera setting as the camera reports it: its value and the lowest and highest it takes."""
+
+    val: float
+    min: float
+    max: float
+
+
+@dataclass
+class MinMaxIncProp(MinMaxProp):
+    """A camera setting that also moves in steps of ``inc``."""
+
+    inc: float = 1.0
+
+
+__all__ = ["MinMaxIncProp", "MinMaxProp", "thread_safe_singleton"]

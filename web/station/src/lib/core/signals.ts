@@ -1,4 +1,5 @@
-import type { Problem } from './station.svelte';
+import type { Issue } from '@voxel/kit/failures';
+
 import type { Span } from './types';
 
 /** A quantity is text with its unit, such as `25 ms` or `3.13 V`. */
@@ -216,5 +217,5 @@ export class Trace {
 export interface RenderedTimeline {
   wires: Record<string, RenderedWire>;
   windows: Record<string, Span>;
-  problems: Problem[];
+  problems: Issue[];
 }

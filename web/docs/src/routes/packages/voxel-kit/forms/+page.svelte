@@ -32,6 +32,7 @@
 
   let subject = $state('');
   let people = $state(['Ana']);
+  let immersed = $state(true);
   let notes = $state('');
   let power = $state(40);
   let live = $state(false);
@@ -185,7 +186,11 @@
               aria-label="Minimum Y"
             />
           </Field.Row>
-          <Field.Row label="Refractive index">
+          <Field.Row label="Immersed" controlsClass="min-h-ui-sm items-center *:grow-0 *:basis-auto">
+            <Checkbox value={immersed} onChange={(value) => (immersed = value)} aria-label="Immersed" />
+          </Field.Row>
+          <!-- Hidden, the row keeps its label's width, so the controls above do not move. -->
+          <Field.Row label="Refractive index" hidden={!immersed}>
             <NumberBox value={1.33} onChange={() => {}} step={0.01} decimals={2} aria-label="Refractive index" />
           </Field.Row>
         </Field.Rows>

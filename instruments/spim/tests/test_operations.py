@@ -11,15 +11,15 @@ from uuid import UUID
 import pytest
 from fastapi import FastAPI
 from ome_zarr_writer import ScaleLevel
+from vxl_core.acquisition import Operator
+from vxl_core.instrument.folder import InstrumentFolder
+from vxl_core.machine import Machine, MachineSettings
 from vxl_spim.instrument import Microscope
 from vxl_spim.task import SPIMTask
 
-from vxl.instrument.folder import InstrumentFolder
-from vxl.records import Operator, Records
-from vxl.settings import MachineSettings
-from vxl.system import System
+from vxl.station.records import StationRecords
 from vxl.web.listener import Listener
-from vxl.web.station.instrument import InstrumentRouter
+from vxl.web.station import InstrumentRouter
 
 from .support import simulated, template
 
@@ -44,7 +44,7 @@ _EXAMPLES: dict[str, Mapping[str, Any] | Callable[[Microscope], Mapping[str, Any
     "set_camera_region": {"camera": "camera", "region": None},
     "start_preview": {},
     "stop_preview": {},
-    "start_acquisition": {"operator": {"id": "local:ana", "name": "ana"}, "name": "beads"},
+    "start_acquisition": {"operator": {"id": "computer:ana", "name": "ana"}, "name": "beads"},
     "stop_acquisition": {},
 }
 """1 valid call of each operation that the SPIM microscope declares itself, in the order they run; a function
@@ -55,9 +55,9 @@ builds arguments that need the instrument."""
 async def opened(config_data: dict[str, Any], tmp_path: Path) -> AsyncIterator[Microscope]:
     """An open microscope on simulated devices."""
     folder = InstrumentFolder.create(template(simulated(config_data)), "left", tmp_path)
-    records = Records(tmp_path / "records.sqlite3", resolve_root=lambda _spec: tmp_path)
-    system = System(MachineSettings(store=tmp_path / "data", scratch=tmp_path / "scratch", max_ram_fraction=0.1))
-    microscope = Microscope(folder, records=records, system=system)
+    records = StationRecords(tmp_path / "records.sqlite3", resolve_root=lambda _spec: tmp_path)
+    machine = Machine(MachineSettings(store=tmp_path / "data", scratch=tmp_path / "scratch", max_ram_fraction=0.1))
+    microscope = Microscope(folder, recorder=records, machine=machine)
     await microscope.open()
     await microscope.update_writer_settings(max_level=ScaleLevel.L2, batch_frames=4)  # fits the test's RAM share
     yield microscope
@@ -95,14 +95,14 @@ async def test_the_routes_fill_the_operator_from_the_request_never_from_the_body
     async with Listener(app) as listener:
         described = await asyncio.to_thread(_answer, listener.port, "GET", "/interface", None, {})
         body = {"name": "beads", "operator": {"id": "lab:someone", "name": "Someone"}}
-        headers = {"Vxl-Operator": "local:Jane%20Doe"}
+        headers = {"Vxl-Operator": "computer:jane", "Vxl-Operator-Name": "Jane%20Doe"}
         started = await asyncio.to_thread(_answer, listener.port, "POST", "/acquisition:start", body, headers)
     await opened.stop_acquisition()
 
     assert "operator" not in described["operations"]["start_acquisition"]["params"]["properties"]
-    records = Records(tmp_path / "records.sqlite3", resolve_root=lambda _spec: tmp_path)
+    records = StationRecords(tmp_path / "records.sqlite3", resolve_root=lambda _spec: tmp_path)
     record = await records.acquisitions.get(UUID(started))
-    assert record.operator == Operator(id="local:Jane Doe", name="Jane Doe")
+    assert record.operator == Operator(id="computer:jane", name="Jane Doe")
 
 
 def _answer(port: int, method: str, path: str, body: object, headers: dict[str, str]) -> Any:

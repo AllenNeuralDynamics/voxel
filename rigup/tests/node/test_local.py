@@ -7,6 +7,7 @@ from pydantic import ValidationError
 from rigup.config import DeviceConfig
 from rigup.node import LocalNode
 from rigup_fakes import MockHolder, MockPart, Probe, Unreadable
+from vxlib.issues import describe_chain
 
 MOCK = "rigup_fakes.MockDevice"
 PROBE = {"p": DeviceConfig(target="rigup_fakes.Probe")}
@@ -67,7 +68,7 @@ async def test_build_refuses_a_part_listed_as_a_device(node: LocalNode) -> None:
 
     assert handles == {}
     assert errors["glass"].code == "build.import"
-    assert "not a subclass of Device" in errors["glass"].msg
+    assert "not a subclass of Device" in describe_chain(errors["glass"].cause)
 
 
 async def test_rebuilding_keeps_one_device_thread(node: LocalNode) -> None:
@@ -162,15 +163,16 @@ async def test_close_device_ignores_an_unknown_id(node: LocalNode) -> None:
 async def test_close_raises_when_a_device_close_raises(node: LocalNode) -> None:
     await node.build_devices({"p": DeviceConfig(target="rigup_fakes.Probe", init={"close_mode": "raise"})})
 
-    with pytest.raises(RuntimeError, match="close failed"):
+    with pytest.raises(ExceptionGroup) as raised:  # 1 error for each device that did not close
         await node.close()
 
+    assert raised.group_contains(RuntimeError, match="close failed")
     assert node.devices == {}
 
 
 async def test_a_node_builds_again_after_a_device_close_raised(node: LocalNode) -> None:
     await node.build_devices({"p": DeviceConfig(target="rigup_fakes.Probe", init={"close_mode": "raise"})})
-    with pytest.raises(RuntimeError, match="close failed"):
+    with pytest.raises(ExceptionGroup):
         await node.close()
 
     handles, errors = await node.build_devices(PROBE)
@@ -203,5 +205,10 @@ async def test_a_device_with_a_property_it_cannot_read_fails_to_build_and_is_clo
     handles, errors = await node.build_devices(configs)
 
     assert set(handles) == set(node.devices) == {"dev"}
-    assert (errors["bad"].code, errors["bad"].msg) == ("build.properties", "Unable to read 'serial': no answer")
+    bad = errors["bad"]
+    assert (bad.code, bad.msg, describe_chain(bad.cause)) == (
+        "build.properties",
+        "Unable to read 'serial'.",
+        "RuntimeError: no answer",
+    )
     assert Unreadable.disposed

@@ -23,16 +23,23 @@
 
   import { styles } from '../guide-styles';
 
-  // Boxes come in 2 sizes, and choices in 4, so each set has its own table.
-  const BOX_SIZES = ['sm', 'lg'] as const;
+  // Boxes and choices have their own tables. A control shows the sizes it has, and a dash for the others.
+  const BOX_SIZES = ['xs', 'sm', 'lg'] as const;
   const CHOICE_SIZES = ['xs', 'sm', 'md', 'lg'] as const;
   type Size = (typeof CHOICE_SIZES)[number];
   type Box = 'sm' | 'lg';
   type Control = 'sm' | 'md' | 'lg';
+  type SizeRow = { name: string; sizes: readonly Size[] };
 
-  const BOXES = ['TextBox', 'NumberBox', 'SpinBox', 'NumberSlider', 'Slider'];
-  const CHOICES: { name: string; sizes: readonly Size[] }[] = [
-    { name: 'Select', sizes: ['sm', 'md', 'lg'] },
+  const BOXES: SizeRow[] = [
+    { name: 'TextBox', sizes: ['xs', 'sm', 'lg'] },
+    { name: 'NumberBox', sizes: ['sm', 'lg'] },
+    { name: 'SpinBox', sizes: ['sm', 'lg'] },
+    { name: 'NumberSlider', sizes: ['sm', 'lg'] },
+    { name: 'Slider', sizes: ['sm', 'lg'] }
+  ];
+  const CHOICES: SizeRow[] = [
+    { name: 'Select', sizes: ['xs', 'sm', 'md', 'lg'] },
     { name: 'RadioBar', sizes: ['xs', 'sm', 'md', 'lg'] },
     { name: 'Switch', sizes: ['sm', 'md', 'lg'] },
     { name: 'Checkbox', sizes: ['sm', 'md', 'lg'] }
@@ -58,10 +65,39 @@
   let path = $state('acquisition/run-1');
 </script>
 
+{#snippet sizeTable(sizes: readonly Size[], rows: SizeRow[])}
+  <div class="overflow-x-auto frame-raised px-3 py-1">
+    <table class={styles.table}>
+      <thead class={styles.thead}>
+        <tr>
+          <th class="{styles.th} w-32"></th>
+          {#each sizes as size (size)}<th class="{styles.th} font-mono">{size}</th>{/each}
+        </tr>
+      </thead>
+      <tbody class={styles.tbody}>
+        {#each rows as row (row.name)}
+          <tr>
+            <th scope="row" class="{styles.td} font-normal"><code class={styles.code}>{row.name}</code></th>
+            {#each sizes as size (size)}
+              <td class={styles.td}>
+                {#if row.sizes.includes(size)}
+                  {@render control(row.name, size)}
+                {:else}
+                  <span class="text-fg-faint">–</span>
+                {/if}
+              </td>
+            {/each}
+          </tr>
+        {/each}
+      </tbody>
+    </table>
+  </div>
+{/snippet}
+
 {#snippet control(name: string, size: Size)}
   {#if name === 'TextBox'}
     <TextBox
-      size={size as Box}
+      size={size as 'xs' | Box}
       value={text}
       onChange={(next) => (text = next)}
       aria-label="Text, {size}"
@@ -109,7 +145,7 @@
     />
   {:else if name === 'Select'}
     <Select
-      size={size as Control}
+      {size}
       value={binning}
       options={BINNINGS}
       onChange={(next) => (binning = next)}
@@ -144,50 +180,8 @@
 <div class={styles.body}>
   <section class={styles.section}>
     <h2 class={styles.heading}>Sizes</h2>
-    <div class="frame-raised px-3 py-1">
-      <table class={styles.table}>
-        <thead class={styles.thead}>
-          <tr>
-            <th class="{styles.th} w-32"></th>
-            {#each BOX_SIZES as size (size)}<th class="{styles.th} font-mono">{size}</th>{/each}
-          </tr>
-        </thead>
-        <tbody class={styles.tbody}>
-          {#each BOXES as name (name)}
-            <tr>
-              <th scope="row" class="{styles.td} font-normal"><code class={styles.code}>{name}</code></th>
-              {#each BOX_SIZES as size (size)}<td class={styles.td}>{@render control(name, size)}</td>{/each}
-            </tr>
-          {/each}
-        </tbody>
-      </table>
-    </div>
-    <div class="overflow-x-auto frame-raised px-3 py-1">
-      <table class={styles.table}>
-        <thead class={styles.thead}>
-          <tr>
-            <th class="{styles.th} w-32"></th>
-            {#each CHOICE_SIZES as size (size)}<th class="{styles.th} font-mono">{size}</th>{/each}
-          </tr>
-        </thead>
-        <tbody class={styles.tbody}>
-          {#each CHOICES as row (row.name)}
-            <tr>
-              <th scope="row" class="{styles.td} font-normal"><code class={styles.code}>{row.name}</code></th>
-              {#each CHOICE_SIZES as size (size)}
-                <td class={styles.td}>
-                  {#if row.sizes.includes(size)}
-                    {@render control(row.name, size)}
-                  {:else}
-                    <span class="text-fg-faint">–</span>
-                  {/if}
-                </td>
-              {/each}
-            </tr>
-          {/each}
-        </tbody>
-      </table>
-    </div>
+    {@render sizeTable(BOX_SIZES, BOXES)}
+    {@render sizeTable(CHOICE_SIZES, CHOICES)}
   </section>
 
   <section class={styles.section}>

@@ -8,11 +8,10 @@ from time import monotonic
 from typing import cast
 
 from rigup.interface import action, fact, stream
+from vxl_core.devices.axes.continuous.base import AxisResolution, ScanAbility, ScanState, Sweep
+from vxl_core.devices.axes.continuous.linear import LinearAxis, LinearAxisController
+from vxl_core.devices.base import Pin
 from vxlib.vector import Span
-
-from vxl.devices.axes.continuous.base import AxisResolution, ScanAbility, ScanState, Sweep
-from vxl.devices.axes.continuous.linear import LinearAxis, LinearAxisController
-from vxl.devices.base import Pin
 
 
 @dataclass

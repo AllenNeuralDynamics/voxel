@@ -159,7 +159,7 @@ batch shape, pyramid depth, and pixel type match, even if the next image has a d
 
 ## ome-zarr-writer inside Voxel
 
-A writer on each camera's host produces the dataset. The instrument coordinates capture and Records keeps its
-history. The [acquisition record](../../overview/concepts.md#acquisitions) connects images to their visits, channels, and
+A writer on each camera's host produces the dataset. The instrument coordinates capture, and the station keeps
+the run's history. The [acquisition record](../../overview/concepts.md#acquisitions) connects images to their visits, channels, and
 cameras and gives readers each image's location and transform. Runnable local, S3, and Neuroglancer examples live in
 `omezarr/examples/` in the repository.

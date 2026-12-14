@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 from rigup.device import Device
 
-from vxl.cli.session import Session, load_configs
+from vxl.cli.console import Session, load_configs
 
 from .support import vxl
 
@@ -33,8 +33,8 @@ def test_load_configs_reads_the_devices_of_the_rig_and_its_nodes(tmp_path: Path)
     rig = tmp_path / "rig.yaml"
     rig.write_text(
         "target: vxl_spim.Microscope\n"
-        "devices:\n  laser: {target: vxl.devices.light.simulated.SimulatedLaser}\n"
-        "nodes:\n  cams:\n    devices:\n      camera: {target: vxl.devices.camera.simulated.SimulatedCamera}\n"
+        "devices:\n  laser: {target: vxl_core.devices.light.simulated.SimulatedLaser}\n"
+        "nodes:\n  cams:\n    devices:\n      camera: {target: vxl_core.devices.camera.simulated.SimulatedCamera}\n"
     )
 
     assert sorted(load_configs(rig)) == ["camera", "laser"]
@@ -51,13 +51,13 @@ def test_load_configs_refuses_a_file_without_devices(tmp_path: Path) -> None:
 def test_session_opens_devices_that_share_an_open_wiring_one_after_another(tmp_path: Path) -> None:
     """The shell opens 1 device at a time. The 2nd laser joins the wiring after the wiring has its own thread."""
     laser = (
-        "{target: vxl.devices.light.simulated.SimulatedLaser,"
+        "{target: vxl_core.devices.light.simulated.SimulatedLaser,"
         " init: {wavelength: 488, low: 0, high: 10, pins: [ttl_in], wiring: wires}}"
     )
     rig = tmp_path / "rig.yaml"
     rig.write_text(
         "devices:\n"
-        "  wires: {target: vxl.devices.simulated.SimulatedWiring, init: {wiring: {}}}\n"
+        "  wires: {target: vxl_core.devices.simulated.SimulatedWiring, init: {wiring: {}}}\n"
         f"  laser_488: {laser}\n"
         f"  laser_561: {laser}\n"
     )
@@ -101,4 +101,4 @@ def test_the_devices_shell_reads_sets_and_refuses_values(tmp_path: Path) -> None
     assert shell.returncode == 0, shell.stderr
     assert "bench> 5.0" in shell.stdout
     assert "ValueError: 1000000000.0 is above the limit" in shell.stderr
-    assert (tmp_path / "devices-history").is_file()
+    assert (tmp_path / "cache" / "devices-history").is_file()

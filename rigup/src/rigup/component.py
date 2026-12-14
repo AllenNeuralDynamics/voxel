@@ -43,11 +43,11 @@ class Part(BaseModel, frozen=True):
         if not cls.__kind or not isinstance(data, Mapping):
             return data
         if data.get("kind", cls.__kind) != cls.__kind:
-            raise ValueError(f"a {cls.__name__} is a '{cls.__kind}', not a '{data['kind']}'")
+            raise ValueError(f"A {cls.__name__} is a '{cls.__kind}', not a '{data['kind']}'")
         return {**data, "kind": cls.__kind}
 
     @model_validator(mode="after")
     def _has_a_kind(self) -> Self:
         if not self.kind:
-            raise ValueError("a part needs a kind")
+            raise ValueError("A part needs a kind")
         return self

@@ -66,7 +66,8 @@ def run_s5cmd(
     ``retry_count`` times, but not after every network error (such as macOS running out of socket
     buffers), so a failed run is run again for the whole group, up to ``batch_tries`` runs: after
     ``batch_wait_s``, doubled before each later run. Uploading a file again replaces it. Raises
-    `TransferError` when the last run fails. Blocks until the group is durable in S3."""
+    `TransferError` when the last run fails, with s5cmd's output in a note: with ``--json`` it has 1 line for each
+    file that failed. Blocks until the group is durable in S3."""
     if not jobs:
         return 0
     total_bytes = sum(j.src.stat().st_size for j in jobs if j.src.exists())
@@ -102,7 +103,9 @@ def run_s5cmd(
             return total_bytes
         failure = proc.stderr or proc.stdout
         if attempt == batch_tries:
-            raise TransferError(f"upload failed after {batch_tries} tries:\n{failure}")
+            error = TransferError(f"Uploading {len(jobs)} files failed after {batch_tries} tries.")
+            error.add_note(f"The output of s5cmd:\n{failure}")
+            raise error
         wait = batch_wait_s * 2 ** (attempt - 1)
         log.warning(
             "Upload of %d files failed (try %d of %d), trying again in %g s:\n%s",

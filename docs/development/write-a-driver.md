@@ -5,7 +5,7 @@ state: draft
 # Write a driver
 
 A driver implements a Voxel device interface for a particular piece of hardware. The interface lives in
-`src/vxl/devices/` and the physical driver in `drivers/src/vxl_drivers/`.
+`core/src/vxl_core/devices/` and the physical driver in `drivers/src/vxl_drivers/`.
 
 This guide uses the Micronix MMC-100 stage driver as a worked example.
 

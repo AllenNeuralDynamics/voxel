@@ -1,12 +1,11 @@
 """Build devices on the threads that will run them."""
 
-import traceback
 from collections.abc import Mapping
 from typing import Any
 
 from vxlib.issues import Problem
 
-from rigup.build import BuildConfig, _build_in_layers, _make, _problem
+from rigup.build import BuildConfig, _build_in_layers, _make
 from rigup.codes import BuildIssueCode
 from rigup.config import DeviceConfig
 
@@ -31,8 +30,8 @@ async def start_devices(
             controllers[device_id] = device.make_controller(streaming=configs[device_id].streaming)
         except Exception as error:
             owners[device].close(device.dispose)
-            problems[device_id] = _problem(
-                device_id, BuildIssueCode.BUILD_INTERNAL, f"Cannot start {device_id}: {error}", traceback.format_exc()
+            problems[device_id] = Problem.from_error(
+                error, code=BuildIssueCode.BUILD_INTERNAL, msg=f"Cannot start {device_id}.", loc=(device_id,)
             )
     return controllers, problems
 

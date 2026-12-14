@@ -3,27 +3,27 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Mapping
 from contextlib import AsyncExitStack, asynccontextmanager
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Self
 from uuid import UUID, uuid4
 
 from pydantic import Field, SerializeAsAny, model_validator
-from vxlib.issues import Problem
+from vxl_core.devices.camera.base import resolve_storage
+from vxl_core.errors import BusyError, NotFoundError, RejectedError, RequestIssueCode, VoxelError
+from vxl_core.instrument.base import Instrument, InstrumentView
+from vxl_core.instrument.folder import InstrumentFolder
+from vxl_core.live import LiveSourceEmission, LiveStreamEnded
+from vxl_core.machine import Machine
+from vxlib.issues import Failure
 from vxlib.reactivity import Cell, Emitter, Readable
 from vxlib.schema import FrozenModel, RandomId, check_identifier
 
-from vxl.errors import BusyError, NotFoundError, RejectedError
-from vxl.instrument.base import Instrument, InstrumentView
-from vxl.instrument.folder import InstrumentFolder
-from vxl.live import LiveSourceEmission, LiveStreamEnded
-from vxl.records import Records
-from vxl.settings import StoreSettings, instruments_dir, voxel_home
-from vxl.system import System
+from vxl.settings import instruments_dir, station_dir
+from vxl.station.records import StationRecords
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncGenerator
+    from collections.abc import AsyncGenerator, Mapping
     from pathlib import Path
 
     from vxlib.lifecycle import Teardown
@@ -67,32 +67,34 @@ class SessionView(FrozenModel):
     instrument: SerializeAsAny[InstrumentView]
 
 
+def _fault(error: BaseException, msg: str) -> Failure:
+    """The failure of a session that did not open or close: the base code of a :class:`VoxelError`, else
+    ``request.failed``."""
+    code = error.code if isinstance(error, VoxelError) else RequestIssueCode.FAILED
+    return Failure.from_error(error, code=code, msg=msg)
+
+
 class StationView(FrozenModel):
-    """The live station as a screen sees it: its phase, its open session, its last error, what is wrong with its
-    config that it works around, and the S3 stores that its runs can write to, by name."""
+    """The live station as a screen sees it: its phase, its open session, and the failure of the last session that
+    did not open or close."""
 
     status: StationStatus = StationStatus.IDLE
     session: SessionView | None = None
-    error: str | None = None
-    problems: list[Problem] = Field(default_factory=list[Problem])
-    stores: dict[str, StoreSettings] = Field(default_factory=dict[str, StoreSettings])
+    fault: Failure | None = None
 
     @model_validator(mode="after")
     def _validate_session_lifecycle(self) -> Self:
         if self.status in {StationStatus.ACTIVE, StationStatus.CLOSING} and self.session is None:
-            raise ValueError(f"{self.status} station state requires a session")
+            raise ValueError(f"The {self.status} station state requires a session")
         empty_statuses = {StationStatus.IDLE, StationStatus.OPENING, StationStatus.CLOSED}
         if self.status in empty_statuses and self.session is not None:
-            raise ValueError(f"{self.status} station state cannot contain a session")
+            raise ValueError(f"The {self.status} station state cannot contain a session")
         return self
 
 
-def _describe_error(error: BaseException) -> str:
-    return f"{type(error).__name__}: {error}"
-
-
 class Station:
-    """Own the station of ``voxel.yaml`` and at most one instrument.
+    """Own the station of ``voxel.yaml`` and at most one instrument. It does not read the lab: what it uses of the lab
+    is in the instrument's state, as a window chose it.
 
     Lifecycle methods are serialized so hardware ownership and the published
     station projection change in one deterministic order. Instrument behavior
@@ -104,7 +106,7 @@ class Station:
         self,
         settings: VoxelSettings,
         *,
-        records: Records | None = None,
+        records: StationRecords | None = None,
         lease_drain_timeout_s: float = 10.0,
     ) -> None:
         if lease_drain_timeout_s <= 0:
@@ -113,19 +115,17 @@ class Station:
             raise ValueError("voxel.yaml has no station")
         self._settings = settings
         self._station = settings.station
-        self._system = System(settings.machine)
-        self._stores = Cell[Mapping[str, StoreSettings]](settings.stores)
+        self._machine = Machine(settings.machine)
         self.instruments_dir.mkdir(parents=True, exist_ok=True)
-        self._records = records or Records(
-            voxel_home() / "records.sqlite3", resolve_root=lambda spec: self._system.resolve_storage(spec).target
+        self._records = records or StationRecords(
+            station_dir(settings.id) / "records.sqlite3",
+            resolve_root=lambda spec: resolve_storage(self._machine, spec).target,
         )
         self._log_capture: AsyncExitStack | None = None
         self._instrument: AnyInstrument | None = None
         self._session_info: SessionInfo | None = None
         self._session_teardowns: list[Teardown] = []
-        self._problems = list(settings.problems())
-        self._view = Cell(self._viewed())
-        self._stores.subscribe(self._show_stores)
+        self._view = Cell(StationView())
         self._live = Emitter[LiveSourceEmission | LiveStreamEnded]()
         self._lifecycle_lock = asyncio.Lock()
         self._leases_released = asyncio.Condition(self._lifecycle_lock)
@@ -143,7 +143,7 @@ class Station:
         return StationInfo(id=self._settings.id, name=self._station.name)
 
     @property
-    def records(self) -> Records:
+    def records(self) -> StationRecords:
         """The durable record service composed with this station."""
         return self._records
 
@@ -151,13 +151,6 @@ class Station:
     def view(self) -> Readable[StationView]:
         """The live station as a screen sees it."""
         return self._view
-
-    def _viewed(self, **fields: Any) -> StationView:
-        """A view of the station with ``fields``, keeping the problems of ``voxel.yaml`` and the stores."""
-        return StationView(problems=self._problems, stores=dict(self._stores.value), **fields)
-
-    async def _show_stores(self, stores: Mapping[str, StoreSettings]) -> None:
-        await self._view.set(self._view.value.model_copy(update={"stores": dict(stores)}))
 
     @property
     def live(self) -> Subscribable[LiveSourceEmission | LiveStreamEnded]:
@@ -182,7 +175,7 @@ class Station:
         that name."""
         home = self._instrument_home(name)
         if not home.is_dir():
-            raise NotFoundError(f"No instrument '{name}' under {self.instruments_dir}")
+            raise NotFoundError(f"No instrument '{name}' under {self.instruments_dir}.")
         return InstrumentFolder.read(home)
 
     async def create_instrument(self, name: str, template: Mapping[str, Any]) -> InstrumentFolder:
@@ -198,14 +191,14 @@ class Station:
             self._ensure_file_operation_allowed()
             view = self._view.value
             if view.session is not None and view.session.info.instrument_name == instrument_name:
-                raise BusyError(f"'{instrument_name}' is active; close it first")
+                raise BusyError(f"'{instrument_name}' is active; close it first.")
 
             directory = self._instrument_home(instrument_name)
             if not directory.is_dir():
-                raise NotFoundError(f"No instrument '{instrument_name}' under {self.instruments_dir}")
+                raise NotFoundError(f"No instrument '{instrument_name}' under {self.instruments_dir}.")
             state_path = directory / "state.json"
             if not state_path.exists():
-                raise NotFoundError(f"No state.json to archive for '{instrument_name}'")
+                raise NotFoundError(f"No state.json to archive for '{instrument_name}'.")
 
             archive = directory / "state.bak.json"
             index = 2
@@ -224,28 +217,24 @@ class Station:
         async with self._lifecycle_lock:
             view = self._view.value
             if view.status is StationStatus.CLOSED:
-                raise BusyError("station is closed")
+                raise BusyError("Station is closed.")
             if view.status is StationStatus.FAULTED:
-                raise BusyError("station is faulted; recovery is required before opening a session")
+                raise BusyError("Station is faulted; recovery is required before opening a session.")
             if self._instrument is not None:
                 active_name = view.session.info.instrument_name if view.session is not None else "unknown"
-                raise BusyError(f"'{active_name}' is active; close it first")
+                raise BusyError(f"'{active_name}' is active; close it first.")
             if view.status is not StationStatus.IDLE:
-                raise BusyError(f"station cannot open a session while {view.status}")
+                raise BusyError(f"Station cannot open a session while {view.status}.")
 
             instrument_home = self._instrument_home(instrument_name)
             if not instrument_home.is_dir():
-                raise NotFoundError(f"No instrument '{instrument_name}' under {self.instruments_dir}")
+                raise NotFoundError(f"No instrument '{instrument_name}' under {self.instruments_dir}.")
 
-            await self._view.set(self._viewed(status=StationStatus.OPENING))
+            await self._view.set(StationView(status=StationStatus.OPENING))
             instrument: AnyInstrument | None = None
             try:
                 folder = self.inspect(instrument_name)
-                instrument = folder.instrument(
-                    records=self._records,
-                    system=self._system,
-                    stores=self._stores,
-                )
+                instrument = folder.instrument(recorder=self._records, machine=self._machine)
                 await instrument.open()
                 self._instrument = instrument
                 session_id = uuid4()
@@ -260,7 +249,7 @@ class Station:
                 await self._teardown_failed_launch(instrument, launch_error)
                 raise
 
-            await self._view.set(self._viewed(status=StationStatus.ACTIVE, session=session_view))
+            await self._view.set(StationView(status=StationStatus.ACTIVE, session=session_view))
             return session_view.info
 
     @asynccontextmanager
@@ -274,9 +263,9 @@ class Station:
         async with self._leases_released:
             view = self._view.value
             if view.status is not StationStatus.ACTIVE or view.session is None or self._instrument is None:
-                raise BusyError("station has no active instrument session")
+                raise BusyError("Station has no active instrument session.")
             if view.session.info.id != session_id:
-                raise BusyError(f"instrument session '{session_id}' is not active")
+                raise BusyError(f"Instrument session '{session_id}' is not active.")
             if task in self._instrument_leases:
                 raise RuntimeError("nested instrument access from the same task is not supported")
             instrument = self._instrument
@@ -317,41 +306,41 @@ class Station:
                 if self._log_capture is not None:
                     await self._log_capture.aclose()
                     self._log_capture = None
-            await self._view.set(self._viewed(status=StationStatus.CLOSED))
+            await self._view.set(StationView(status=StationStatus.CLOSED))
 
     async def _close_session_locked(self, expected_session_id: UUID | None = None) -> None:
         view = self._view.value
         if view.status is StationStatus.FAULTED:
-            raise BusyError("station is faulted; recovery is required before closing normally")
+            raise BusyError("Station is faulted; recovery is required before closing normally.")
         if self._instrument is None:
             if expected_session_id is not None:
-                raise BusyError("station has no active instrument session")
+                raise BusyError("Station has no active instrument session.")
             return
 
         session_view = view.session
         if session_view is None:
             raise RuntimeError("station owns an instrument without an active session")
         if view.status is not StationStatus.ACTIVE:
-            raise BusyError(f"station cannot close a session while {view.status}")
+            raise BusyError(f"Station cannot close a session while {view.status}.")
         if expected_session_id is not None and session_view.info.id != expected_session_id:
-            raise BusyError(f"instrument session '{expected_session_id}' is not active")
+            raise BusyError(f"Instrument session '{expected_session_id}' is not active.")
 
         task = asyncio.current_task()
         if task is not None and task in self._instrument_leases:
             raise RuntimeError("cannot close an instrument session from a task holding its lease")
 
         try:
-            await self._view.set(self._viewed(status=StationStatus.CLOSING, session=session_view))
+            await self._view.set(StationView(status=StationStatus.CLOSING, session=session_view))
             async with asyncio.timeout(self._lease_drain_timeout_s):
                 await self._leases_released.wait_for(lambda: not self._instrument_leases)
         except TimeoutError as error:
             current_session = self._view.value.session or session_view
-            await self._view.set(self._viewed(status=StationStatus.ACTIVE, session=current_session))
-            msg = f"instrument session still has active leases after {self._lease_drain_timeout_s:g} seconds"
+            await self._view.set(StationView(status=StationStatus.ACTIVE, session=current_session))
+            msg = f"The instrument session still has active leases after {self._lease_drain_timeout_s:g} seconds."
             raise BusyError(msg) from error
         except BaseException:
             current_session = self._view.value.session or session_view
-            await self._view.set(self._viewed(status=StationStatus.ACTIVE, session=current_session))
+            await self._view.set(StationView(status=StationStatus.ACTIVE, session=current_session))
             raise
 
         instrument = self._instrument
@@ -363,17 +352,12 @@ class Station:
             await instrument.close()
         except BaseException as error:
             current_session = self._view.value.session or session_view
-            await self._view.set(
-                self._viewed(
-                    status=StationStatus.FAULTED,
-                    session=current_session,
-                    error=_describe_error(error),
-                )
-            )
+            fault = _fault(error, "The instrument did not close.")
+            await self._view.set(StationView(status=StationStatus.FAULTED, session=current_session, fault=fault))
             raise
 
         self._instrument = None
-        await self._view.set(self._viewed())
+        await self._view.set(StationView())
 
     async def _refresh_session_view(self, _value: object) -> None:
         instrument = self._instrument
@@ -383,10 +367,10 @@ class Station:
         if current.status not in {StationStatus.ACTIVE, StationStatus.CLOSING}:
             return
         await self._view.set(
-            self._viewed(
+            StationView(
                 status=current.status,
                 session=self._build_session_view(instrument),
-                error=current.error,
+                fault=current.fault,
             )
         )
 
@@ -396,42 +380,37 @@ class Station:
         self._session_teardowns = []
         self._session_info = None
 
+        not_opened = _fault(launch_error, "The session did not open.")
         if instrument is None:
             self._instrument = None
-            await self._view.set(self._viewed(status=StationStatus.IDLE, error=_describe_error(launch_error)))
+            await self._view.set(StationView(status=StationStatus.IDLE, fault=not_opened))
             return
 
         try:
             await instrument.close()
         except BaseException as cleanup_error:
             self._instrument = instrument
-            await self._view.set(
-                self._viewed(
-                    status=StationStatus.FAULTED,
-                    error=(
-                        f"session open failed ({_describe_error(launch_error)}); "
-                        f"cleanup failed ({_describe_error(cleanup_error)})"
-                    ),
-                )
-            )
+            cleanup_error.__cause__ = launch_error  # as the raise below sets it, so that the fault has both
+            fault = _fault(cleanup_error, "The session did not open, and the instrument did not close.")
+            await self._view.set(StationView(status=StationStatus.FAULTED, fault=fault))
             raise cleanup_error from launch_error
 
         self._instrument = None
-        await self._view.set(self._viewed(status=StationStatus.IDLE, error=_describe_error(launch_error)))
+        await self._view.set(StationView(status=StationStatus.IDLE, fault=not_opened))
 
     def _instrument_home(self, instrument_name: str) -> Path:
         try:
             check_identifier(instrument_name, "Instrument name")
         except ValueError as error:
-            raise RejectedError(str(error)) from error
+            raise RejectedError(str(error)) from None
         return self.instruments_dir / f"{instrument_name}.voxel"
 
     def _ensure_file_operation_allowed(self) -> None:
         status = self._view.value.status
         if status is StationStatus.CLOSED:
-            raise BusyError("station is closed")
+            raise BusyError("Station is closed.")
         if status is StationStatus.FAULTED:
-            raise BusyError("station is faulted; recovery is required before modifying instruments")
+            raise BusyError("Station is faulted; recovery is required before modifying instruments.")
 
     def _build_session_view(self, instrument: AnyInstrument) -> SessionView:
         if self._session_info is None:

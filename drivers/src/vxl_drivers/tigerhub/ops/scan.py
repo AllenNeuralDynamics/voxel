@@ -2,7 +2,7 @@ from dataclasses import dataclass
 from enum import Enum
 
 from vxl_drivers.tigerhub.model import BoxInfo, Request
-from vxl_drivers.tigerhub.protocol.linefmt import _fmt_kv, _line
+from vxl_drivers.tigerhub.protocol.linefmt import fmt_kv, line
 from vxl_drivers.tigerhub.protocol.replies import ack
 
 # --- Dataclasses ---
@@ -138,20 +138,20 @@ class ScanBindAxesOp:
             kv["Z"] = int(slow_axis_id)
         if pattern is not None:
             kv["F"] = int(pattern.value)
-        payload = _fmt_kv(kv) if kv else None
-        return Request(payload=_line("SCAN", payload, card_hex), decode=ack("SCAN (bind axes)"))
+        payload = fmt_kv(kv) if kv else None
+        return Request(payload=line("SCAN", payload, card_hex), decode=ack("SCAN (bind axes)"))
 
 
 class ScanROp:
     @staticmethod
     def request(card_hex: int, kv: dict[str, object]) -> Request[None]:
-        return Request(payload=_line("SCANR", _fmt_kv(kv), card_hex), decode=ack("SCANR"))
+        return Request(payload=line("SCANR", fmt_kv(kv), card_hex), decode=ack("SCANR"))
 
 
 class ScanVOp:
     @staticmethod
     def request(card_hex: int, kv: dict[str, object]) -> Request[None]:
-        return Request(payload=_line("SCANV", _fmt_kv(kv), card_hex), decode=ack("SCANV"))
+        return Request(payload=line("SCANV", fmt_kv(kv), card_hex), decode=ack("SCANV"))
 
 
 class ScanRunOp:
@@ -159,7 +159,7 @@ class ScanRunOp:
     def request(card_hex: int, action: str) -> Request[None]:
         # action:: 'S' (start) or 'P' (stop). Not retry-safe: re-sending after a lost reply could
         # restart a scan that is already running.
-        return Request(payload=_line("SCAN", action, card_hex), decode=ack("SCAN run/stop"), retry_safe=False)
+        return Request(payload=line("SCAN", action, card_hex), decode=ack("SCAN run/stop"), retry_safe=False)
 
 
 # --- Array Scan ---
@@ -189,9 +189,9 @@ class ArrayOp:  # "AR" (ARRAY)
 
     @staticmethod
     def request(addr: int, cfg: ArrayScanConfig | None) -> Request[None]:
-        payload = _fmt_kv(cfg.to_kv()) if cfg is not None else "S"  # 'S' to start
+        payload = fmt_kv(cfg.to_kv()) if cfg is not None else "S"  # 'S' to start
         return Request(
-            payload=_line(verb="AR", payload=payload, addr=addr),
+            payload=line(verb="AR", payload=payload, addr=addr),
             decode=ack("AR"),
             # Writing the config is an absolute assignment and safe to repeat; the bare 'S' start
             # is not, since a retry could launch a scan that already began.
@@ -218,4 +218,4 @@ class AutoHomeOp:  # "AH" (AHOME)
 
     @staticmethod
     def request(addr: int, cfg: AutoHomeConfig) -> Request[None]:
-        return Request(payload=_line("AH", _fmt_kv(cfg.to_kv()), addr), decode=ack("AH"))
+        return Request(payload=line("AH", fmt_kv(cfg.to_kv()), addr), decode=ack("AH"))

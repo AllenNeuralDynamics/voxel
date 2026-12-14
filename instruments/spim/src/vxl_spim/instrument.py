@@ -15,40 +15,37 @@ from ome_zarr_writer import WriterSettings
 from rigup.activity import Activity, ActivityInfo
 from rigup.device.handle import NotObservedError
 from rigup.interface import action, create, failsafe, update
+from vxl_core.acquisition import Acquisition, AcquisitionRecorder, Image, Operator, Visit, VisitRecording
+from vxl_core.devices.axes.continuous.base import AxisResolution, Pulses, Sweep
+from vxl_core.devices.axes.discrete.handle import DiscreteAxisHandle
+from vxl_core.devices.base import DeviceId
+from vxl_core.devices.camera import AreaROI, CameraSensor
+from vxl_core.devices.camera.base import CameraSizing, ImageSpec
+from vxl_core.devices.camera.handle import AreaCameraHandle
+from vxl_core.devices.signals.generator.base import Cycle, InputEdges, OwnClock
+from vxl_core.errors import RejectedError, StaleError
+from vxl_core.instrument.base import Instrument, InstrumentView, KeyedTopics
+from vxl_core.instrument.config import Stage
+from vxl_core.instrument.state import ProfileId, StageFollowRule, TaskId
+from vxl_core.instrument.store import ABSENT
+from vxl_core.machine import Machine
+from vxl_core.optics import AxisPosition, SpecimenAxis
+from vxl_core.storage import StorageSpace, StorageSpec
 from vxlib.asyncio import gather_all, gather_in_order, spawn
 from vxlib.imaging.writer import WriterProgress
-from vxlib.issues import Issue, Level, Problems
+from vxlib.issues import Issue, Level, Problem, Problems
 from vxlib.reactivity import AsyncComputed, Cell, Computed, Derived, Readable
 from vxlib.vector import Span
 
-from vxl.devices.axes.continuous.base import AxisResolution, Pulses, Sweep
-from vxl.devices.axes.discrete.handle import DiscreteAxisHandle
-from vxl.devices.base import DeviceId
-from vxl.devices.camera import AreaROI, CameraSensor
-from vxl.devices.camera.base import CameraSizing, ImageSpec
-from vxl.devices.camera.handle import AreaCameraHandle
-from vxl.devices.signals.generator.base import Cycle, InputEdges, OwnClock
-from vxl.errors import RejectedError, StaleError
-from vxl.instrument.base import Instrument, InstrumentView, KeyedTopics
-from vxl.instrument.config import Stage
-from vxl.instrument.state import ProfileId, StageFollowRule, TaskId
-from vxl.instrument.store import ABSENT
-from vxl.optics import AxisPosition, SpecimenAxis
-from vxl.records import Acquisition, Image, Operator, Records, Visit, VisitRecording
-from vxl.settings import StoreSettings
-from vxl.storage import StorageSpace, StorageSpec
-from vxl.system import System
-
 from .codes import SPIMIssueCode
 from .config import SPIMConfig, SPIMProfile, TriggerChain
-from .plan import Footprint, FootprintId, PlannedTask, Planner, TaskPlans, Unplanned, Volume
+from .plan import Footprint, FootprintId, PlannedTask, Planner, TaskPlans, Volume
 from .state import SPIMProfileFields, SPIMState, WriterFields
 from .task import SPIMTask, SPIMTaskFields
 
 if TYPE_CHECKING:
+    from vxl_core.instrument.folder import InstrumentFolder
     from vxlib.lifecycle import Teardown
-
-    from vxl.instrument.folder import InstrumentFolder
 
 logger = logging.getLogger(__name__)
 
@@ -115,7 +112,7 @@ class SPIMView(InstrumentView[SPIMConfig, SPIMState]):
 
     preview_channels: tuple[DeviceId, ...]
     footprints: Annotated[dict[FootprintId, Footprint], KeyedTopics()]
-    planned_tasks: Annotated[dict[TaskId, PlannedTask | Unplanned], KeyedTopics()]
+    planned_tasks: Annotated[dict[TaskId, PlannedTask | Problem], KeyedTopics()]
     plan_fingerprint: str | None
     new_task_tile_um: dict[SpecimenAxis, tuple[float, float]] | None
     storage_space: tuple[StorageSpace, ...]
@@ -134,11 +131,10 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
         self,
         folder: SPIMInstrumentFolder,
         *,
-        records: Records,
-        system: System,
-        stores: Readable[Mapping[str, StoreSettings]] | None = None,
+        recorder: AcquisitionRecorder,
+        machine: Machine,
     ) -> None:
-        super().__init__(folder, records=records, system=system, stores=stores)
+        super().__init__(folder, recorder=recorder, machine=machine)
         self._preview_choices: dict[ProfileId, frozenset[DeviceId]] = {}
         self._preview_channels = Cell[tuple[DeviceId, ...]](self._preview_choice(self._active_profile.value))
         self._preview: _Preview | None = None
@@ -147,9 +143,7 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
         self._new_task_tile = Computed[dict[SpecimenAxis, tuple[float, float]] | None](
             self._store, self._active_profile, fn=self._work_out_new_task_tile
         )
-        self._space_target = Computed[SpaceTarget | None](
-            self._store, self._plan, self._stores, fn=self._work_out_space_target
-        )
+        self._space_target = Computed[SpaceTarget | None](self._store, self._plan, fn=self._work_out_space_target)
         self._sizings = AsyncComputed[Sizings](self._space_target, initial=(None, {}), fn=self._work_out_sizings)
         self._device_unsubs: list[Teardown] = []
 
@@ -205,11 +199,11 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
         """
         async with self._scheduler.run("starting acquisition", requires=()):
             if self._acquisition is not None:
-                raise RejectedError("An acquisition is already running")
+                raise RejectedError("An acquisition is already running.")
             state, plan = self._store.value, self._plan.value
             if not state.plan:
-                raise RejectedError("The plan has no tasks")
-            storage = self._with_store_address(state.storage)
+                raise RejectedError("The plan has no tasks.")
+            storage = self._storage()
             await asyncio.gather(self._write_failures.refresh(), self._sizings.refresh())
             started = dt.datetime.now().astimezone()
             run_folder, task_folders, folder_problems = self._folders(name, started)
@@ -233,14 +227,14 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
             _, sizings = self._sizings.value
             problems += self._memory_problems(sizings, plan.volumes)
             if problems:
-                raise RejectedError(str(problems), problems)
+                raise RejectedError(problems)
             volumes = plan.volumes
             if plan_fingerprint is not None and plan_fingerprint != plan.fingerprint:
-                raise StaleError("The plan changed since it was shown; look at it again")
+                raise StaleError("The plan changed since it was shown; look at it again.")
             await self._end_preview()
             if self._config.scan.motion == "sweep":
                 if short := sorted({v.task for v in volumes if v.scan.speed is None or v.scan.count < 2}):
-                    raise RejectedError(f"A sweep needs a speed and at least 2 frames; {', '.join(short)} has fewer")
+                    raise RejectedError(f"A sweep needs a speed and at least 2 frames; {', '.join(short)} has fewer.")
                 for profile_id in {v.profile for v in volumes}:
                     self._pulse_pin(state.profiles[profile_id].trigger_chain(self._config))
             visits = [  # 1 image for each camera of each channel of the visit's profile
@@ -258,7 +252,7 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
             acquisition = Acquisition(
                 id=uuid.uuid4(),
                 operator=operator,
-                host=self._system.hostname(),
+                host=self._machine.hostname(),
                 created_at=started.astimezone(dt.UTC),
                 name=name,
                 storage=storage,
@@ -302,9 +296,9 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
             profile_id = self._active_profile.value
             known = self._store.value.profiles[profile_id].lights()
             if not channels:
-                raise RejectedError("A preview needs at least 1 channel")
+                raise RejectedError("A preview needs at least 1 channel.")
             if unknown := sorted(set(channels) - set(known)):
-                raise RejectedError(f"Profile '{profile_id}' has no channel {', '.join(unknown)}")
+                raise RejectedError(f"Profile '{profile_id}' has no channel {', '.join(unknown)}.")
             self._preview_choices[profile_id] = frozenset(channels)
             if self._preview_choice(profile_id) == self._preview_channels.value:
                 return
@@ -332,7 +326,7 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
         """Change fields of the writer settings."""
         async with self._state_edit("Update writer settings") as edit:
             if unknown := sorted(fields.keys() - WriterFields.__annotations__.keys()):
-                raise RejectedError(f"An edit cannot change {unknown} of the writer settings")
+                raise RejectedError(f"An edit cannot change {unknown} of the writer settings.")
             await edit.record({("writer", name): value for name, value in fields.items()})
 
     @update("profiles", key="profile_id")
@@ -354,7 +348,7 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
 
     @action(on="plan", key="task_id", verb="update_metadata")
     async def update_task_metadata(self, task_id: TaskId, fields: dict[str, Any]) -> None:
-        """Change fields of the metadata of a task, checked against the metadata form."""
+        """Change fields of the metadata of a task, checked against the metadata type version of the state."""
         await self._update_task_metadata(task_id, fields)
 
     @action(on="plan", key="task_id", verb="rename")
@@ -448,11 +442,11 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
         }
 
     def _work_out_space_target(self) -> SpaceTarget | None:
-        """What the space check needs. ``None`` when the storage names a store or root that the station does not
-        offer, which is an alert of its own."""
+        """What the space check needs. ``None`` when the storage names a store without its address, which is an alert
+        of its own."""
         state = self._store.value
         try:
-            storage = self._with_store_address(state.storage)
+            storage = self._storage()
         except RejectedError:
             return None
         return storage, self._plan.value.images(state.profiles), state.writer
@@ -539,13 +533,12 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
         rounded: dict[ProfileId, float] = {}
         for index, task in enumerate(state.plan):
             planned = plan.tasks[task.id]
-            if isinstance(planned, Unplanned):
-                problems.add(planned.code, f"{task.id}: {planned.msg}", "plan", index)
+            if isinstance(planned, Problem):
+                problems.append(planned)
                 continue
             if not planned.stops:
-                problems.add(
-                    SPIMIssueCode.TASK_PLAN_NO_STOPS, f"{task.id}: no tile of it meets its region.", "plan", index
-                )
+                msg = f"No tile of task {task.id} meets its region."
+                problems.add(SPIMIssueCode.TASK_PLAN_NO_STOPS, msg, "plan", index)
             spacings = planned.scan.spacing_um.items()
             rounded |= {p: spacing for p, spacing in spacings if spacing != state.profiles[p].spacing}
         scan = self._config.scan
@@ -619,7 +612,7 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
                 low, high = min(taken), max(taken)
                 if low < span.low or high > span.high:
                     msg = (
-                        f"{task.id}: the run goes to {axis} {low:g} to {high:g} µm, past the stage limits "
+                        f"Task {task.id} goes to {axis} {low:g} to {high:g} µm, past the stage limits "
                         f"{span.low:g} to {span.high:g} µm."
                     )
                     problems.add(SPIMIssueCode.TASK_PLAN_OUTSIDE_LIMITS, msg, "plan", index, "region")
@@ -669,7 +662,7 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
         info = AcquisitionInfo(acquisition_id=acquisition.id, visits=len(volumes))
         try:
             await self._power_mode.set("full")
-            async with self._records.record(acquisition) as run:
+            async with self._recorder.record(acquisition) as run:
                 recorded.set_result(None)
                 for index, volume in enumerate(volumes):
                     info = info.model_copy(update={"visit": index})
@@ -684,7 +677,7 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
             logger.exception("Acquisition %s failed", acquisition.id)
         finally:
             if not recorded.done():
-                recorded.set_exception(RejectedError("The acquisition was stopped before it started"))
+                recorded.set_exception(RejectedError("The acquisition was stopped before it started."))
             await activity.update(info.model_copy(update={"stopping": True}))
             await self._release_writers()
             self._acquisition = None
@@ -870,7 +863,7 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
         axis = hal.stage[config.scan.axis]
         run = volume.scan
         if run.speed is None:  # refused at Start; narrows the type
-            raise RejectedError(f"A sweep of '{volume.task}' has no speed")
+            raise RejectedError(f"A sweep of '{volume.task}' has no speed.")
         cycles = await self._load_profile_timelines(profile, partial(chain.start_of, count=run.count))
         batches = await gather_all(*(c.begin_batch(run.count) for c in cameras.values()), message="arm the cameras")
         await self._lights_on(profile)
@@ -940,4 +933,4 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
         """Light the specimen with the lasers of ``profile``. Raise when one's light has no way to the specimen."""
         lit = await self._hal.lights_on(dict.fromkeys(profile.lights().values()))
         if blocked := sorted(source for source, paths in lit.items() if not paths):
-            raise RejectedError(f"The light of {', '.join(blocked)} has no way to the specimen now")
+            raise RejectedError(f"The light of {', '.join(blocked)} has no way to the specimen now.")

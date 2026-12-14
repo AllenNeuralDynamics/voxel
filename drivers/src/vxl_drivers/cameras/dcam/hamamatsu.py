@@ -11,10 +11,7 @@ from typing import Any, cast, final
 
 import numpy as np
 from rigup.interface import action, choice, fact, failsafe, integer, number, stream
-from vxl_drivers.utils import thread_safe_singleton
-from vxlib.vector import IVec2D, Vec2D
-
-from vxl.devices.camera import (
+from vxl_core.devices.camera import (
     AreaCamera,
     AreaROI,
     CameraSensor,
@@ -25,6 +22,8 @@ from vxl.devices.camera import (
     TriggerMode,
     TriggerPolarity,
 )
+from vxl_drivers.utils import MinMaxIncProp, MinMaxProp, thread_safe_singleton
+from vxlib.vector import IVec2D, Vec2D
 
 from .sdk.dcam import Dcam, DCAMError, enumerate_devices, load
 from .sdk.dcamapi import DCAMERR
@@ -67,7 +66,7 @@ class HamamatsuDevice:
                 else:
                     value = dtype(self.cam.get(name))  # type: ignore[call-arg]
             except DCAMError as e:
-                raise ValueError(f"{name} is not available in the current camera mode: {e}") from e
+                raise ValueError(f"{name} is not available in the current camera mode.") from e
         return cast("T", value)
 
     def set_remote(self, feature: str, value: Any) -> Any:
@@ -76,14 +75,14 @@ class HamamatsuDevice:
             try:
                 p = self.cam.prop(feature)
             except DCAMError as e:
-                raise ValueError(f"{feature} is not available on this camera: {e}") from e
+                raise ValueError(f"{feature} is not available on this camera.") from e
             if not p.writable:
                 raise ValueError(f"{feature} is not writable now")
             try:
                 kept = self.cam.set(feature, value)
             except DCAMError as e:
                 if e.code not in NEEDS_UNSTABLE or self.on_unstable is None:
-                    raise ValueError(f"Failed to set {feature}={value!r}: {e}") from e
+                    raise ValueError(f"Failed to set {feature}={value!r}.") from e
                 self.on_unstable()  # this setting can only change with no capture buffer allocated
                 try:
                     kept = self.cam.set(feature, value)
@@ -129,26 +128,6 @@ class Binning:
             raise ValueError(err_msg) from e
 
 
-@dataclass
-class MinMaxIncProp:
-    val: float
-    min: float
-    max: float
-    inc: float = 1.0
-
-
-@dataclass
-class MinMaxProp:
-    val: float
-    min: float
-    max: float
-
-
-@dataclass
-class ExposureTime(MinMaxIncProp):
-    pass
-
-
 @final
 class HamamatsuCamera(AreaCamera, DcamFeatures):
     """Hamamatsu sCMOS cameras through DCAM-API 4 (tested: ORCA-Flash4.0 V3 C13440-20CU over USB3). Every other
@@ -189,7 +168,7 @@ class HamamatsuCamera(AreaCamera, DcamFeatures):
         self._roi = AreaROI(x=0, y=0, w=self._sensor_size_px.x, h=self._sensor_size_px.y)
         self._pixel_format: PixelFormat = "MONO16"
         self._pixel_format_options: list[PixelFormat] = ["MONO16"]
-        self._exposure_ms = ExposureTime(min=float("-inf"), max=float("inf"), val=10.0)
+        self._exposure_ms = MinMaxIncProp(min=float("-inf"), max=float("inf"), val=10.0)
         self._frame_rate_hz = MinMaxProp(min=0.0, max=100.0, val=40.0)
         self._refresh_binning_info()
         self._refresh_exposure_ms()
@@ -385,7 +364,7 @@ class HamamatsuCamera(AreaCamera, DcamFeatures):
             self._ring.alloc()
         except DCAMError as e:
             self._ring = None
-            raise RuntimeError(f"DCAM could not allocate {num_frames} frames: {e}") from e
+            raise RuntimeError(f"DCAM could not allocate {num_frames} frames.") from e
         self.log.info("Prepared camera with buffer for %s frames", num_frames)
 
     def _release_ring(self) -> None:
@@ -488,7 +467,7 @@ class HamamatsuCamera(AreaCamera, DcamFeatures):
         max_exp = self._dev.fetch_remote("EXPOSURE TIME.Max", float)
         cur_exp = self._dev.fetch_remote("EXPOSURE TIME", float)
         inc = self._dev.fetch_remote("EXPOSURE TIME.Inc", float)
-        self._exposure_ms = ExposureTime(min=min_exp * 1000, max=max_exp * 1000, val=cur_exp * 1000, inc=inc * 1000)
+        self._exposure_ms = MinMaxIncProp(min=min_exp * 1000, max=max_exp * 1000, val=cur_exp * 1000, inc=inc * 1000)
         self._frame_rate_hz = MinMaxProp(
             min=self._dev.fetch_remote("INTERNAL FRAME RATE.Min", float),
             max=self._dev.fetch_remote("INTERNAL FRAME RATE.Max", float),

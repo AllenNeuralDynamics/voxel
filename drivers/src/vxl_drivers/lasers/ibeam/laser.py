@@ -7,15 +7,15 @@ from math import isfinite
 from typing import ClassVar
 
 from rigup.interface import action, fact, number, stream
+from vxl_core.devices.base import Pin
+from vxl_core.devices.light import ControlMode, Laser
 from vxlib.vector import Span
 
-from vxl.devices.base import Pin
-from vxl.devices.light import ControlMode, Laser
+from vxl_drivers.lasers import check_wavelength
 
 from .link import IBeamError, IBeamSmartLink
 
 _WAVELENGTH = re.compile(r"-(\d{3,4})[A-Z]")
-_WAVELENGTH_MATCH_NM = 5.0
 
 
 class Check(StrEnum):
@@ -120,10 +120,8 @@ class IBeamSmartLaser(Laser):
             if reported is None:
                 raise ValueError(f"No wavelength in serial number {self._serial_number!r}; configure `wavelength`")
             return reported
-        if reported is not None and abs(reported - configured) > _WAVELENGTH_MATCH_NM:
-            raise ValueError(
-                f"iBeam {self._serial_number} is a {reported:g} nm laser, but {configured} nm is configured"
-            )
+        if reported is not None:
+            check_wavelength(f"iBeam {self._serial_number}", reported, configured)
         return float(configured)
 
     def _ensure_open(self) -> None:

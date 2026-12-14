@@ -178,13 +178,13 @@
     </div>
   {/snippet}
   {#snippet inspector()}
-    <div class="page-body h-full pt-4">
+    <div class="page-body h-full">
       {#if node && instrument?.config?.parts[node]}
         <PartPanel id={node} />
       {:else if node && instrument?.deviceConfigs[node]}
         <DevicePanel id={node} />
       {:else if node}
-        <h1 class="text-lg font-medium">{node}</h1>
+        <h1 class="page-title">{node}</h1>
       {/if}
     </div>
   {/snippet}

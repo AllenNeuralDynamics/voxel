@@ -191,9 +191,6 @@ class TransportNode(Node):
                 continue
             handles[device_id] = handle
 
-        for device_id, err in errors.items():
-            self._log.error("Remote build failed for %s: %s", device_id, err.msg)
-
         return handles, errors
 
     async def close_device(self, device_id: str) -> None:

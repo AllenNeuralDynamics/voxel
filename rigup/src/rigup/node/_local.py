@@ -116,9 +116,6 @@ class LocalNode(Node):
             self._handles[device_id] = handle
             handles[device_id] = handle
 
-        for device_id, err in errors.items():
-            self._log.error("Failed to build %s: %s", device_id, err.msg)
-
         return handles, errors
 
     async def close_device(self, device_id: str) -> None:
@@ -128,7 +125,7 @@ class LocalNode(Node):
             await controller.close()
 
     async def close_all_devices(self) -> None:
-        await close_each(self._controllers, self.close_device, logging.getLogger(__name__))
+        await close_each(self._controllers, self.close_device)
 
     @property
     def devices(self) -> dict[str, DeviceHandle]:

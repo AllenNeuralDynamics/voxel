@@ -1,5 +1,6 @@
 <script lang="ts">
   import { getInstrumentSelection } from '$lib/context.svelte';
+  import FactTable from '$lib/ui/FactTable.svelte';
   import { ObjectView, Section } from '@voxel/kit';
   import { displayName } from '@voxel/kit/format';
   import { Check } from '@voxel/kit/icons';
@@ -42,7 +43,7 @@
   {#if part}
     <div class="flex flex-col gap-3.5">
       <div class="flex items-baseline justify-between gap-3">
-        <h1 class="min-w-0 truncate text-lg font-medium">{id}</h1>
+        <h1 class="page-title min-w-0 truncate">{id}</h1>
         <span class="shrink-0 text-sm text-fg-muted">{kind}</span>
       </div>
 
@@ -85,16 +86,12 @@
         </div>
 
         <Section heading="Configuration">
-          <div class="table-labels frame-tinted">
-            <table class="table-lined table-fixed">
-              <tbody>
-                {#if part.target}<tr><td>Class</td><td class="font-mono wrap-anywhere">{part.target}</td></tr>{/if}
-                {#each [...fields, ...details] as [field, data] (field)}
-                  <tr><td>{displayName(field)}</td><td>{@render value(data)}</td></tr>
-                {/each}
-              </tbody>
-            </table>
-          </div>
+          <FactTable>
+            {#if part.target}<tr><td>Class</td><td class="font-mono wrap-anywhere">{part.target}</td></tr>{/if}
+            {#each [...fields, ...details] as [field, data] (field)}
+              <tr><td>{displayName(field)}</td><td>{@render value(data)}</td></tr>
+            {/each}
+          </FactTable>
         </Section>
       </div>
     </div>

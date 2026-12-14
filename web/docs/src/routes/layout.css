@@ -18,7 +18,7 @@
 
   /* The space around a page: it grows with the docs window, between a phone and a wide screen. */
   --docs-gutter: clamp(1rem, 0.25rem + 2.5cqi, 3rem);
-  --docs-top-gap: clamp(0.75rem, 0.25rem + 1.25cqi, 2rem);
+  --docs-top-gap: clamp(0.5rem, 1.25cqi - 0.25rem, 1rem);
   /* How far a wide table may reach past the text's width. */
   --docs-breakout-width: 25ch;
 

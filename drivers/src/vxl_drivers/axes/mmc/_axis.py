@@ -9,6 +9,9 @@ import math
 import time
 
 from rigup.interface import action, choice, fact, failsafe, number, stream
+from vxl_core.devices.axes.continuous.base import AxisResolution, ScanAbility, ScanState, Sweep
+from vxl_core.devices.axes.continuous.linear import LinearAxis
+from vxl_core.devices.base import Pin
 from vxl_drivers.axes.mmc._cmds import (
     ENCODER_TYPE_FROM_WIRE,
     ENCODER_TYPE_TO_WIRE,
@@ -33,10 +36,6 @@ from vxl_drivers.axes.mmc._cmds import (
 )
 from vxl_drivers.axes.mmc._hub import MMCCommunicationError, MMCHub
 from vxlib.vector import Span
-
-from vxl.devices.axes.continuous.base import AxisResolution, ScanAbility, ScanState, Sweep
-from vxl.devices.axes.continuous.linear import LinearAxis
-from vxl.devices.base import Pin
 
 UM_PER_MM = 1000.0
 _AWAIT_POLL_INTERVAL_S = 0.05

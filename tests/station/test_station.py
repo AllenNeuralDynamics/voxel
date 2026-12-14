@@ -2,25 +2,23 @@ import datetime as dt
 import logging
 from collections.abc import AsyncIterator
 from pathlib import Path, PurePosixPath
-from typing import Any, ClassVar
+from typing import Any
 from uuid import uuid4
 
 import pytest
-from vxlib.issues import Level, Problems
-from vxlib.schema import new_id
+from vxl_core.acquisition import Acquisition, Image, Operator, Visit
+from vxl_core.errors import NotFoundError, RejectedError
+from vxl_core.instrument.base import Instrument
+from vxl_core.instrument.config import InstrumentConfig
+from vxl_core.instrument.state import InstrumentState
+from vxl_core.storage import StorageSpec
+from vxlib.issues import Problems
 from vxlib.vector import Transform, Vec3D
 
-from vxl.errors import NotFoundError, RejectedError
-from vxl.instrument.base import Instrument
-from vxl.instrument.config import InstrumentConfig
-from vxl.instrument.state import InstrumentState
-from vxl.metadata import ExperimentMetadata
-from vxl.records import Acquisition, Image, Operator, Visit
-from vxl.settings import LabSettings, StationSettings, StoreSettings, VoxelSettings
+from vxl.settings import LabSettings, StationSettings, VoxelSettings
 from vxl.station.station import Station, StationStatus
-from vxl.storage import StorageSpec
 
-SCOPE = VoxelSettings(id="a123456789abcdefghjkmnpqrs", station=StationSettings(name="scope"))
+SCOPE = VoxelSettings(id="a123456789abcdefghjkmnpqrs", lab=LabSettings(), station=StationSettings(name="scope"))
 
 _TRANSFORM = Transform(
     Vec3D(z=0.0, y=0.0, x=0.0),
@@ -28,7 +26,7 @@ _TRANSFORM = Transform(
     (2, 4, 4),
 )
 
-_AXIS = "vxl.devices.axes.continuous.simulated.SimulatedLinearAxis"
+_AXIS = "vxl_core.devices.axes.continuous.simulated.SimulatedLinearAxis"
 
 
 class _State(InstrumentState, frozen=True):
@@ -46,13 +44,13 @@ _TEMPLATE: dict[str, Any] = {
         "target": f"{__name__}._Kind",
         "devices": {
             "camera": {
-                "target": "vxl.devices.camera.simulated.SimulatedCamera",
+                "target": "vxl_core.devices.camera.simulated.SimulatedCamera",
                 "init": {
                     "frame_source": {"sensor_size_px": {"x": 64, "y": 64}, "pixel_size_um": {"x": 3.76, "y": 3.76}}
                 },
             },
             "laser": {
-                "target": "vxl.devices.light.simulated.SimulatedLaser",
+                "target": "vxl_core.devices.light.simulated.SimulatedLaser",
                 "init": {"wavelength": 488},
             },
             **{
@@ -139,7 +137,8 @@ async def test_a_session_that_fails_to_open_leaves_the_station_idle(station: Sta
 
     state = station.view.value
     assert state.status is StationStatus.IDLE
-    assert state.error is not None
+    assert state.fault is not None
+    assert (state.fault.code, state.fault.msg) == ("request.not_ready", "The session did not open.")
 
 
 async def test_opening_an_instrument_that_does_not_exist_is_not_found(station: Station) -> None:
@@ -150,7 +149,7 @@ async def test_opening_an_instrument_that_does_not_exist_is_not_found(station: S
 async def test_opening_the_station_keeps_its_log_and_ends_acquisitions_left_open(station: Station) -> None:
     open_acquisition = Acquisition(
         id=uuid4(),
-        operator=Operator(id="local:ana", name="ana"),
+        operator=Operator(id="computer:ana", name="ana"),
         host="rig",
         created_at=dt.datetime.now(tz=dt.UTC),
         storage=StorageSpec(),
@@ -166,43 +165,3 @@ async def test_opening_the_station_keeps_its_log_and_ends_acquisitions_left_open
     logging.getLogger("vxl.test_station").warning("kept")
     await station.records.logs.mark()  # wait until the line is stored
     assert "kept" in [entry.message for entry in await station.records.logs.tail()]
-
-
-def test_a_task_form_that_names_no_class_is_left_out_with_a_warning() -> None:
-    lab = LabSettings(metadata={"Lab": "no_such_module.LabMetadata"})
-    settings = VoxelSettings(id=new_id(), lab=lab, station=StationSettings(name="scope"))
-
-    assert settings.metadata_menu() == {"Base": "vxl.metadata.ExperimentMetadata"}
-    assert [(problem.code, problem.level, problem.loc) for problem in settings.problems()] == [
-        ("lab.metadata", Level.WARNING, ("lab", "metadata", "Lab"))
-    ]
-    assert Station(settings).view.value.problems == list(settings.problems())
-
-
-async def test_the_station_shows_the_stores_of_its_lab_and_each_change() -> None:
-    vast = StoreSettings(endpoint="http://10.128.113.13", region="aind", roots={"Buffer": "buffer/prefix"})
-    lab = LabSettings(stores={"vast": vast})
-    station = Station(VoxelSettings(id=new_id(), lab=lab, station=StationSettings(name="scope")))
-
-    assert station.view.value.stores == {"vast": vast}
-    await station._stores.set({})
-    assert station.view.value.stores == {}
-
-
-def test_a_metadata_class_whose_template_names_no_field_cannot_be_defined() -> None:
-    with pytest.raises(TypeError, match="names no field subject"):
-
-        class _Lab(ExperimentMetadata):
-            task_folder: ClassVar[str] = "{subject}_{__task__}"
-
-
-def test_a_run_folder_names_1_folder_from_the_run_values_with_its_start_time() -> None:
-    for text, match in [
-        ("{__instrument__}/{__start_time__}", "more than 1 folder"),
-        ("{subject_id}_{__start_time__}", "not values of a run"),
-        ("{__instrument__}", "needs {__start_time__}"),
-    ]:
-        with pytest.raises(TypeError, match=match):
-
-            class _Lab(ExperimentMetadata):
-                run_folder: ClassVar[str] = text

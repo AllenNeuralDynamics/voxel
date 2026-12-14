@@ -8,8 +8,8 @@ const config = {
     // A single-page app: every route falls back to index.html. The built files go into the Python package, next to
     // the station's web code, so that `vxl start` serves them.
     adapter: adapter({
-      pages: '../../src/vxl/web/station/static',
-      assets: '../../src/vxl/web/station/static',
+      pages: '../../src/vxl/web/static',
+      assets: '../../src/vxl/web/static',
       fallback: 'index.html'
     })
   }

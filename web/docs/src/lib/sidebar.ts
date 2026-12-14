@@ -40,6 +40,7 @@ export const PACKAGE_SECTIONS = [
     label: 'Python packages',
     pages: [
       '/packages/vxl',
+      '/packages/vxl-core',
       '/packages/vxl-spim',
       '/packages/vxl-drivers',
       '/packages/rigup',
@@ -138,6 +139,7 @@ export function mainSidebar(titles: ReadonlyMap<string, string>, guideStart?: Si
         label: 'Development',
         items: [
           '/development/architecture',
+          '/development/instrument',
           '/development/design-notes',
           '/development/write-a-driver',
           '/development/contributing'

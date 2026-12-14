@@ -36,7 +36,6 @@ class Notify(StrEnum):
     """One-way notifications that get no response."""
 
     HEARTBEAT = "heartbeat"
-    DEVICE_ERROR = "device_error"
     SHUTDOWN = "shutdown"
 
 
@@ -115,11 +114,6 @@ class PingPayload(BaseModel):
 class HeartbeatPayload(BaseModel):
     node_id: str
     healthy: bool = True
-
-
-class DeviceErrorPayload(BaseModel):
-    id: str
-    message: str
 
 
 class ShutdownPayload(BaseModel):
@@ -228,7 +222,6 @@ __all__ = [
     "ClaimRequest",
     "ClaimResponse",
     "CloseDeviceRequest",
-    "DeviceErrorPayload",
     "Dispatcher",
     "Empty",
     "ExecuteRequest",

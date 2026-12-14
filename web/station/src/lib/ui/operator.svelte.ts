@@ -1,10 +1,10 @@
 import { Operator } from '$lib/core/operator.svelte';
 
-// The dialog opens by itself when the page loads with no name
-let open = $state(Operator.name === '');
-let draft = $state(Operator.name);
+// The dialog opens by itself when the page loads with nobody picked
+let open = $state(Operator.id === '');
 
-/** The name dialog, which the rail avatar and the Run card's Operator row both open. The shell draws it. */
+/** The dialog that picks who uses the station, which the rail avatar and the Run card's Operator row both open. The
+ * shell draws it. */
 export class OperatorName {
   static get open(): boolean {
     return open;
@@ -14,18 +14,8 @@ export class OperatorName {
     open = value;
   }
 
-  /** The name in the dialog's field, not yet saved. */
-  static get draft(): string {
-    return draft;
-  }
-
-  static set draft(value: string) {
-    draft = value;
-  }
-
-  /** Open the dialog with the name that is set. */
+  /** Open the dialog. */
   static show(): void {
-    draft = Operator.name;
     open = true;
   }
 }

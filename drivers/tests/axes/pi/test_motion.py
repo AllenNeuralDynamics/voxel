@@ -5,9 +5,9 @@ from unittest.mock import Mock
 
 import pytest
 from rigup.node import LocalAdapter
+from vxl_core.devices.axes.continuous.linear import LinearAxisHandle
 from vxl_drivers.axes.pi import PIE665Axis, e665
-
-from vxl.devices.axes.continuous.linear import LinearAxisHandle
+from vxlib.issues import RemoteError
 
 
 @pytest.fixture
@@ -92,7 +92,7 @@ async def test_halt_can_retarget_to_the_sensor_during_a_wait(handle: LinearAxisH
 
 async def test_home_respects_the_same_overflow_fault_as_move(handle: LinearAxisHandle, gcs: Mock) -> None:
     gcs.qOVF.return_value = {"A": True}
-    with pytest.raises(RuntimeError, match="overflow"):
+    with pytest.raises(RemoteError, match="overflow"):
         await handle.call("go_home")
     gcs.MOV.assert_not_called()
 
@@ -106,9 +106,9 @@ async def test_reported_limits_match_reachable_positions_for_the_session(handle:
     assert limits == (10, 90)
     assert await handle.position.get() == 12.5
     for action, args in (("set_limits", (0, 100)), ("set_zero_here", ()), ("set_logical_position", (0,))):
-        with pytest.raises(RuntimeError, match="Unknown operation"):
+        with pytest.raises(RemoteError, match="Unknown operation"):
             await handle.call(action, *args)
-    with pytest.raises(RuntimeError, match="cannot reach"):
+    with pytest.raises(RemoteError, match="cannot reach"):
         await handle.move_to(95)
     gcs.MOV.assert_not_called()
     await handle.move_to(limits.high)
@@ -118,7 +118,7 @@ async def test_reported_limits_match_reachable_positions_for_the_session(handle:
 
 async def test_servo_off_refuses_moves_and_leaves_the_target_alone_on_halt(handle: LinearAxisHandle, gcs: Mock) -> None:
     gcs.qSVO.return_value = {"A": False}
-    with pytest.raises(RuntimeError, match=r"(?i)servo.*off"):
+    with pytest.raises(RemoteError, match=r"(?i)servo.*off"):
         await handle.move_to(60.0)
     await handle.halt()
     gcs.MOV.assert_not_called()

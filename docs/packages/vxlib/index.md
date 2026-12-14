@@ -17,12 +17,11 @@ to one consumer, and can combine them while that consumer is busy.
 `vxlib.imaging.writer` defines the contract that cameras and image writers share: the frame, its lease, progress, and
 sizing. `vxlib.vector` provides `Transform`, which maps array indices to physical positions.
 
-## Quantities, units, and calibration
+## Units and calibration
 
 `vxlib.units` holds numbers that keep the unit they were written in, such as `25 ms`, and saves them back the same
-way. `vxlib.quantity` checks and converts typed values such as times and voltages. `vxlib.calibration` maps one scalar
-to another with a polynomial or a piecewise-linear table, and says which solution to use when the inverse has more
-than one.
+way. `vxlib.calibration` maps one scalar to another with a polynomial or a piecewise-linear table, and says which
+solution to use when the inverse has more than one.
 
 ## Schemas, problems, and undo
 

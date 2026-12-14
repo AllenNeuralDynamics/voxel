@@ -10,11 +10,13 @@ import type {
   AcquisitionFolders,
   ActivityInfo,
   Alert,
+  ExperimentChoice,
   HistoryState,
   HttpInstrumentInterface,
   KeyPath,
   LiveViewInfo,
   MetadataSchema,
+  MetadataSchemaChoice,
   PowerMode,
   StageFollowRule,
   TuningView,
@@ -130,7 +132,7 @@ export class InstrumentSession<I extends Instrument = Instrument> {
 
   /** The form of each task's metadata. */
   get metadataSchema(): MetadataSchema | undefined {
-    return this.#topics.get<MetadataSchema>('metadata_schema');
+    return this.instrument.metadataType?.body;
   }
 
   /** Where each camera's live picture lies. */
@@ -219,9 +221,14 @@ export class InstrumentSession<I extends Instrument = Instrument> {
     return !type || device instanceof type ? device : undefined;
   }
 
-  /** Each task keeps the metadata that fits the new form; `path` is the form's dotted class path. */
-  setMetadataForm(path: string): Promise<void> {
-    return this.edits.run(() => this.call('set_metadata_class', { cls: path }));
+  /** Each task keeps the metadata that fits the new metadata type version. */
+  setMetadataType(choice: MetadataSchemaChoice): Promise<void> {
+    return this.edits.run(() => this.call('set_metadata_schema', { metadata_schema: choice }));
+  }
+
+  /** The tasks lose their specimens, which were of the old experiment. */
+  setExperiment(experiment: ExperimentChoice): Promise<void> {
+    return this.edits.run(() => this.call('set_experiment', { experiment }));
   }
 
   /** Where the next run writes. The instrument checks it in the background; each failure is an alert. */

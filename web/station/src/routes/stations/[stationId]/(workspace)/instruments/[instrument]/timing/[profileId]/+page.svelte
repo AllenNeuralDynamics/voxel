@@ -16,7 +16,6 @@
     type TuningField
   } from '$lib/core/signals';
   import { SpimSession } from '$lib/core/spim.svelte';
-  import type { Problem } from '$lib/core/station.svelte';
   import type { AnalogWire as AnalogWireConfig, TuningKnob } from '$lib/core/types';
   import { Quantity } from '$lib/core/utils/quantity';
   import type { Wire } from '$lib/core/wires';
@@ -27,6 +26,7 @@
     ContextMenu,
     Dialog,
     Field,
+    IssueMessage,
     NumberBox,
     RadioBar,
     Section,
@@ -35,6 +35,7 @@
     Tooltip
   } from '@voxel/kit';
   import { wavelengthToColor } from '@voxel/kit/colors';
+  import type { Issue } from '@voxel/kit/failures';
   import { displayName } from '@voxel/kit/format';
   import { Star, X } from '@voxel/kit/icons';
   import { AutoSplit } from '@voxel/kit/pane';
@@ -240,7 +241,7 @@
     high: number;
     limits: [number, number] | null;
     color: string;
-    problems: Problem[];
+    problems: Issue[];
   }
 
   const units = $derived(Prefs.timingUnits.get());
@@ -304,11 +305,11 @@
   const groups = $derived(generators.map((generator) => ({ generator, lanes: lanesOf(generator) })));
   // The fields that have a row in the inspector; a problem with any other field shows as a line above the rows.
   const ROWS = new Set([...TUNABLE, 'steps', 'source']);
-  const wireProblems = (generator: string, wire: string): Problem[] =>
+  const wireProblems = (generator: string, wire: string): Issue[] =>
     (renders[generator]?.problems ?? []).filter((one) => one.loc[0] === 'signals' && one.loc[1] === wire);
-  const fieldProblem = (generator: string, wire: string, field: string): Problem | null =>
+  const fieldProblem = (generator: string, wire: string, field: string): Issue | null =>
     wireProblems(generator, wire).find((one) => one.loc[2] === field) ?? null;
-  const timelineProblems = (generator: string): Problem[] =>
+  const timelineProblems = (generator: string): Issue[] =>
     (renders[generator]?.problems ?? []).filter((one) => one.loc[0] !== 'signals');
 
   // Lane heights fill the pane: a digital lane takes 1 unit, an analog lane 2, and a unit is at least 1.8rem.
@@ -932,7 +933,7 @@ end and the duration. A grip that is not `shown` appears under the pointer. -->
     {/if}
   {/snippet}
   {#snippet inspector()}
-    <div class="page-body h-full pt-3 pb-3">
+    <div class="page-body h-full pb-3">
       {#if picked && timelines[picked.generator]}
         {@const generator = picked.generator}
         {@const timeline = timelines[generator]}
@@ -946,9 +947,12 @@ end and the duration. A grip that is not `shown` appears under the pointer. -->
   {/snippet}
 </AutoSplit>
 
-{#snippet problemLines(problems: Problem[])}
+{#snippet problemLines(problems: Issue[])}
   {#each problems as problem (problem.code + problem.loc.join('.'))}
-    <p class={['text-sm', problem.level === 'warning' ? 'text-warning-fg' : 'text-danger-fg']}>{problem.msg}</p>
+    <IssueMessage
+      issue={problem}
+      class={problem.level === 'warning' ? 'text-sm text-warning-fg' : 'text-sm text-danger-fg'}
+    />
   {/each}
 {/snippet}
 

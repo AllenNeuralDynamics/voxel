@@ -149,9 +149,9 @@ def test_an_override_cannot_change_what_an_operation_does() -> None:
 @pytest.mark.parametrize(
     ("fields", "message"),
     [
-        ({"intent": "update"}, "a update names its resource"),
-        ({"intent": "delete", "resource": "items"}, "a delete names its key"),
-        ({"intent": "update", "resource": "items", "verb": "edit"}, "a update has no verb"),
+        ({"intent": "update"}, "A update names its resource"),
+        ({"intent": "delete", "resource": "items"}, "A delete names its key"),
+        ({"intent": "update", "resource": "items", "verb": "edit"}, "A update has no verb"),
     ],
 )
 def test_operation_info_refuses_fields_that_do_not_fit_the_intent(fields: dict[str, Any], message: str) -> None:

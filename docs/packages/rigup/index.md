@@ -153,12 +153,14 @@ A driver declares operations and properties. Queries read a device, actions chan
 Using a rig is asynchronous even when the underlying driver is synchronous. This example assumes the configured laser driver exposes an `enable` action and a writable `power` property.
 
 ```python
+from vxlib.issues import RemoteError
+
 rig = Rig(config)
 
 try:
     await rig.open()
     if problem := rig.build_errors.get("laser_488"):
-        raise RuntimeError(problem.msg)
+        raise RuntimeError(problem.msg) from RemoteError(problem.cause)
     laser = rig.devices["laser_488"]
     await laser.call("enable")
     (await laser.props.set(power=12.5)).unwrap()
@@ -167,7 +169,7 @@ finally:
     await rig.close()
 ```
 
-Put `open()` inside the `try`. rigup opens the nodes before building devices. If a node fails to open, the exception reaches the caller and earlier nodes can still be open. If a device reports a build problem, `open()` can return with usable handles in `rig.devices` and diagnostics in `rig.build_errors`. Inspect those before closing the rig, which clears both.
+Put `open()` inside the `try`. rigup opens the nodes before building devices. If a node fails to open, the exception reaches the caller and earlier nodes can still be open. If a device reports a build problem, `open()` can return with usable handles in `rig.devices` and diagnostics in `rig.build_errors`. Inspect those before closing the rig, which clears both. A problem's `msg` says what failed, and its `cause` is the chain of the error behind it: raise it `from` a `RemoteError` of that chain, so the traceback keeps it. A device that fails a request makes `unwrap()` raise a `RemoteError` with the device's chain.
 
 `DeviceHandle.call()` returns the operation's value and raises when the operation fails. `execute()`, batched operations, and property operations return `Result` models when the caller needs per-operation error handling.
 

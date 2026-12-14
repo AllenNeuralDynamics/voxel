@@ -8,20 +8,20 @@ from pathlib import Path, PurePosixPath
 from uuid import uuid4
 
 import pytest
+from vxl_core.acquisition import Acquisition, Image, Operator, Visit
+from vxl_core.live import LiveLayer, LiveSourceEmission, LiveStreamEnded
+from vxl_core.storage import StorageSpec
 from vxlib.reactivity import Emitter
 from vxlib.vector import Transform, Vec3D
 
-from vxl.live import LiveLayer, LiveSourceEmission, LiveStreamEnded
-from vxl.records import Acquisition, Image, Operator, Visit
 from vxl.settings import LabSettings, StationSettings, VoxelSettings
-from vxl.station.station import Station, StationView
-from vxl.storage import StorageSpec
+from vxl.station.station import Station
 from vxl.web.feed import FeedPublisher
-from vxl.web.station.topics import StationTopics
+from vxl.web.station import StationTopics
 
 from .support import TEMPLATE
 
-SCOPE = VoxelSettings(id="a123456789abcdefghjkmnpqrs", station=StationSettings(name="scope"))
+SCOPE = VoxelSettings(id="a123456789abcdefghjkmnpqrs", lab=LabSettings(), station=StationSettings(name="scope"))
 
 _TRANSFORM = Transform(
     Vec3D(z=0.0, y=0.0, x=0.0),
@@ -95,7 +95,7 @@ async def test_frames_go_out_under_their_camera_and_layer_while_a_session_is_act
     assert removed.topics == {"stations.s.instrument.frames.camera.overview": None}
     assert [(frame.full, frame.topics) for frame in left] == [(True, {})]
     assert last.full
-    assert last.topics.keys() == {"stations.s.station", "stations.s.status", "stations.s.problems", "stations.s.stores"}
+    assert last.topics.keys() == {"stations.s.station", "stations.s.status"}
     topics.close()
 
 
@@ -106,7 +106,7 @@ async def test_a_saved_acquisition_publishes_only_the_fields_and_visits_that_cha
     ]
     acquisition = Acquisition(
         id=uuid4(),
-        operator=Operator(id="local:ana", name="ana"),
+        operator=Operator(id="computer:ana", name="ana"),
         host="rig",
         created_at=dt.datetime.now(tz=dt.UTC),
         storage=StorageSpec(),
@@ -137,7 +137,7 @@ async def test_the_newest_stored_acquisition_is_shown_and_an_older_save_does_not
     older, newer = (
         Acquisition(
             id=uuid4(),
-            operator=Operator(id="local:ana", name="ana"),
+            operator=Operator(id="computer:ana", name="ana"),
             host="rig",
             created_at=now - dt.timedelta(hours=hours),
             storage=StorageSpec(),
@@ -182,14 +182,3 @@ async def test_a_reader_sees_the_station_close_before_the_feed_ends(station: Sta
 
     assert seen[-1].topics["stations.s.status"] == "closed"
     topics.close()
-
-
-def test_a_task_form_the_station_leaves_out_is_a_problem_topic(station: Station) -> None:
-    settings = station.settings.model_copy(update={"lab": LabSettings(metadata={"lab": "no_such_module.Form"})})
-
-    problems = list(settings.problems())
-
-    topics = StationTopics.view_topics(station.info, StationView(problems=problems))
-
-    assert [problem.code for problem in problems] == ["lab.metadata"]
-    assert topics["problems"] == [problem.model_dump(mode="json") for problem in problems]

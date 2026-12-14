@@ -27,7 +27,7 @@ devices:
 
 Constructing a hardware driver can open the physical device immediately. Check the configured ports, limits, and
 laser safety controls before loading a physical rig. For work without hardware, the simulated devices live in
-`vxl.devices`. [vxl-drivers](../packages/vxl-drivers/index.md) lists the hardware drivers and their targets.
+`vxl_core.devices`. [vxl-drivers](../packages/vxl-drivers/index.md) lists the hardware drivers and their targets.
 
 ## Run devices in another process
 
@@ -39,13 +39,13 @@ nodes:
   camera_1:
     devices:
       cam_1:
-        target: vxl.devices.camera.simulated.SimulatedCamera
+        target: vxl_core.devices.camera.simulated.SimulatedCamera
 
   camera_2:
     address: tcp://10.0.0.12:5555
     devices:
       cam_2:
-        target: vxl.devices.camera.simulated.SimulatedCamera
+        target: vxl_core.devices.camera.simulated.SimulatedCamera
 ```
 
 Set up each node computer with the node IDs and addresses from the rig, then start its nodes before the station opens

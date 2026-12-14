@@ -1,3 +1,5 @@
+import type { Issue } from '@voxel/kit/failures';
+
 import { LinearAxis } from './device.svelte';
 import { Instrument } from './instrument.svelte';
 import { InstrumentSession } from './session.svelte';
@@ -115,12 +117,6 @@ export interface PlannedTask {
   stops: [number, number, number][];
 }
 
-/** Why a task has no plan. */
-export interface Unplanned {
-  code: 'task.plan.sensor_missing' | 'task.plan.resolution_missing' | 'task.plan.failed';
-  msg: string;
-}
-
 export type Compression = 'none' | 'gzip' | 'zstd' | 'lz4' | 'blosc.lz4' | 'blosc.zstd';
 
 export type DownscaleType = 'gaussian' | 'mean' | 'min' | 'max';
@@ -192,9 +188,12 @@ export class SpimSession extends InstrumentSession<SpimInstrument> {
     return this.activity<AcquisitionInfo>('acquisition');
   }
 
-  /** Undefined until the feed sends it. */
-  planned(taskId: string): PlannedTask | Unplanned | undefined {
-    return this.view<PlannedTask | Unplanned>(`planned_tasks.${taskId}`);
+  /**
+   * The plan of a task, or the issue that says why it has none, such as `task.plan.sensor_missing`, at
+   * `['plan', <index>]`. Undefined until the feed sends it. An issue has a `code`, a plan has none.
+   */
+  planned(taskId: string): PlannedTask | Issue | undefined {
+    return this.view<PlannedTask | Issue>(`planned_tasks.${taskId}`);
   }
 
   footprint(id: string): Footprint | undefined {
@@ -222,7 +221,7 @@ export class SpimSession extends InstrumentSession<SpimInstrument> {
     const [a, b] = (['x', 'y', 'z'] as SpecimenAxis[]).filter((axis) => axis !== scan);
     return (this.instrument.state.get('plan') ?? []).flatMap((task) => {
       const planned = this.planned(task.id);
-      if (!planned || !('stops' in planned)) return [];
+      if (!planned || 'code' in planned) return [];
       const stops = planned.stops.map(([i, j], stop) => ({
         stop,
         at: { [a]: planned.axis_values_um[a]?.[i], [b]: planned.axis_values_um[b]?.[j] }
@@ -281,6 +280,7 @@ export class SpimSession extends InstrumentSession<SpimInstrument> {
       ...defaults,
       id: `task_${n}`,
       profiles: [profile],
+      specimen: null,
       region: { outline: { kind, points }, bounds: [start, start + depth] }
     };
   }

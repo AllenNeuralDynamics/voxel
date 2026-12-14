@@ -5,14 +5,13 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, cast
 
 import pytest
+from vxl_core.devices.axes.continuous.base import Pulses, Sweep
 from vxl_drivers.axes.asi import STEPS_PER_UM, TigerLinearAxis
 from vxl_drivers.tigerhub.hub import TigerHub
 from vxl_drivers.tigerhub.model.models import ASIAxisInfo, ASIDeviceType
 from vxl_drivers.tigerhub.ops.params import TigerParam, TigerParams
 from vxl_drivers.tigerhub.ops.scan import ScanRConfig
 from vxl_drivers.tigerhub.ops.step_shoot import RingBufferMode, StepShootConfig, TTLIn0Mode
-
-from vxl.devices.axes.continuous.base import Pulses, Sweep
 
 if TYPE_CHECKING:
     from vxl_drivers.tigerhub.box import TigerBox

@@ -3,17 +3,17 @@ from typing import Any
 
 import numpy as np
 import pytest
+from vxl_core.devices.axes.continuous.base import AxisResolution
+from vxl_core.devices.camera import CameraSensor
+from vxl_core.files import load_yaml
+from vxl_core.instrument.config import Stage
+from vxl_core.instrument.geometry import AxisRun
+from vxl_core.optics import SpecimenAxis
 from vxl_spim.codes import SPIMIssueCode
-from vxl_spim.plan import PlannedTask, Planner, Unplanned, Volume
+from vxl_spim.plan import PlannedTask, Planner, Volume
 from vxl_spim.task import SPIMTask
+from vxlib.issues import Problem
 from vxlib.vector import IVec2D, Vec2D
-
-from vxl._utils.files import load_yaml
-from vxl.devices.axes.continuous.base import AxisResolution
-from vxl.devices.camera import CameraSensor
-from vxl.instrument.config import Stage
-from vxl.instrument.geometry import AxisRun
-from vxl.optics import SpecimenAxis
 
 from .support import TEMPLATES, Example, load, load_file
 
@@ -185,10 +185,10 @@ def _planner(
 def _zoom(data: dict[str, Any]) -> None:
     """A zoom changer of 1 or 2 times after the objective, that follows the stage along X: 1 times below 0 µm."""
     rig = data["rig"]
-    rig["parts"]["zoom_1x"] = {"target": "vxl.parts.Objective", "magnification": 1.0}
-    rig["parts"]["zoom_2x"] = {"target": "vxl.parts.Objective", "magnification": 2.0}
+    rig["parts"]["zoom_1x"] = {"target": "vxl_core.parts.Objective", "magnification": 1.0}
+    rig["parts"]["zoom_2x"] = {"target": "vxl_core.parts.Objective", "magnification": 2.0}
     rig["devices"]["zoom"] = {
-        "target": "vxl.devices.axes.simulated.SimulatedDiscreteAxis",
+        "target": "vxl_core.devices.axes.simulated.SimulatedDiscreteAxis",
         "init": {"slots": {"0": "zoom_1x", "1": "zoom_2x"}},
     }
     after = rig["optics"]["objective"]["to"]
@@ -271,8 +271,8 @@ def test_a_task_that_cannot_be_planned_holds_its_reason_and_the_others_are_plann
     ]
     state = example.default.model_copy(update={"plan": plan})
     plans = Planner(example.config, state, sensors, _stage(_ANY_DISTANCE)).plan()
-    assert plans.tasks["all"] == Unplanned(
-        code=SPIMIssueCode.TASK_PLAN_SENSOR_MISSING, msg="cam_4 has not reported a sensor."
+    assert plans.tasks["all"] == Problem(
+        code=SPIMIssueCode.TASK_PLAN_SENSOR_MISSING, msg="cam_4 has not reported a sensor.", loc=("plan", 0)
     )
     assert isinstance(plans.tasks["two"], PlannedTask)
     assert sorted(f.camera for f in plans.footprints.values()) == ["cam_1", "cam_2"]
@@ -286,9 +286,10 @@ def test_any_failure_while_planning_a_task_leaves_it_unplanned() -> None:
     profile = gfp.model_copy(update={"props": {**gfp.props, "camera": {**gfp.props.get("camera", {}), "binning": 2.0}}})
     example = Example(example.config, example.default.model_copy(update={"profiles": {"gfp": profile}}))
     plans = _planner(example, _EXA, {"t": (_box([0, 100], x=(0, 20000), y=(0, 15000)), ["gfp"])}).plan()
-    assert plans.tasks["t"] == Unplanned(
-        code=SPIMIssueCode.TASK_PLAN_FAILED, msg="binning must be a whole number, got 2.0"
-    )
+    unplanned = plans.tasks["t"]
+    assert isinstance(unplanned, Problem)
+    assert (unplanned.code, unplanned.msg) == (SPIMIssueCode.TASK_PLAN_FAILED, "Voxel cannot plan task t.")
+    assert unplanned.cause[-1].message == "binning must be a whole number, got 2.0"
     assert plans.fingerprint is None
 
 

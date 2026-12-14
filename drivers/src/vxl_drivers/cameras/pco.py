@@ -6,9 +6,7 @@ from enum import StrEnum
 import numpy as np
 import pco  # pyright: ignore[reportMissingImports]
 from rigup.interface import action, choice, failsafe, integer, number, stream
-from vxlib.vector import IVec2D, Vec2D
-
-from vxl.devices.camera import (
+from vxl_core.devices.camera import (
     AreaCamera,
     AreaROI,
     CameraSensor,
@@ -19,6 +17,7 @@ from vxl.devices.camera import (
     TriggerMode,
     TriggerPolarity,
 )
+from vxlib.vector import IVec2D, Vec2D
 
 DEFAULT_PIXEL_SIZE_UM = Vec2D(y=6.5, x=6.5)
 

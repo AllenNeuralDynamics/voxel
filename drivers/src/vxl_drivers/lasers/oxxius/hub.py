@@ -272,7 +272,7 @@ class OxxiusHub(Device, kind="generic"):
                 reply = self._transport.ser.read_until(b"\r\n", size=4096)
             except SerialException as error:
                 self._faulted = True
-                raise OxxiusError(f"exchange of {message!r} on {self._port} failed: {error}") from error
+                raise OxxiusError(f"The exchange of {message!r} on {self._port} failed.") from error
             if written != len(payload) or not reply.endswith(b"\r\n"):
                 self._faulted = True
                 raise OxxiusError(f"no whole reply to {message!r} from {self._port}: {reply!r}")

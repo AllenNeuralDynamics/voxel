@@ -92,7 +92,7 @@ def test_a_part_class_gives_its_kind_to_its_subclasses_and_refuses_another() -> 
         pass
 
     assert Tinted(id="glass").kind == "mock_part"
-    with pytest.raises(ValidationError, match="a MockPart is a 'mock_part', not a 'filter'"):
+    with pytest.raises(ValidationError, match="A MockPart is a 'mock_part', not a 'filter'"):
         MockPart.model_validate({"id": "glass", "kind": "filter"})
 
 

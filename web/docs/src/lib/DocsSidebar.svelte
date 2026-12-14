@@ -78,16 +78,20 @@
   {/each}
 {/snippet}
 
+<!-- Stacked, its first row's text lines up with the breadcrumb, whose row is ui-xs high, not ui-sm. -->
 <nav
   {@attach stacked ? showCurrentRow : undefined}
   aria-label="Pages"
-  class={cn('flex min-h-0 flex-1 flex-col overflow-y-auto px-2', stacked ? 'mt-(--docs-top-gap)' : 'pt-2')}
+  class={cn(
+    'flex min-h-0 flex-1 flex-col overflow-y-auto px-2',
+    stacked ? 'mt-[calc(var(--docs-top-gap)-(var(--ui-sm)-var(--ui-xs))/2)]' : 'pt-2'
+  )}
 >
   {#if overview}
     <div class="flex shrink-0 flex-col px-2 pb-3">
       <a
         href={resolve(overview.route)}
-        class="-ml-1 flex h-ui-sm items-center gap-1 self-start rounded-md pr-2 pl-0.5 text-base text-fg-muted hover:text-fg focus-visible:outline-2 focus-visible:outline-focus"
+        class="mb-2 -ml-1 flex h-ui-sm items-center gap-1 self-start rounded-md pr-2 pl-0.5 text-base text-fg-muted hover:text-fg focus-visible:outline-2 focus-visible:outline-focus"
       >
         <ArrowLeft class="size-4" aria-hidden="true" />{overview.label}
       </a>

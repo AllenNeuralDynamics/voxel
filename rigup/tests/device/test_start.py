@@ -6,6 +6,7 @@ import pytest
 from rigup.config import DeviceConfig
 from rigup.device import Device, DeviceController, start_devices
 from rigup.interface import StreamTier, action
+from vxlib.issues import describe_chain
 
 
 class Hub(Device, kind="hub"):
@@ -126,7 +127,7 @@ async def test_a_device_whose_controller_cannot_start_is_disposed() -> None:
     controllers, errors = await start_devices({"dev": config("Unstartable")})
 
     assert controllers == {}
-    assert "cannot start" in errors["dev"].msg
+    assert "cannot start" in describe_chain(errors["dev"].cause)
     assert fragile[0].disposed_on == "device-dev"
     assert device_threads() == before
 

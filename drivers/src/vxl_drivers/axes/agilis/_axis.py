@@ -5,12 +5,11 @@ import math
 from dataclasses import dataclass
 
 from rigup.interface import action, fact, stream
+from vxl_core.devices.axes.continuous.base import AxisResolution, ScanAbility, ScanState, Sweep
+from vxl_core.devices.axes.continuous.linear import LinearAxis
+from vxl_core.devices.base import Pin
 from vxl_drivers.axes.agilis._hub import READY, AgilisHub
 from vxlib.vector import Span
-
-from vxl.devices.axes.continuous.base import AxisResolution, ScanAbility, ScanState, Sweep
-from vxl.devices.axes.continuous.linear import LinearAxis
-from vxl.devices.base import Pin
 
 TRAVEL_UM = {"AG-LS25": 12_000.0, "AG-LS25-27": 27_000.0}
 STEP_RATE_HZ = 666.0  # PR at the configured amplitude with zero step delay

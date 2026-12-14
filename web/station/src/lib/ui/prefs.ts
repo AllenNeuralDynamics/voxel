@@ -15,6 +15,7 @@ export class Prefs {
   static readonly stageView = new PrefGroup('stage-view');
   static readonly liveView = new PrefGroup('live-view');
   static readonly timingView = new PrefGroup('timing-view');
+  static readonly historyView = new PrefGroup('history-view');
   static readonly diagnostics = new PrefGroup('diagnostics');
 
   static readonly GROUPS: readonly { group: PrefGroup; label: string; deletes?: boolean }[] = [
@@ -28,6 +29,7 @@ export class Prefs {
     { group: Prefs.stageView, label: 'Stage view' },
     { group: Prefs.liveView, label: 'Live view' },
     { group: Prefs.timingView, label: 'Timing view' },
+    { group: Prefs.historyView, label: 'History view' },
     { group: Prefs.diagnostics, label: 'Diagnostics' },
     { group: Prefs.myColormaps, label: 'Delete my colormaps and groups', deletes: true }
   ];
@@ -68,6 +70,9 @@ export class Prefs {
   static readonly timingSamples = Prefs.timingView.pref<boolean>('samples', false);
   static readonly timingLimits = Prefs.timingView.pref<boolean>('limits', true);
   static readonly timingUnits = Prefs.timingView.pref<'wire' | 'volts'>('units', 'wire');
+
+  /** Whether a run's image tree puts a folder that holds only 1 folder on that folder's row. */
+  static readonly joinPaths = Prefs.historyView.pref<boolean>('join-paths', false);
 
   static spatialUnitLabel(unit: SpatialUnit): string {
     return unit === 'um' ? 'µm' : unit;

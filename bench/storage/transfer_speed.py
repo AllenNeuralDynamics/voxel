@@ -16,11 +16,11 @@ from pydantic import BaseModel
 from rich import box
 from rich.console import Console
 from rich.table import Table
+from vxl_core.machine import load_voxel_env
 
 from bench.config import HOST, RESULTS_DIR
 from bench.harness import Results, new_run_id
 from bench.storage.constants import S3_BUCKET, S3_PREFIX, S3_ROOT, SCRATCH, VAST
-from vxl.settings import load_voxel_env
 
 if TYPE_CHECKING:
     from mypy_boto3_s3 import S3Client

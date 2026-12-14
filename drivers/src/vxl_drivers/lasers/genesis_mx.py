@@ -7,10 +7,9 @@ from typing import ClassVar
 from coherent_lasers.genesis_mx.commands import OperationModes
 from coherent_lasers.genesis_mx.driver import GenesisMX
 from rigup.interface import stream
+from vxl_core.devices.base import Pin
+from vxl_core.devices.light import ControlMode, Laser
 from vxlib.vector import Span
-
-from vxl.devices.base import Pin
-from vxl.devices.light import ControlMode, Laser
 
 
 class GenesisMXLaser(Laser):

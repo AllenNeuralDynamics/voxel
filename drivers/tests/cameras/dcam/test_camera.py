@@ -4,13 +4,13 @@ from types import SimpleNamespace
 from unittest.mock import Mock, call
 
 import pytest
+from vxl_core.devices.camera import AreaCamera, AreaCameraController, AreaROI, TriggerMode
 from vxl_drivers.cameras.dcam import HamamatsuCamera, hamamatsu
 from vxl_drivers.cameras.dcam.hamamatsu import HamamatsuDevice
 from vxl_drivers.cameras.dcam.sdk.dcam import Dcam, DCAMError
 from vxl_drivers.cameras.dcam.sdk.dcamapi import DCAMBUF_FRAME, DCAMERR
 from vxl_drivers.cameras.dcam.sdk.features import BASE_MAPPED, FEATURES
-
-from vxl.devices.camera import AreaCamera, AreaCameraController, AreaROI, TriggerMode
+from vxlib.issues import describe_chain
 
 
 @pytest.fixture
@@ -118,7 +118,7 @@ async def test_failed_failsafe_stop_can_be_retried(camera) -> None:
     try:
         failed = await controller.execute("stop")
         assert failed.error is not None
-        assert "BUSY" in failed.error
+        assert "BUSY" in describe_chain(failed.error)
         assert (await controller.execute("stop")).is_ok
         assert (await controller.execute("stop")).is_ok
         assert adapter.stop.call_count == 2

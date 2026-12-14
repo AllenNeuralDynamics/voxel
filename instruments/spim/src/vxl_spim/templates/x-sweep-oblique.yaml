@@ -19,9 +19,9 @@ rig:
   parts: &parts                                   # things with no driver: their facts, and their class when it is not rigup.Part
     combiner:    {kind: combiner}
     sheet_galvo: {kind: galvo}
-    objective:   {target: vxl.parts.Objective, magnification: 16.7}   # 6.5 µm ÷ 16.7 = 0.39 µm per pixel in the sample
-    BP525:       {target: vxl.parts.Filter, band: [500 nm, 550 nm]}
-    LP650:       {target: vxl.parts.Filter, band: [650 nm, null]}    # a long-pass filter: open at the top
+    objective:   {target: vxl_core.parts.Objective, magnification: 16.7}   # 6.5 µm ÷ 16.7 = 0.39 µm per pixel in the sample
+    BP525:       {target: vxl_core.parts.Filter, band: [500 nm, 550 nm]}
+    LP650:       {target: vxl_core.parts.Filter, band: [650 nm, null]}    # a long-pass filter: open at the top
 
   optics: &optics                                 # where the light goes: light sources → specimen → detectors
     # Rule 1: to says where the light goes next. A list means "to all of these at once". Several nodes can point at 1 node.
@@ -53,19 +53,19 @@ rig:
 
   devices:                                        # simulated drivers: swap each target for the driver of your hardware
     sim_wiring:                                   # plays the wires above for the simulated devices
-      target: vxl.devices.simulated.SimulatedWiring
+      target: vxl_core.devices.simulated.SimulatedWiring
       init: {wiring: *wiring}
 
     nidaq_1:
-      target: vxl.devices.signals.cards.simulated.SimulatedDaqmx
+      target: vxl_core.devices.signals.cards.simulated.SimulatedDaqmx
       init: {device_name: Dev1}
 
     ao_main:
-      target: vxl.devices.signals.generator.simulated.SimulatedGenerator
+      target: vxl_core.devices.signals.generator.simulated.SimulatedGenerator
       init: {hub: nidaq_1, wiring: sim_wiring}
 
     camera:                                       # 2048 × 2048 px of 6.5 µm, as an ORCA-Flash4.0
-      target: vxl.devices.camera.simulated.SimulatedCamera
+      target: vxl_core.devices.camera.simulated.SimulatedCamera
       init:
         wiring: sim_wiring
         optics: *optics
@@ -82,19 +82,19 @@ rig:
           pixel_size_um: {x: 6.5, y: 6.5}
 
     laser_488:
-      target: vxl.devices.light.simulated.SimulatedLaser
+      target: vxl_core.devices.light.simulated.SimulatedLaser
       init: {wavelength: 488, wiring: sim_wiring}
     laser_638:
-      target: vxl.devices.light.simulated.SimulatedLaser
+      target: vxl_core.devices.light.simulated.SimulatedLaser
       init: {wavelength: 638, wiring: sim_wiring}
 
     fw_emission:
-      target: vxl.devices.axes.simulated.SimulatedDiscreteAxis
+      target: vxl_core.devices.axes.simulated.SimulatedDiscreteAxis
       init:
         slots: {"0": BP525, "1": LP650}
 
     x_axis:
-      target: vxl.devices.axes.continuous.simulated.SimulatedLinearAxis
+      target: vxl_core.devices.axes.continuous.simulated.SimulatedLinearAxis
       init:
         lower: -25000
         upper: 25000
@@ -103,7 +103,7 @@ rig:
         specimen_axis: x                          # the simulated camera reads the stage from these 3
         resolution: {move: 0.1, steps: 0.1, pulses: 0.1}  # µm: the smallest move, step and pulse spacing
     y_axis:
-      target: vxl.devices.axes.continuous.simulated.SimulatedLinearAxis
+      target: vxl_core.devices.axes.continuous.simulated.SimulatedLinearAxis
       init:
         lower: -25000
         upper: 25000
@@ -111,7 +111,7 @@ rig:
         wiring: sim_wiring
         specimen_axis: y
     z_axis:
-      target: vxl.devices.axes.continuous.simulated.SimulatedLinearAxis
+      target: vxl_core.devices.axes.continuous.simulated.SimulatedLinearAxis
       init:
         lower: -25000
         upper: 25000

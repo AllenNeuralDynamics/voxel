@@ -13,7 +13,7 @@ import uuid
 from collections.abc import Awaitable, Callable, Coroutine, Generator, Iterable, Mapping
 from contextlib import AbstractContextManager, contextmanager
 from struct import Struct
-from typing import Protocol, Self, cast
+from typing import Any, Self, cast
 
 import msgpack
 from pydantic import Field, JsonValue, model_validator
@@ -59,19 +59,30 @@ class FeedCursor(FrozenModel):
             raise ValueError(f"message {self.seq} does not come after message {earlier.seq}")
 
 
-class StateMessage(FrozenModel):
-    """A message on the state socket. ``topics`` holds each topic that changed with its new value; ``None`` removes
-    the topic. A ``full`` message holds every topic, and its reader starts over from it."""
+class FeedFrame(FrozenModel):
+    """The value of a frame topic: 1 camera frame as packed VXSF bytes, unopened, the state cursor it belongs to, and
+    the stage position for it. ``position_um`` is ``None`` when the stage position is unknown."""
+
+    state: FeedCursor
+    position_um: StagePosition | None = None
+    frame: bytes = Field(min_length=1)
+
+
+class FeedMessage[T](FrozenModel):
+    """A message of a feed: each topic that changed with its new value; ``None`` removes the topic. A ``full`` message
+    holds every topic, and its reader starts over from it. The state feed sends ``FeedMessage[JsonValue]`` as JSON
+    text. The frames feed sends ``FeedMessage[FeedFrame]`` as VXFP packets (:func:`pack_frames`): it holds the newest
+    frame of each topic, usually 1, and more when frames waited for a slow reader."""
 
     cursor: FeedCursor
     sent_at_unix_us: int = Field(ge=0)
     full: bool = False
-    topics: dict[str, JsonValue]
+    topics: dict[str, T | None]
 
     @model_validator(mode="after")
     def _a_full_message_removes_nothing(self) -> Self:
         if self.full and any(value is None for value in self.topics.values()):
-            raise ValueError("a full message cannot remove a topic")
+            raise ValueError("A full message cannot remove a topic")
         return self
 
     def merge(self, later: Self) -> Self:
@@ -89,116 +100,68 @@ class StateMessage(FrozenModel):
         )
 
 
-class FeedFrame(FrozenModel):
-    """The value of a frame topic: 1 camera frame as packed VXSF bytes, unopened, the state cursor it belongs to, and
-    the stage position for it. ``position_um`` is ``None`` when the stage position is unknown."""
+def pack_frames(message: FeedMessage[FeedFrame]) -> bytes:
+    """``message`` as a VXFP packet: the prefix, a MessagePack header, then each topic's frame in the order of the
+    header's topics. A removed topic is ``None`` in the header and has no bytes."""
+    header = {
+        "cursor": message.cursor.model_dump(),
+        "sent_at_unix_us": message.sent_at_unix_us,
+        "full": message.full,
+        "topics": {
+            topic: value
+            and {
+                "state": value.state.model_dump(),
+                "position_um": value.position_um and value.position_um.model_dump(),
+                "frame_byte_length": len(value.frame),
+            }
+            for topic, value in message.topics.items()
+        },
+    }
+    packed = cast("bytes", msgpack.packb(header, use_bin_type=True))
+    if len(packed) > _MAX_HEADER_BYTES:
+        raise ValueError(f"VXFP header is too large: {len(packed)} bytes")
+    frames = b"".join(value.frame for value in message.topics.values() if value is not None)
+    return _PREFIX.pack(_MAGIC, _FRAMING_VERSION, len(packed)) + packed + frames
 
-    state: FeedCursor
-    position_um: StagePosition | None = None
-    frame: bytes = Field(min_length=1)
 
+def unpack_frames(packed: bytes | bytearray | memoryview) -> FeedMessage[FeedFrame]:
+    """Parse a VXFP packet, leaving each VXSF frame unopened. Raise :class:`ValueError` when the bytes are not 1 whole
+    packet of that version."""
+    packet = memoryview(packed)
+    if len(packet) < _PREFIX.size:
+        raise ValueError("VXFP packet is truncated before its prefix")
+    magic, version, header_length = _PREFIX.unpack_from(packet)
+    if magic != _MAGIC:
+        raise ValueError("invalid VXFP magic")
+    if version != _FRAMING_VERSION:
+        raise ValueError(f"unsupported VXFP framing version: {version}")
+    if not 0 < header_length <= _MAX_HEADER_BYTES:
+        raise ValueError(f"invalid VXFP header length: {header_length}")
 
-class FrameMessage(FrozenModel):
-    """A message on the frame socket: the newest frame of each topic in it; ``None`` removes the topic. It usually
-    holds 1 topic, and more when frames waited for a slow reader. A ``full`` message holds every frame kept, and its
-    reader starts over from it."""
-
-    cursor: FeedCursor
-    sent_at_unix_us: int = Field(ge=0)
-    full: bool = False
-    topics: dict[str, FeedFrame | None]
-
-    @model_validator(mode="after")
-    def _a_full_message_removes_nothing(self) -> Self:
-        if self.full and any(value is None for value in self.topics.values()):
-            raise ValueError("a full message cannot remove a topic")
-        return self
-
-    def merge(self, later: Self) -> Self:
-        """This message with ``later`` applied: the newest frame of each topic, at the cursor of ``later``. A full
-        ``later`` replaces this message. Raise :class:`ValueError` when a ``later`` that is not full does not come
-        after this message in the same stream."""
-        if later.full:
-            return later
-        later.cursor.check_follows(self.cursor)
-        topics = {**self.topics, **later.topics}
-        if self.full:
-            topics = {topic: value for topic, value in topics.items() if value is not None}
-        return self.model_copy(
-            update={"cursor": later.cursor, "sent_at_unix_us": later.sent_at_unix_us, "topics": topics}
+    offset = _PREFIX.size + header_length
+    try:
+        header = msgpack.unpackb(packet[_PREFIX.size : offset], raw=False)
+        topics: dict[str, FeedFrame | None] = {}
+        for topic, entry in header["topics"].items():
+            if entry is None:
+                topics[topic] = None
+                continue
+            frame = bytes(packet[offset : offset + entry["frame_byte_length"]])
+            if len(frame) != entry["frame_byte_length"]:
+                raise ValueError(f"VXFP packet is truncated in the frame of {topic}")
+            topics[topic] = FeedFrame(state=entry["state"], position_um=entry["position_um"], frame=frame)
+            offset += len(frame)
+        message = FeedMessage[FeedFrame](
+            cursor=header["cursor"], sent_at_unix_us=header["sent_at_unix_us"], full=header["full"], topics=topics
         )
-
-    def pack(self) -> bytes:
-        """Serialize as a VXFP packet: the prefix, a MessagePack header, then each topic's frame in the
-        order of the header's topics. A removed topic is ``None`` in the header and has no bytes."""
-        header = {
-            "cursor": self.cursor.model_dump(),
-            "sent_at_unix_us": self.sent_at_unix_us,
-            "full": self.full,
-            "topics": {
-                topic: value
-                and {
-                    "state": value.state.model_dump(),
-                    "position_um": value.position_um and value.position_um.model_dump(),
-                    "frame_byte_length": len(value.frame),
-                }
-                for topic, value in self.topics.items()
-            },
-        }
-        packed = cast("bytes", msgpack.packb(header, use_bin_type=True))
-        if len(packed) > _MAX_HEADER_BYTES:
-            raise ValueError(f"VXFP header is too large: {len(packed)} bytes")
-        frames = b"".join(value.frame for value in self.topics.values() if value is not None)
-        return _PREFIX.pack(_MAGIC, _FRAMING_VERSION, len(packed)) + packed + frames
-
-    @classmethod
-    def from_packed(cls, packed: bytes | bytearray | memoryview) -> Self:
-        """Parse a VXFP packet, leaving each VXSF frame unopened. Raise :class:`ValueError` when the bytes
-        are not 1 whole packet of that version."""
-        packet = memoryview(packed)
-        if len(packet) < _PREFIX.size:
-            raise ValueError("VXFP packet is truncated before its prefix")
-        magic, version, header_length = _PREFIX.unpack_from(packet)
-        if magic != _MAGIC:
-            raise ValueError("invalid VXFP magic")
-        if version != _FRAMING_VERSION:
-            raise ValueError(f"unsupported VXFP framing version: {version}")
-        if not 0 < header_length <= _MAX_HEADER_BYTES:
-            raise ValueError(f"invalid VXFP header length: {header_length}")
-
-        offset = _PREFIX.size + header_length
-        try:
-            header = msgpack.unpackb(packet[_PREFIX.size : offset], raw=False)
-            topics: dict[str, FeedFrame | None] = {}
-            for topic, entry in header["topics"].items():
-                if entry is None:
-                    topics[topic] = None
-                    continue
-                frame = bytes(packet[offset : offset + entry["frame_byte_length"]])
-                if len(frame) != entry["frame_byte_length"]:
-                    raise ValueError(f"VXFP packet is truncated in the frame of {topic}")
-                topics[topic] = FeedFrame(state=entry["state"], position_um=entry["position_um"], frame=frame)
-                offset += len(frame)
-            message = cls(
-                cursor=header["cursor"], sent_at_unix_us=header["sent_at_unix_us"], full=header["full"], topics=topics
-            )
-        except (KeyError, TypeError, AttributeError) as error:
-            raise ValueError("invalid VXFP header") from error
-        if offset != len(packet):
-            raise ValueError(f"VXFP packet has {len(packet) - offset} bytes after its last frame")
-        return message
+    except (KeyError, TypeError, AttributeError) as error:
+        raise ValueError("invalid VXFP header") from error
+    if offset != len(packet):
+        raise ValueError(f"VXFP packet has {len(packet) - offset} bytes after its last frame")
+    return message
 
 
-class _Message(Protocol):
-    """What the 2 kinds of message share for a reader: a place in their stream, and the merge rule."""
-
-    @property
-    def cursor(self) -> FeedCursor: ...
-
-    def merge(self, later: Self) -> Self: ...
-
-
-class _Waiting[M: _Message]:
+class _Waiting[M: FeedMessage[Any]]:
     """What waits for 1 reader: at most 1 message, merged from every message since the reader last took one."""
 
     def __init__(self, message: M | None = None) -> None:
@@ -227,7 +190,7 @@ class _Waiting[M: _Message]:
         return message
 
 
-class FeedConnection[M: _Message]:
+class FeedConnection[M: FeedMessage[Any]]:
     """An asynchronous reader with one pending message. While the reader is busy, newer values for each
     topic supersede earlier ones. Closing the source lets the reader drain that message before iteration ends."""
 
@@ -247,28 +210,28 @@ class FeedRelay:
     update a separate snapshot and cannot open the relay."""
 
     def __init__(self) -> None:
-        self._state = StateMessage(
+        self._state = FeedMessage[JsonValue](
             cursor=FeedCursor(stream_id=uuid.uuid4().hex, seq=0), sent_at_unix_us=self._now_us(), full=True, topics={}
         )
-        self._frames = FrameMessage(
+        self._frames = FeedMessage[FeedFrame](
             cursor=FeedCursor(stream_id=uuid.uuid4().hex, seq=0), sent_at_unix_us=self._now_us(), full=True, topics={}
         )
-        self._state_readers: set[_Waiting[StateMessage]] = set()
-        self._frame_readers: set[_Waiting[FrameMessage]] = set()
+        self._state_readers: set[_Waiting[FeedMessage[JsonValue]]] = set()
+        self._frame_readers: set[_Waiting[FeedMessage[FeedFrame]]] = set()
         self._closed = True  # until the first full message
-        self._text: tuple[StateMessage, str] | None = None
-        self._packet: tuple[FrameMessage, bytes] | None = None
+        self._text: tuple[FeedMessage[JsonValue], str] | None = None
+        self._packet: tuple[FeedMessage[FeedFrame], bytes] | None = None
 
     @property
     def closed(self) -> bool:
         """Connections are refused until a full state message opens the relay."""
         return self._closed
 
-    def snapshot(self) -> StateMessage:
+    def snapshot(self) -> FeedMessage[JsonValue]:
         """Every state topic as of now, as 1 full message."""
         return self._state
 
-    def send(self, message: StateMessage) -> None:
+    def send(self, message: FeedMessage[JsonValue]) -> None:
         """Give a state message to every state connection. A full message replaces every topic kept and opens a
         closed relay. While the relay is closed, a message that is not full is dropped."""
         if self._closed and not message.full:
@@ -278,7 +241,7 @@ class FeedRelay:
         for reader in self._state_readers:
             reader.offer(message)
 
-    def send_frames(self, message: FrameMessage) -> None:
+    def send_frames(self, message: FeedMessage[FeedFrame]) -> None:
         """Give a frame message to every frame connection. A full message replaces every frame kept. Raise
         :class:`ValueError`, and give it to none, when a message that is not full does not come after the last one of
         its stream."""
@@ -287,13 +250,13 @@ class FeedRelay:
             reader.offer(message)
 
     @contextmanager
-    def connect(self) -> Generator[FeedConnection[StateMessage]]:
+    def connect(self) -> Generator[FeedConnection[FeedMessage[JsonValue]]]:
         """A connection to the state topics. Its first message is full."""
         with self._reader(self._state_readers, _Waiting(self._state)) as connection:
             yield connection
 
     @contextmanager
-    def connect_frames(self) -> Generator[FeedConnection[FrameMessage]]:
+    def connect_frames(self) -> Generator[FeedConnection[FeedMessage[FeedFrame]]]:
         """A connection to the frame topics. Its first message is full."""
         with self._reader(self._frame_readers, _Waiting(self._frames)) as connection:
             yield connection
@@ -301,11 +264,20 @@ class FeedRelay:
     async def write_to(self, connection: Connection) -> None:
         """Send the state feed on ``connection`` until either side ends it, each message as JSON text. The first
         message is full. A closed relay, or 1 over :data:`STATE_READERS`, closes the connection with a reason."""
-        await self._write(connection, self._state_readers, STATE_READERS, self.connect, self._as_text)
+        await self._write(connection, self._state_readers, STATE_READERS - 1, self.connect, self._as_text)
 
     async def write_frames_to(self, connection: Connection) -> None:
         """Send the frames feed on ``connection`` as :meth:`write_to` does, each message as a VXFP packet, with the
         cap :data:`FRAME_READERS`."""
+        await self._write(connection, self._frame_readers, FRAME_READERS - 1, self.connect_frames, self._as_packet)
+
+    async def write_to_lab(self, connection: Connection) -> None:
+        """Send the state feed on ``connection`` as :meth:`write_to` does, in the place kept for a lab's uplink: local
+        windows never shut it out."""
+        await self._write(connection, self._state_readers, STATE_READERS, self.connect, self._as_text)
+
+    async def write_frames_to_lab(self, connection: Connection) -> None:
+        """Send the frames feed on ``connection`` as :meth:`write_frames_to` does, in the place kept for a lab."""
         await self._write(connection, self._frame_readers, FRAME_READERS, self.connect_frames, self._as_packet)
 
     async def read_from(self, connection: Connection) -> None:
@@ -313,13 +285,13 @@ class FeedRelay:
         cannot be read, or does not follow the last one, is dropped."""
         async for data in connection:
             with _dropping():
-                self.send(StateMessage.model_validate_json(data))
+                self.send(FeedMessage[JsonValue].model_validate_json(data))
 
     async def read_frames_from(self, connection: Connection) -> None:
         """Give each frame message that arrives on ``connection`` to this relay, as :meth:`read_from` does."""
         async for data in connection:
             with _dropping():
-                self.send_frames(FrameMessage.from_packed(data if isinstance(data, bytes) else data.encode()))
+                self.send_frames(unpack_frames(data if isinstance(data, bytes) else data.encode()))
 
     def close(self) -> None:
         """The source is gone: end every connection after the message that waits for it, drop every frame kept, and
@@ -330,7 +302,9 @@ class FeedRelay:
             reader.end()
 
     @contextmanager
-    def _reader[M: _Message](self, readers: set[_Waiting[M]], waiting: _Waiting[M]) -> Generator[FeedConnection[M]]:
+    def _reader[M: FeedMessage[Any]](
+        self, readers: set[_Waiting[M]], waiting: _Waiting[M]
+    ) -> Generator[FeedConnection[M]]:
         if self._closed:
             raise RuntimeError("the feed is closed")
         readers.add(waiting)
@@ -340,7 +314,7 @@ class FeedRelay:
             readers.discard(waiting)
             waiting.end()
 
-    async def _write[M: _Message](
+    async def _write[M: FeedMessage[Any]](
         self,
         connection: Connection,
         readers: set[_Waiting[M]],
@@ -351,7 +325,7 @@ class FeedRelay:
         if self._closed:
             await connection.close("the feed is closed", code=FEED_CLOSED)
             return
-        if len(readers) >= cap - 1:  # the last place is the lab's
+        if len(readers) >= cap:
             await connection.close("Cap reached. Use a window that is already open.", code=CAP_REACHED)
             return
         with connect() as reader:
@@ -368,16 +342,16 @@ class FeedRelay:
         if self._closed:
             await connection.close("the feed is closed", code=FEED_CLOSED)
 
-    def _as_text(self, message: StateMessage) -> str:
+    def _as_text(self, message: FeedMessage[JsonValue]) -> str:
         """The JSON of ``message``, made once for every reader."""
         if self._text is None or self._text[0] is not message:
             self._text = (message, message.model_dump_json(warnings=False))
         return self._text[1]
 
-    def _as_packet(self, message: FrameMessage) -> bytes:
+    def _as_packet(self, message: FeedMessage[FeedFrame]) -> bytes:
         """The VXFP packet of ``message``, made once for every reader."""
         if self._packet is None or self._packet[0] is not message:
-            self._packet = (message, message.pack())
+            self._packet = (message, pack_frames(message))
         return self._packet[1]
 
     @staticmethod
@@ -498,12 +472,14 @@ class FeedPublisher(FeedRelay):
 
     def _send_frames(self, *, full: bool, topics: dict[str, FeedFrame | None]) -> None:
         cursor = self._frames.cursor.model_copy(update={"seq": self._frames.cursor.seq + 1})
-        self.send_frames(FrameMessage(cursor=cursor, sent_at_unix_us=self._now_us(), full=full, topics=topics))
+        self.send_frames(
+            FeedMessage[FeedFrame](cursor=cursor, sent_at_unix_us=self._now_us(), full=full, topics=topics)
+        )
 
     def _publish(self, *, full: bool, topics: dict[str, JsonValue]) -> None:
         # Built without validation: the values are JSON already, and checking a large one again costs milliseconds.
         self.send(
-            StateMessage.model_construct(
+            FeedMessage[JsonValue].model_construct(
                 cursor=self._state.cursor.model_copy(update={"seq": self._state.cursor.seq + 1}),
                 sent_at_unix_us=self._now_us(),
                 full=full,
@@ -520,10 +496,11 @@ __all__ = [
     "FeedConnection",
     "FeedCursor",
     "FeedFrame",
+    "FeedMessage",
     "FeedPublisher",
     "FeedRelay",
-    "FrameMessage",
-    "StateMessage",
     "feed_routes",
     "keep_reading",
+    "pack_frames",
+    "unpack_frames",
 ]

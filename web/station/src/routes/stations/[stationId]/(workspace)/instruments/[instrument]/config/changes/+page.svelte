@@ -77,7 +77,7 @@
   }));
 </script>
 
-<div class="page-body min-h-0 flex-1 pt-2.5">
+<div class="page-body min-h-0 flex-1">
   {#if instrument}
     <div class="flex flex-col gap-5">
       {#each blocks as block (block.key)}

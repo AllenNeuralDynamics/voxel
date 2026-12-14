@@ -314,7 +314,7 @@
       {step}
       suffix={unit}
       disabled={locked}
-      title={reported !== undefined ? `Reported ${reported} ${unit ?? ''} · limits ${limits}` : limits}
+      title={reported !== undefined ? `Reported ${reported} ${unit ?? ''}. Limits ${limits}` : limits}
       class="w-full"
       {onChange}
     />

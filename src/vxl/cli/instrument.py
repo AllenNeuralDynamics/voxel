@@ -13,16 +13,19 @@ import typer
 from pydantic import AfterValidator
 from rich_toolkit import RichToolkit
 from ruamel.yaml import YAML
+from vxl_core.errors import RejectedError
+from vxl_core.files import atomic_write, load_yaml
+from vxl_core.instrument.folder import InstrumentFolder
 
-from vxl._utils.files import atomic_write, load_yaml
-from vxl.settings import instruments_dir
-
-from . import files
-from .checks import Ident
-from .kit import answers, display, editor
-from .kit.ask import (
+from vxl.cli import computer, kit
+from vxl.cli.computer import Ident
+from vxl.cli.console import try_devices
+from vxl.cli.kit import (
+    GRAY,
+    Command,
     CommandError,
     Form,
+    Group,
     Json,
     MissingFlagError,
     NoInput,
@@ -32,13 +35,15 @@ from .kit.ask import (
     bad,
     completer,
     confirm,
+    grid,
     interactive,
     jobs,
     menu,
     pick,
     review,
+    toolkit,
 )
-from .kit.style import GRAY, Command, Group, grid, toolkit
+from vxl.settings import instruments_dir
 
 
 class Templates:
@@ -107,17 +112,12 @@ complete_name = completer(instrument_names)
 def check_instrument(folder: Path) -> tuple[bool, list[Any]]:
     """Whether the instrument in `folder` can open (no fatal problem), and all its problems; each has loc, msg and
     code."""
-    from vxl.instrument.folder import InstrumentFolder
-
     read = InstrumentFolder.read(folder)
     return read.ok, list(read.problems)
 
 
 def create_instrument(template: dict[str, Any], name: str) -> list[Any]:
     """Writes a new instrument folder; returns its problems. Raises ValueError when the folder cannot be made."""
-    from vxl.errors import RejectedError
-    from vxl.instrument.folder import InstrumentFolder
-
     try:
         return list(InstrumentFolder.create(template, name, instruments_dir()).problems)
     except RejectedError as error:
@@ -125,6 +125,7 @@ def create_instrument(template: dict[str, Any], name: str) -> list[Any]:
 
 
 app = typer.Typer(
+    add_completion=False,  # vxl itself has the completion options
     cls=Group,
     invoke_without_command=True,
     epilog="""
@@ -215,7 +216,7 @@ def instrument(ctx: typer.Context, json: Json = False, no_input: NoInput = False
     with toolkit() as ui:
         if not instrument_names():
             ui.print(
-                f"No instruments in {display.called(instruments_dir())}",
+                f"No instruments in {kit.called(instruments_dir())}",
                 mark="info",
                 detail="Run vxl instrument add to add one",
             )
@@ -335,8 +336,6 @@ def instruments_menu(ui: RichToolkit) -> None:
             edit_instrument(ui, True, name, file)
             ui.print_line()
         elif kind == "devices":
-            from .devices import try_devices
-
             try_devices(ui, instrument_folder(name) / "rig.yaml", [], f"vxl devices {name}")
             ui.print_line()
         elif kind == "remove":
@@ -359,7 +358,7 @@ def instrument_jobs(name: str) -> list[tuple[tuple[str, str], str, str]]:
 
 def need_station(name: str | None = None) -> None:
     """The command stops when this computer runs no station, or when the instrument `name` is not there."""
-    if files.read_file().station is None:
+    if computer.settings().station is None:
         raise CommandError("This computer runs no station.", "Run vxl setup to add one")
     if name is not None and name not in instrument_names():
         raise CommandError(f"No instrument '{name}'", "Run vxl instrument to see them")
@@ -381,7 +380,7 @@ def shown_files(name: str) -> dict[str, str]:
 
 
 def status(found: int) -> str:
-    return "valid" if not found else display.count(found, "problem")
+    return "valid" if not found else kit.count(found, "problem")
 
 
 def counts(ui: RichToolkit) -> dict[str, int]:
@@ -430,13 +429,13 @@ def add_instrument(ui: RichToolkit, person: bool, given: dict[str, Any]) -> None
     first = "vxl_spim/z-step" if "vxl_spim/z-step" in shipped else options[0][0]
 
     def ask(form: Form) -> tuple[Path, tuple[str, dict[str, Any], str]]:
-        chosen = form.text(NAME, kind=answers.fresh(Ident, taken))
+        chosen = form.text(NAME, kind=kit.fresh(Ident, taken))
         start_from = start or form.choose("from", FROM.label, options, first)
         template, label = source(start_from)
         rows = grid(GRAY, "")
         for file in FILES:
             rows.add_row(file, f"from {label}")
-        display.indented(ui, rows, left=4)
+        kit.indented(ui, rows, left=4)
         ui.print_line()
         return instrument_folder(chosen), (chosen, template, label)
 
@@ -455,7 +454,7 @@ def add_instrument(ui: RichToolkit, person: bool, given: dict[str, Any]) -> None
 
 def show_file(name: str, file: str) -> None:
     path = instrument_folder(name) / file
-    display.page([(path, "", path.read_text())])
+    kit.page([(path, "", path.read_text())])
 
 
 def which_file(ui: RichToolkit, person: bool, question: Question, given: str | None, offered: dict[str, str]) -> str:
@@ -479,18 +478,18 @@ def edit_instrument(ui: RichToolkit, person: bool, name: str, file: str) -> None
         with ui.progress(f"Checking {folder.name}…", transient=True):
             ok, found = check_instrument(root)
         if not ok:
-            display.problems(ui, "The edit", found)
+            kit.problems(ui, "The edit", found)
         return ok
 
     def show_changes(texts: dict[str, str]) -> None:
-        ui.print(display.path_text(folder / file))
-        display.diff(ui, before, texts[file], context=2)
+        ui.print(kit.path_text(folder / file))
+        kit.diff(ui, before, texts[file], context=2)
         ui.print_line()
 
-    if (result := editor.edit(ui, person, {file: before}, folder.name, check, show_changes, folder / file)) is None:
+    if (result := kit.edit(ui, person, {file: before}, folder.name, check, show_changes, folder / file)) is None:
         return
     atomic_write(folder / file, result[file])
-    ui.print(f"Saved {display.called(folder / file)}", mark="done")
+    ui.print(f"Saved {kit.called(folder / file)}", mark="done")
     for problem in check_instrument(folder)[1]:
         ui.print(problem.msg, mark="warn")
 
@@ -499,7 +498,7 @@ def remove_instrument(ui: RichToolkit, name: str, person: bool, yes: bool) -> No
     folder = instrument_folder(name)
     if not yes and not person:
         raise MissingFlagError("--yes")
-    if not yes and not confirm(ui, f"Remove {name}?", False, f"deletes {display.called(folder)}"):
+    if not yes and not confirm(ui, f"Remove {name}?", False, f"deletes {kit.called(folder)}"):
         ui.print("Nothing removed.", mark="info")
         return
     shutil.rmtree(folder)

@@ -1,6 +1,6 @@
 <script lang="ts">
   import DocsHeader from '$lib/DocsHeader.svelte';
-  import { Button, Checkbox, Choice, RadioBar, RadioList, Select, Switch } from '@voxel/kit';
+  import { Button, Checkbox, Choice, Combobox, RadioBar, RadioList, Select, Switch } from '@voxel/kit';
   import { Monitor, Moon, Sun } from '@voxel/kit/icons';
   import { BoolModel, EnumeratedModel } from '@voxel/kit/models';
 
@@ -26,6 +26,19 @@
   let mode = $state<'light' | 'dark' | 'auto'>('auto');
 
   const enabled = new BoolModel(true, { onPatch: track('bool') });
+
+  // People by id, as a station lists them: the box shows each name, and "Add" makes a new id
+  let people = $state<Record<string, string>>({ p1: 'Ana Lopez', p2: 'Ben Okafor', p3: 'Chen Wei', p4: 'Dana Novak' });
+  let person = $state('p2');
+  let channel = $state<string | null>(null);
+  let added = $state('');
+  let nextId = 5;
+  function addPerson(name: string): void {
+    const id = `p${nextId++}`;
+    people[id] = name;
+    person = id;
+    added = name;
+  }
 
   let saved = $state<Record<string, boolean>>({ DAPI: true, GFP: true, RFP: false, Cy5: false });
   const savedCount = $derived(CHANNELS.filter((name) => saved[name]).length);
@@ -98,6 +111,50 @@
           </div>
         </div>
       {/each}
+    </div>
+  </section>
+
+  <section class={styles.section}>
+    <h2 class={styles.heading}>Combobox</h2>
+    <div class="frame-raised px-3 py-1">
+      <table class={styles.table}>
+        <thead class={styles.thead}>
+          <tr>
+            <th class="{styles.th} w-64">Pick only</th>
+            <th class="{styles.th} w-64">Pick or add (onCreate)</th>
+            <th class={styles.th}>Picked</th>
+          </tr>
+        </thead>
+        <tbody class={styles.tbody}>
+          <tr>
+            <td class={styles.td}>
+              <Combobox
+                size="lg"
+                aria-label="Channel"
+                options={CHANNELS}
+                value={channel}
+                onChange={(name) => (channel = name)}
+                placeholder="Type a channel"
+              />
+            </td>
+            <td class={styles.td}>
+              <Combobox
+                size="lg"
+                aria-label="Person"
+                options={Object.keys(people)}
+                value={person}
+                formatLabel={(id) => people[id] ?? id}
+                onChange={(id) => (person = id)}
+                onCreate={addPerson}
+                placeholder="Type a name"
+              />
+            </td>
+            <td class="{styles.td} text-sm text-fg-muted">
+              {channel ?? 'No channel'}, {people[person]}{added ? `; "${added}" was added` : ''}
+            </td>
+          </tr>
+        </tbody>
+      </table>
     </div>
   </section>
 

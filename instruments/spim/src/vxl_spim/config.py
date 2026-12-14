@@ -5,18 +5,17 @@ from dataclasses import dataclass
 from typing import Any, Literal, Self
 
 from pydantic import Field, PositiveFloat, model_validator
+from vxl_core.devices.base import DeviceId
+from vxl_core.devices.camera import AreaROI
+from vxl_core.devices.signals.generator.base import InputEdges, OwnClock
+from vxl_core.instrument.codes import FileIssueCode
+from vxl_core.instrument.config import InstrumentConfig, Stage
+from vxl_core.instrument.state import Profile
+from vxl_core.optics import SpecimenAxis
+from vxl_core.wiring import DigitalWire, Wire
 from vxlib.issues import Problem, Problems
 from vxlib.schema import FrozenModel
 from vxlib.units import Portion
-
-from vxl.devices.base import DeviceId
-from vxl.devices.camera import AreaROI
-from vxl.devices.signals.generator.base import InputEdges, OwnClock
-from vxl.instrument.codes import FileIssueCode
-from vxl.instrument.config import InstrumentConfig, Stage
-from vxl.instrument.state import Profile
-from vxl.optics import SpecimenAxis
-from vxl.wiring import DigitalWire, Wire
 
 from .codes import SPIMIssueCode
 
@@ -62,7 +61,7 @@ class Scan(FrozenModel):
         if self.motion == "step" and self.margin is not None:
             raise ValueError("'margin' is for a sweep; a step has none")
         if self.motion == "sweep" and self.pacer == SOFTWARE:
-            raise ValueError("the program can pace a step, not a sweep")
+            raise ValueError("The program can pace a step, not a sweep")
         return self
 
     @property

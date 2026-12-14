@@ -61,9 +61,9 @@ class _Limits:
 
 def _check_bounds(minimum: object, maximum: object, step: object) -> None:
     if isinstance(minimum, int | float) and isinstance(maximum, int | float) and minimum > maximum:
-        raise ValueError(f"the minimum {minimum} is above the maximum {maximum}")
+        raise ValueError(f"The minimum {minimum} is above the maximum {maximum}.")
     if isinstance(step, int | float) and step <= 0:
-        raise ValueError(f"the step {step} is not above 0")
+        raise ValueError(f"The step {step} is not above 0.")
 
 
 def _finite(where: str, value: object) -> numbers.Real:
@@ -133,7 +133,7 @@ class Limited(property):
         try:
             limits = self.resolved(obj)
         except Exception as error:
-            raise ValueError(f"{self._name} cannot be written: its limits are unavailable: {error}") from error
+            raise ValueError(f"{self._name} cannot be written: its limits are unavailable") from error
         if "options" in limits:
             if value not in limits["options"]:
                 raise ValueError(f"{self._name} cannot be {value!r}: it is 1 of {list(limits['options'])}")
@@ -227,11 +227,11 @@ class ChoiceProperty(Limited):
 def _range_or_options(options: object, minimum: object = None, maximum: object = None, step: object = None) -> None:
     """Refuse fixed limits that cannot hold a value; limits given as functions are checked on each read."""
     if options is not None and any(bound is not None for bound in (minimum, maximum, step)):
-        raise TypeError("give a range or options, not both")
+        raise TypeError("Give a range or options, not both.")
     try:
         _check_bounds(minimum, maximum, step)
-    except ValueError as error:
-        raise TypeError(str(error)) from error
+    except ValueError as error:  # the same text as a TypeError, the error of a wrong declaration
+        raise TypeError(str(error)) from None
 
 
 def number(

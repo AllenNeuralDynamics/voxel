@@ -34,7 +34,7 @@ class Quantity(float):
         match = _TEXT.fullmatch(text) if isinstance(text, str) else None
         if match is None:
             example = f"25 {next(iter(cls.UNITS))}" if cls.UNITS else "3.13 V"
-            raise ValueError(f"write a number and a unit, such as '{example}', got {text!r}")
+            raise ValueError(f"Write a number and a unit, such as '{example}', got {text!r}.")
         self = cls.of(float(match[1]), match[2])
         self.written = match[1]
         return self
@@ -114,7 +114,7 @@ class Percent(Quantity):
 
 def _below_whole(value: Percent) -> Percent:
     if not 0 <= value < 1:
-        raise ValueError(f"must be at least 0 % and below 100 %, got {value}")
+        raise ValueError(f"Must be at least 0 % and below 100 %, got {value}.")
     return value
 
 

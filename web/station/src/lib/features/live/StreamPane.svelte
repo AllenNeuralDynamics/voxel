@@ -7,6 +7,7 @@
   import { FRAME_HISTORY_MS, frameRate } from '$lib/features/live-view/arrivals';
   import type { LiveLayer, LiveSourceHeader } from '$lib/features/live-view/protocol';
   import { Prefs } from '$lib/ui/prefs';
+  import { time } from '$lib/ui/time';
   import { Button, Select } from '@voxel/kit';
   import { Pause, Play } from '@voxel/kit/icons';
 
@@ -44,7 +45,7 @@
   });
 
   function togglePause(): void {
-    pausedAt = pausedAt ? null : new Date().toLocaleTimeString([], { hour12: false });
+    pausedAt = pausedAt ? null : time(new Date());
   }
 
   const spanLabel = (ms: number): string => (ms >= 60_000 ? `${ms / 60_000} min` : `${ms / 1000} s`);

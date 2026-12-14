@@ -19,9 +19,8 @@
         vertical: { root: 'grid-flow-row auto-rows-fr' }
       },
       size: {
-        // 4 steps below the base, 2 below sm, with smaller text. Only the RadioBar has it, so it does not line up
-        // with other boxes. It suits a compact row, such as a card header next to a small switch.
-        xs: { root: 'text-sm', option: 'px-1.5' },
+        // Lower than sm, with smaller text. It suits a compact row, such as a card header.
+        xs: { option: 'px-1.5' },
         sm: { option: 'px-2' },
         md: { option: 'px-2' },
         lg: { option: 'px-2.5' }
@@ -70,7 +69,7 @@
        * shows a fill.
        */
       variant?: 'filled' | 'soft' | 'plain';
-      /** `xs` is lower than the other boxes, for a compact row. */
+      /** `xs` suits a compact row, such as a card header. */
       size?: 'xs' | 'sm' | 'md' | 'lg';
       /** `vertical` stacks the options in a column. Each option keeps the height it has in a row. */
       orientation?: 'horizontal' | 'vertical';
@@ -107,11 +106,10 @@
   {orientation}
   disabled={control.disabled}
   class={styles.root({
-    // The shared box has no xs size, so an xs bar takes its text size from its own styles.
     class: cn(
       box({
         variant,
-        size: size === 'xs' ? undefined : size,
+        size,
         state: control.disabled ? 'locked' : 'idle',
         hover: false
       }),

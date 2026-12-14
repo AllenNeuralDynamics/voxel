@@ -11,7 +11,7 @@ import serial
 from vxl_drivers.serial import SerialTransport
 from vxl_drivers.tigerhub.model import ASIMode, Reply, Request
 from vxl_drivers.tigerhub.protocol.errors import ASIProtocolError
-from vxl_drivers.tigerhub.protocol.linefmt import _ax
+from vxl_drivers.tigerhub.protocol.linefmt import ax
 
 logger = logging.getLogger("tiger_protocol")
 
@@ -44,7 +44,7 @@ def _kv_tokens(body: str) -> dict[str, str]:
     for tok in body.split():
         if "=" in tok:
             k, v = tok.split("=", 1)
-            kv[_ax(k)] = v.strip()
+            kv[ax(k)] = v.strip()
     return kv
 
 

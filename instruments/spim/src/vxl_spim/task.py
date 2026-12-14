@@ -7,14 +7,13 @@ from typing import Annotated, Any, Literal, Self
 import numpy as np
 from pydantic import Field, field_validator, model_validator
 from scipy.spatial import ConvexHull as _Hull
+from vxl_core.instrument.config import Stage
+from vxl_core.instrument.state import Task, TaskFields
+from vxl_core.optics import SpecimenAxis
 from vxlib.issues import Problems
 from vxlib.schema import FrozenModel, repeated
 from vxlib.units import Portion
 from vxlib.vector import Span
-
-from vxl.instrument.config import Stage
-from vxl.instrument.state import Task, TaskFields
-from vxl.optics import SpecimenAxis
 
 from .codes import SPIMIssueCode
 from .config import SPIMConfig
@@ -195,7 +194,7 @@ class Grid(FrozenModel):
     @classmethod
     def _one_axis_each(cls, value: list[dict[SpecimenAxis, AxisPath]]) -> list[dict[SpecimenAxis, AxisPath]]:
         if any(len(entry) != 1 for entry in value):
-            raise ValueError("each grid entry names exactly 1 axis, such as {x: alternate}")
+            raise ValueError("Each grid entry names exactly 1 axis, such as {x: alternate}")
         return value
 
     @property

@@ -9,6 +9,7 @@ from enum import IntEnum
 from typing import Self
 
 from pydantic import BaseModel, Field
+from vxlib.issues import RemoteError
 from vxlib.lifecycle import Teardown
 
 
@@ -26,8 +27,8 @@ type NotifyHandler = Callable[[str, bytes], Awaitable[None]]
 type TopicCallback = Callable[[bytes], Awaitable[None]]
 
 
-class TransportError(RuntimeError):
-    """A remote handler raised or is missing."""
+class TransportError(RemoteError):
+    """A remote handler raised or is missing: the chain of its error there."""
 
 
 class NodeAddress(BaseModel, ABC):

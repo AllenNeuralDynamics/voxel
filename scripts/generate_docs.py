@@ -264,10 +264,10 @@ def _yaml_text(value: Any) -> str:
 
 
 def write_config() -> None:
+    from vxl_core.files import load_editable_yaml, load_yaml  # noqa: PLC0415
     from vxl_spim.config import SPIMConfig  # noqa: PLC0415
     from vxl_spim.state import SPIMState  # noqa: PLC0415
 
-    from vxl._utils.files import load_editable_yaml, load_yaml  # noqa: PLC0415
     from vxl.settings import VoxelSettings  # noqa: PLC0415
 
     reference = Path("reference/config-files")

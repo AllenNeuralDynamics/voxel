@@ -13,29 +13,32 @@ from typing import Any
 
 import pytest
 from ome_zarr_writer import ScaleLevel
+from pydantic import ConfigDict
 from rigup.device.handle import PropView
-from vxl_drivers.metadata import ExaspimMetadata
+from vxl_core.acquisition import Acquisition, Operator
+from vxl_core.devices.camera import handle as camera_handle
+from vxl_core.devices.camera.area import AreaCameraController
+from vxl_core.devices.camera.simulated.simulated import SimulatedCamera
+from vxl_core.devices.signals.generator.base import OwnClock
+from vxl_core.errors import RejectedError, StaleError
+from vxl_core.instrument.folder import InstrumentFolder
+from vxl_core.instrument.state import MetadataSchemaChoice
+from vxl_core.machine import Machine, MachineSettings
+from vxl_core.metadata import ImagingMetadata
 from vxl_spim.instrument import AcquisitionInfo, Microscope
-from vxl_spim.plan import PlannedTask, Unplanned
+from vxl_spim.plan import PlannedTask
 from vxl_spim.task import SPIMTask
-from vxlib.issues import Level
+from vxlib.issues import Level, Problem, describe_chain
 from vxlib.schema import new_id
 
-from vxl.devices.camera import handle as camera_handle
-from vxl.devices.camera.area import AreaCameraController
-from vxl.devices.camera.simulated.simulated import SimulatedCamera
-from vxl.devices.signals.generator.base import OwnClock
-from vxl.errors import RejectedError, StaleError
-from vxl.instrument.folder import InstrumentFolder
-from vxl.records import Acquisition, Operator, Records
-from vxl.settings import MachineSettings
+from vxl.station.acquisitions import AcquisitionStore
+from vxl.station.records import StationRecords
 from vxl.station.station import SessionInfo, SessionView, StationInfo, StationStatus, StationView
-from vxl.system import System
-from vxl.web.station.topics import StationTopics
+from vxl.web.station import StationTopics
 
 from .support import simulated, template
 
-ANA = Operator(id="local:ana", name="ana")
+ANA = Operator(id="computer:ana", name="ana")
 
 
 def _wired(data: dict[str, Any]) -> dict[str, Any]:
@@ -43,7 +46,7 @@ def _wired(data: dict[str, Any]) -> dict[str, Any]:
     generator that plays on the wires, and stage axes that step on pulses and send them while they sweep."""
     data = simulated(data)
     devices = data["devices"]
-    devices["sim_wiring"] = {"target": "vxl.devices.simulated.SimulatedWiring", "init": {"wiring": data["wiring"]}}
+    devices["sim_wiring"] = {"target": "vxl_core.devices.simulated.SimulatedWiring", "init": {"wiring": data["wiring"]}}
     devices["ao_main"]["init"]["wiring"] = "sim_wiring"
     devices["camera"]["init"] |= {
         "frame_source": {"sensor_size_px": {"x": 64, "y": 64}, "pixel_size_um": {"x": 6.5, "y": 6.5}},
@@ -66,9 +69,12 @@ async def _open(
     data: dict[str, Any], tmp_path: Path, *, depth_um: float = 4, points: tuple[tuple[float, float], ...] = ((0, 0),)
 ) -> Microscope:
     folder = InstrumentFolder.create(template(data), "left", tmp_path)
-    records = Records(tmp_path / "records.sqlite3", resolve_root=lambda _spec: tmp_path / "data")
-    system = System(MachineSettings(store=tmp_path / "data", scratch=tmp_path / "scratch", max_ram_fraction=0.1))
-    microscope = Microscope(folder, records=records, system=system)
+    records = StationRecords(
+        tmp_path / "records.sqlite3",
+        resolve_root=lambda _spec: tmp_path / "data",
+    )
+    machine = Machine(MachineSettings(store=tmp_path / "data", scratch=tmp_path / "scratch", max_ram_fraction=0.1))
+    microscope = Microscope(folder, recorder=records, machine=machine)
     await microscope.open()
     outline = {"kind": "explicit_points", "points": [{"x": x, "y": y} for x, y in points]}
     region = {"outline": outline, "bounds": [0, depth_um]}
@@ -100,6 +106,13 @@ async def _finish(microscope: Microscope) -> None:
             await asyncio.sleep(0.05)
 
 
+def _acquisitions(microscope: Microscope) -> AcquisitionStore:
+    """The station's acquisitions, where the microscope's recorder saves each acquisition."""
+    recorder = microscope._recorder
+    assert isinstance(recorder, StationRecords)
+    return recorder.acquisitions
+
+
 async def test_a_step_scan_takes_every_frame_and_records_a_completed_visit(
     stepping: Microscope, tmp_path: Path
 ) -> None:
@@ -107,7 +120,7 @@ async def test_a_step_scan_takes_every_frame_and_records_a_completed_visit(
     assert [activity.kind for activity in stepping.view.value.activities] == ["acquisition"]
     await _finish(stepping)
 
-    stored = await stepping._records.acquisitions.get(acquisition_id)
+    stored = await _acquisitions(stepping).get(acquisition_id)
     assert stored.status == "completed"
     assert [visit.image_status("camera") for visit in stored.visits] == ["completed"]
     location = stored.visits[0].images()["camera"].locations[0]
@@ -146,7 +159,7 @@ async def test_a_step_scan_runs_and_records_the_spacing_the_stage_can_step(
         alerts = [(alert.code, alert.level, alert.msg) for alert in microscope.view.value.alerts]
         acquisition_id = await microscope.start_acquisition(ANA)
         await _finish(microscope)
-        stored = await microscope._records.acquisitions.get(acquisition_id)
+        stored = await _acquisitions(microscope).get(acquisition_id)
         position = (await microscope.stage_position())["z"]
     finally:
         await microscope.close()
@@ -169,10 +182,10 @@ async def test_an_image_whose_close_fails_is_failed_at_its_location(
     acquisition_id = await stepping.start_acquisition(ANA)
     await _finish(stepping)
 
-    stored = await stepping._records.acquisitions.get(acquisition_id)
+    stored = await _acquisitions(stepping).get(acquisition_id)
     visit = stored.visits[0]
     assert visit.status == "failed"
-    assert "the disk of camera is full" in visit.failures[0].msg
+    assert "the disk of camera is full" in describe_chain(visit.failures[0].cause)
     assert (visit.image_status("camera"), visit.location_status("camera")) == ("completed", "failed")
 
 
@@ -194,7 +207,7 @@ async def test_a_stop_while_the_images_close_lets_them_close_and_records_them_av
         await closing.wait()
     await stepping.stop_acquisition()
 
-    stored = await stepping._records.acquisitions.get(acquisition_id)
+    stored = await _acquisitions(stepping).get(acquisition_id)
     visit = stored.visits[0]
     assert (stored.status, visit.status) == ("cancelled", "cancelled")
     assert (visit.image_status("camera"), visit.location_status("camera")) == ("completed", "available")
@@ -216,9 +229,10 @@ async def test_a_scan_that_fails_keeps_its_frame_count_and_its_closed_image(
     acquisition_id = await stepping.start_acquisition(ANA)
     await _finish(stepping)
 
-    stored = await stepping._records.acquisitions.get(acquisition_id)
+    stored = await _acquisitions(stepping).get(acquisition_id)
     visit = stored.visits[0]
-    assert [failure.msg for failure in visit.failures] == ["RuntimeError: the stage faulted"]
+    assert [failure.msg for failure in visit.failures] == ["Volume 0 failed."]
+    assert "RuntimeError: the stage faulted" in describe_chain(visit.failures[0].cause)
     assert visit.images()["camera"].frames_collected == 4  # the first batch
     assert (visit.image_status("camera"), visit.location_status("camera")) == ("partial", "available")
 
@@ -242,8 +256,8 @@ async def test_a_run_after_a_batch_that_failed_takes_every_frame(
     second = await stepping.start_acquisition(ANA, name="second")
     await _finish(stepping)
 
-    assert (await stepping._records.acquisitions.get(first)).status == "failed"
-    assert (await stepping._records.acquisitions.get(second)).status == "completed"
+    assert (await _acquisitions(stepping).get(first)).status == "failed"
+    assert (await _acquisitions(stepping).get(second)).status == "completed"
 
 
 @pytest.mark.slow
@@ -268,10 +282,10 @@ async def test_a_camera_that_stops_answering_while_its_image_closes_fails_the_im
     acquisition_id = await stepping.start_acquisition(ANA)
     await _finish(stepping)
 
-    stored = await stepping._records.acquisitions.get(acquisition_id)
+    stored = await _acquisitions(stepping).get(acquisition_id)
     visit = stored.visits[0]
     assert visit.status == "failed"
-    assert "camera stopped answering" in visit.failures[0].msg
+    assert "camera stopped answering" in describe_chain(visit.failures[0].cause)
     assert visit.location_status("camera") == "failed"
 
 
@@ -280,7 +294,7 @@ async def test_a_sweep_takes_every_frame_on_the_stage_pulses(sweeping: Microscop
     acquisition_id = await sweeping.start_acquisition(ANA)
     await _finish(sweeping)
 
-    stored = await sweeping._records.acquisitions.get(acquisition_id)
+    stored = await _acquisitions(sweeping).get(acquisition_id)
     assert stored.status == "completed", stored.visits[0].failures
     assert [visit.image_status("camera") for visit in stored.visits] == ["completed"]
 
@@ -334,17 +348,24 @@ async def test_during_a_run_its_progress_shows_edits_and_device_actions_are_refu
 
     await stepping.stop_acquisition()
     assert stepping.view.value.activities == ()
-    stored = await stepping._records.acquisitions.get(acquisition_id)
+    stored = await _acquisitions(stepping).get(acquisition_id)
     assert stored.status == "cancelled"
 
 
-async def test_a_task_with_empty_required_metadata_refuses_the_start(stepping: Microscope) -> None:
-    await stepping.set_metadata_class(ExaspimMetadata)
+class _SubjectImaging(ImagingMetadata):
+    model_config = ConfigDict(title="Subject imaging")
 
-    with pytest.raises(RejectedError, match="Subject id is empty") as caught:
+    subject: str
+
+
+async def test_a_task_with_empty_required_metadata_refuses_the_start(stepping: Microscope) -> None:
+    body = _SubjectImaging.schema_document()
+    await stepping.set_metadata_schema(MetadataSchemaChoice(type_id="subject-imaging", version=1, body=body))
+
+    with pytest.raises(RejectedError, match="Subject is empty") as caught:
         await stepping.start_acquisition(ANA)
 
-    assert [problem.loc for problem in caught.value.problems] == [("plan", 0, "metadata", "subject_id")]
+    assert [problem.loc for problem in caught.value.problems] == [("plan", 0, "metadata", "subject")]
     assert stepping.view.value.activities == ()
 
 
@@ -357,9 +378,12 @@ async def test_a_task_left_outside_a_narrowed_specimen_range_stops_only_the_star
     data["stage"]["x"]["specimen"] = [100, 200]
     folder = InstrumentFolder.create(template(data), "right", tmp_path)
     shutil.copy(tmp_path / "left.voxel" / "state.json", folder.home / "state.json")
-    records = Records(tmp_path / "records.sqlite3", resolve_root=lambda _spec: tmp_path / "data")
-    system = System(MachineSettings(store=tmp_path / "data", scratch=tmp_path / "scratch", max_ram_fraction=0.1))
-    microscope = Microscope(InstrumentFolder.read(folder.home), records=records, system=system)
+    records = StationRecords(
+        tmp_path / "records.sqlite3",
+        resolve_root=lambda _spec: tmp_path / "data",
+    )
+    machine = Machine(MachineSettings(store=tmp_path / "data", scratch=tmp_path / "scratch", max_ram_fraction=0.1))
+    microscope = Microscope(InstrumentFolder.read(folder.home), recorder=records, machine=machine)
     await microscope.open()
     try:
         alerts = [(alert.code, alert.level) for alert in microscope.view.value.alerts]
@@ -383,7 +407,7 @@ async def test_a_run_past_the_stage_limits_refuses_the_start(config_data: dict[s
 
     (problem,) = caught.value.problems
     assert (problem.code, problem.loc) == ("task.plan.outside_limits", ("plan", 0, "region"))
-    assert problem.msg == ("brain: the run goes to y 60000 to 60000 µm, past the stage limits -50000 to 50000 µm.")
+    assert problem.msg == ("Task brain goes to y 60000 to 60000 µm, past the stage limits -50000 to 50000 µm.")
 
 
 @pytest.mark.slow
@@ -401,7 +425,7 @@ async def test_the_start_runs_the_plan_that_was_shown_and_refuses_one_that_chang
     acquisition_id = await stepping.start_acquisition(ANA, plan_fingerprint=view.plan_fingerprint)
     await _finish(stepping)
 
-    stored = await stepping._records.acquisitions.get(acquisition_id)
+    stored = await _acquisitions(stepping).get(acquisition_id)
     assert stored.visits[0].images()["camera"].frames_total == 3
 
 
@@ -418,7 +442,7 @@ async def test_the_plan_is_1_topic_for_each_task_and_each_footprint(stepping: Mi
     assert footprint["size_px"] == {"rows": 64, "columns": 64}
     assert isinstance(topics["instrument.plan_fingerprint"], str)
     assert "instrument.planned_tasks" not in topics
-    assert "instrument.metadata_schema" in topics  # a mapping without the mark stays 1 topic
+    assert "instrument.new_task_tile_um" in topics  # a mapping without the mark stays 1 topic
 
 
 async def test_a_task_saved_before_the_open_is_planned_once_the_cameras_report(
@@ -429,10 +453,13 @@ async def test_a_task_saved_before_the_open_is_planned_once_the_cameras_report(
     await first.close()
 
     folder = InstrumentFolder.read(next(tmp_path.rglob("rig.yaml")).parent)
-    records = Records(tmp_path / "again.sqlite3", resolve_root=lambda _spec: tmp_path / "data")
-    system = System(MachineSettings(store=tmp_path / "data", scratch=tmp_path / "scratch", max_ram_fraction=0.1))
-    again = Microscope(folder, records=records, system=system)
-    assert isinstance(again.view.value.planned_tasks["brain"], Unplanned)  # no camera has reported yet
+    records = StationRecords(
+        tmp_path / "again.sqlite3",
+        resolve_root=lambda _spec: tmp_path / "data",
+    )
+    machine = Machine(MachineSettings(store=tmp_path / "data", scratch=tmp_path / "scratch", max_ram_fraction=0.1))
+    again = Microscope(folder, recorder=records, machine=machine)
+    assert isinstance(again.view.value.planned_tasks["brain"], Problem)  # no camera has reported yet
     await again.open()
     try:
         assert isinstance(again.view.value.planned_tasks["brain"], PlannedTask)
@@ -448,7 +475,7 @@ async def test_a_step_scan_paced_by_the_program_takes_every_frame(config_data: d
     try:
         acquisition_id = await microscope.start_acquisition(ANA)
         await _finish(microscope)
-        stored = await microscope._records.acquisitions.get(acquisition_id)
+        stored = await _acquisitions(microscope).get(acquisition_id)
     finally:
         await microscope.close()
     assert stored.status == "completed", stored.visits[0].failures
@@ -465,7 +492,7 @@ async def test_progress_reaches_the_record_while_a_visit_runs(config_data: dict[
         if visit.result is None:
             written.append(visit.images()["camera"].frames_collected)
 
-    unsubscribe = microscope._records.acquisitions.subscribe(seen)
+    unsubscribe = _acquisitions(microscope).subscribe(seen)
     try:
         await microscope.start_acquisition(ANA)
         await _finish(microscope)
@@ -482,7 +509,7 @@ async def test_an_alternating_scan_steps_every_2nd_stop_back_down(config_data: d
     try:
         acquisition_id = await microscope.start_acquisition(ANA)
         await _finish(microscope)
-        stored = await microscope._records.acquisitions.get(acquisition_id)
+        stored = await _acquisitions(microscope).get(acquisition_id)
         position = (await microscope.stage_position())["z"]
     finally:
         await microscope.close()
@@ -536,7 +563,7 @@ async def test_a_run_folder_that_a_camera_finds_where_it_writes_refuses_the_star
 async def test_a_run_that_would_fill_its_disk_is_an_alert_and_refuses_the_start(
     stepping: Microscope, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("vxl.devices.camera.area.shutil.disk_usage", lambda _path: SimpleNamespace(free=1000))
+    monkeypatch.setattr("vxl_core.devices.camera.area.shutil.disk_usage", lambda _path: SimpleNamespace(free=1000))
     await stepping._sizings.refresh()
 
     assert [(alert.code, alert.loc) for alert in stepping.view.value.alerts] == [("storage.space", ("storage",))]

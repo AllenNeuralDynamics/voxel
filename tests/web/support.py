@@ -8,17 +8,18 @@ from typing import Any, Unpack
 from urllib.parse import urlsplit
 from uuid import UUID
 
+from pydantic import JsonValue
 from rigup.activity import ActivityBusyError
 from rigup.interface import action, update
+from vxl_core.instrument.base import Instrument
+from vxl_core.instrument.config import InstrumentConfig
+from vxl_core.instrument.state import InstrumentState, ProfileFields, ProfileId
 from vxlib.issues import Problems
 
-from vxl.instrument.base import Instrument
-from vxl.instrument.config import InstrumentConfig
-from vxl.instrument.state import InstrumentState, ProfileFields, ProfileId
-from vxl.web.feed import StateMessage
+from vxl.web.feed import FeedMessage
 from vxl.web.transport import WebSocketTransport
 
-_AXIS = "vxl.devices.axes.continuous.simulated.SimulatedLinearAxis"
+_AXIS = "vxl_core.devices.axes.continuous.simulated.SimulatedLinearAxis"
 
 
 class _State(InstrumentState, frozen=True):
@@ -51,12 +52,12 @@ TEMPLATE: dict[str, Any] = {
         "target": f"{__name__}.Kind",
         "devices": {
             "camera": {
-                "target": "vxl.devices.camera.simulated.SimulatedCamera",
+                "target": "vxl_core.devices.camera.simulated.SimulatedCamera",
                 "init": {
                     "frame_source": {"sensor_size_px": {"x": 64, "y": 64}, "pixel_size_um": {"x": 3.76, "y": 3.76}}
                 },
             },
-            "laser": {"target": "vxl.devices.light.simulated.SimulatedLaser", "init": {"wavelength": 488}},
+            "laser": {"target": "vxl_core.devices.light.simulated.SimulatedLaser", "init": {"wavelength": 488}},
             **{
                 f"{axis}_axis": {"target": _AXIS, "init": {"lower": 0, "upper": 1000, "speed": 100_000}}
                 for axis in "xyz"
@@ -93,12 +94,12 @@ async def call(
     return await asyncio.to_thread(_request, url, method, path, body, headers or {})
 
 
-async def state_messages(url: str) -> AsyncGenerator[StateMessage]:
+async def state_messages(url: str) -> AsyncGenerator[FeedMessage[JsonValue]]:
     """Each state message of the station at ``url``, such as ``http://host:port/api/stations/<id>``, over 1
     connection, until it closes."""
     connection = await WebSocketTransport().connect(f"{url}/feed/state")
     try:
         async for data in connection:
-            yield StateMessage.model_validate_json(data)
+            yield FeedMessage[JsonValue].model_validate_json(data)
     finally:
         await connection.close()

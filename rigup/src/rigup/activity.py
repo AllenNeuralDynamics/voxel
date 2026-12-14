@@ -124,7 +124,7 @@ class ActivityScheduler:
         required = self._spread(requires)
         for other in self._running:
             if required & other.requires:
-                raise ActivityBusyError(f"Unable to start {info.kind} while {other.info.kind} is running")
+                raise ActivityBusyError(f"Unable to start {info.kind} while {other.info.kind} is running.")
 
         async def ended(activity: Activity) -> None:
             if activity in self._running:
@@ -162,7 +162,7 @@ class ActivityScheduler:
             if activity.requires & required:
                 if restarter is None:
                     raise ActivityBusyError(
-                        f"{name[:1].upper()}{name[1:]} is not possible while {activity.info.kind} is running"
+                        f"{name[:1].upper()}{name[1:]} is not possible while {activity.info.kind} is running."
                     )
                 if restart:
                     restarts.append(restarter)

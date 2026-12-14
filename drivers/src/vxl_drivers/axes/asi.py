@@ -10,15 +10,14 @@ import logging
 from dataclasses import dataclass
 from typing import Literal
 
+from vxl_core.devices.axes.continuous.base import AxisResolution, Pulses, ScanAbility, ScanState, Sweep
+from vxl_core.devices.axes.continuous.linear import LinearAxis
+from vxl_core.devices.base import Pin
 from vxl_drivers.tigerhub.hub import TigerHub
 from vxl_drivers.tigerhub.ops.params import TigerParam, TigerParams
 from vxl_drivers.tigerhub.ops.scan import ScanRConfig
 from vxl_drivers.tigerhub.ops.step_shoot import RingBufferMode, StepShootConfig, TTLIn0Mode, TTLOut0Mode
 from vxlib.vector import Span
-
-from vxl.devices.axes.continuous.base import AxisResolution, Pulses, ScanAbility, ScanState, Sweep
-from vxl.devices.axes.continuous.linear import LinearAxis
-from vxl.devices.base import Pin
 
 log = logging.getLogger(__name__)
 

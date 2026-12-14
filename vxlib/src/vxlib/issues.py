@@ -11,13 +11,20 @@ elsewhere are those of pydantic's own error types, which :meth:`Problems.from_va
 
 A check collects problems and returns them, or raises its errors as 1 pydantic ``ValidationError`` from a validator.
 The 2 forms convert into each other: :meth:`Problems.raise_if_any` and :meth:`Problems.from_validation`.
+
+An error stays data until a person reads it. Code that adds what it was doing raises a new error ``from`` the one it
+caught, and does not paste that error's text into its own. An error that crosses a process, such as from a device node,
+goes as its :func:`error_chain` and is raised again on the other side as a :class:`RemoteError`, with the traceback
+from there as a note. :meth:`Issue.from_error` turns an error into an issue: the caller's words as ``msg``, the chain
+as ``cause`` and the traceback as ``detail``. Only the places that show issues, such as a window or the command line,
+make the chain into text, with :func:`describe_chain`.
 """
 
 import traceback
-from collections.abc import Collection
+from collections.abc import Collection, Iterator, Sequence
 from datetime import datetime
 from enum import IntEnum, StrEnum, unique
-from typing import Any, LiteralString, Self, cast
+from typing import Any, LiteralString, Protocol, Self, cast
 
 from pydantic import BaseModel, GetCoreSchemaHandler, GetJsonSchemaHandler, ValidationError
 from pydantic.json_schema import JsonSchemaValue
@@ -53,7 +60,7 @@ class Level(IntEnum):
             return value
         if isinstance(value, str) and value.upper() in cls.__members__:
             return cls[value.upper()]
-        raise ValueError(f"a level is one of {', '.join(level.name.lower() for level in cls)}, not {value!r}")
+        raise ValueError(f"A level is one of {', '.join(level.name.lower() for level in cls)}, not {value!r}")
 
 
 class IssueCode(StrEnum):
@@ -81,17 +88,86 @@ class IssueCode(StrEnum):
         unique(cls)
 
 
+class ErrorInfo(BaseModel, frozen=True):
+    """1 error as data, so that it can cross a process: the name of its type and its text, which can be empty."""
+
+    type: str
+    message: str
+
+
+class RemoteError(Exception):
+    """An error raised in another process, such as a device node, raised again here. ``chain`` is its
+    :func:`error_chain` there, and its text is that chain's :func:`describe_chain`. The side that raises it adds the
+    traceback from there as a note (``add_note``), so that Python prints it with the traceback here."""
+
+    def __init__(self, chain: tuple[ErrorInfo, ...]) -> None:
+        super().__init__(chain)
+        self.chain = chain
+
+    def __str__(self) -> str:
+        return describe_chain(self.chain)
+
+
+def error_causes(error: BaseException) -> Iterator[BaseException]:
+    """``error`` and each error that it came from, outermost first, by Python's own rule for tracebacks: the error it
+    was raised ``from``, else the error being handled when it was raised, unless ``from None`` hides that one. A cause
+    that repeats ends the walk."""
+    seen: set[int] = set()
+    current: BaseException | None = error
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        yield current
+        current = current.__cause__ or (None if current.__suppress_context__ else current.__context__)
+
+
+def error_chain(error: BaseException) -> tuple[ErrorInfo, ...]:
+    """The :func:`error_causes` of ``error`` as data. A :class:`RemoteError` gives its chain from the other process.
+    The text of a group names each of its errors, where Python's own text only counts them."""
+    chain: list[ErrorInfo] = []
+    for current in error_causes(error):
+        if isinstance(current, RemoteError):
+            chain.extend(current.chain)
+            continue
+        message = str(current)
+        if isinstance(current, BaseExceptionGroup):
+            message = f"{current.message}: " + " | ".join(describe_error(member) for member in current.exceptions)
+        chain.append(ErrorInfo(type=type(current).__name__, message=message))
+    return tuple(chain)
+
+
+def describe_chain(chain: tuple[ErrorInfo, ...]) -> str:
+    """The line that a person reads for a chain: ``Type: text`` for each error, or only ``Type`` for an error without
+    text, joined with ``: ``, such as ``ConnectionError: no answer on COM3: TimeoutError``."""
+    return ": ".join(f"{part.type}: {part.message}" if part.message else part.type for part in chain)
+
+
+def describe_error(error: BaseException) -> str:
+    """The line that a person reads for ``error`` and its causes: the :func:`describe_chain` of its chain."""
+    return describe_chain(error_chain(error))
+
+
 class Issue(BaseModel, frozen=True):
     """Something that is wrong. ``code`` names its kind, ``level`` says how bad it is, and ``loc`` is where it
     belongs: the value at fault in a file, the entry of the thing involved, such as a device that does not answer, or
-    empty when it is about nothing in the data. ``detail`` holds more for a person who looks closer, such as the
-    traceback of a driver that failed."""
+    empty when it is about nothing in the data. ``cause`` is the chain of the error behind it, if an error is, outermost
+    first; ``msg`` says what is wrong in words and leaves the cause out. ``detail`` holds more for a person who looks
+    closer, such as the traceback of a driver that failed."""
 
     code: str
     level: Level
     msg: str
     loc: KeyPath = ()
+    cause: tuple[ErrorInfo, ...] = ()
     detail: str | None = None
+
+    @classmethod
+    def from_error(
+        cls, error: BaseException, *, code: IssueCode, msg: str, loc: KeyPath = (), level: Level = Level.ERROR
+    ) -> Self:
+        """The issue that ``error`` describes: ``msg`` says in the caller's words what failed, ``cause`` is the
+        error's whole chain, and ``detail`` its traceback, with a device node's traceback in it as a note."""
+        detail = "".join(traceback.format_exception(error))
+        return cls(code=code, level=level, msg=msg, loc=loc, cause=error_chain(error), detail=detail)
 
 
 class Problem(Issue, frozen=True):
@@ -119,26 +195,29 @@ class Failure(Issue, frozen=True):
 
     level: Level = Level.ERROR
 
-    @classmethod
-    def of(cls, error: BaseException, *, code: IssueCode, loc: KeyPath = ()) -> Self:
-        """The failure that ``error`` describes: its kind and message as ``msg``, its traceback as ``detail``."""
-        text = str(error)
-        msg = f"{type(error).__name__}: {text}" if text else type(error).__name__
-        return cls(code=code, msg=msg, loc=loc, detail="".join(traceback.format_exception(error)))
+
+class Invalid(Protocol):
+    """Data that did not validate, as pydantic's ``ValidationError`` or FastAPI's ``RequestValidationError`` gives it:
+    1 entry for each value."""
+
+    def errors(self) -> Sequence[Any]: ...
 
 
 class Problems(list[Problem]):
     """The problems that 1 check found."""
 
     @classmethod
-    def from_validation(cls, error: ValidationError, *loc: str | int) -> Self:
+    def from_validation(cls, error: Invalid, *loc: str | int) -> Self:
         """The problems of data that did not validate, under ``loc``. An error raised with an issue code keeps it; one
-        of pydantic's own types, which has no dot, is named ``validation.<type>``."""
+        of pydantic's own types, which has no dot, is named ``validation.<type>``. A validator's error gives its text
+        as the message and the errors behind it as the cause, such as the ``ImportError`` behind a class that cannot
+        load."""
         return cls(
             Problem(
                 code=found["type"] if "." in found["type"] else f"validation.{found['type']}",
                 msg=error_message(found),
                 loc=(*loc, *found["loc"]),
+                cause=_validation_cause(found.get("ctx", {})),
                 detail=found.get("ctx", {}).get("detail"),
             )
             for found in error.errors()
@@ -163,11 +242,9 @@ class Problems(list[Problem]):
             found.add(unexpected, f"'{key}' takes no {label}.", key)
         return found
 
-    def add(
-        self, code: IssueCode, msg: str, *loc: str | int, detail: str | None = None, level: Level = Level.ERROR
-    ) -> None:
-        """Add 1 problem at ``loc``."""
-        self.append(Problem(code=code, msg=msg, loc=loc, detail=detail, level=level))
+    def add(self, code: IssueCode, msg: str, *loc: str | int, level: Level = Level.ERROR) -> None:
+        """Add 1 problem at ``loc``. A problem that an error is behind is made with :meth:`Issue.from_error`."""
+        self.append(Problem(code=code, msg=msg, loc=loc, level=level))
 
     def errors(self) -> Self:
         """The problems that refuse something: the fatal ones and the errors, without the warnings."""
@@ -192,16 +269,18 @@ class Problems(list[Problem]):
         return [found.code for found in self]
 
     def raise_if_any(self, title: str) -> None:
-        """Raise the errors among these problems as 1 ``ValidationError`` titled ``title``, each with its code, place
-        and detail; warnings refuse nothing, so they are not raised. A pydantic validator calls this, so that data that
-        does not validate reports every error at once."""
+        """Raise the errors among these problems as 1 ``ValidationError`` titled ``title``, each with its code, place,
+        cause and detail; warnings refuse nothing, so they are not raised. A pydantic validator calls this, so that data
+        that does not validate reports every error at once."""
         errors = self.errors()
         if not errors:
             return
         details = [
             InitErrorDetails(
                 type=PydanticCustomError(
-                    cast("LiteralString", found.code), "{msg}", {"msg": found.msg, "detail": found.detail}
+                    cast("LiteralString", found.code),
+                    "{msg}",
+                    {"msg": found.msg, "cause": found.cause, "detail": found.detail},
                 ),
                 loc=found.loc,
                 input=None,
@@ -211,7 +290,31 @@ class Problems(list[Problem]):
         raise ValidationError.from_exception_data(title, details)
 
     def __str__(self) -> str:
-        return "; ".join(found.msg for found in self)
+        return " ".join(found.msg for found in self)
 
 
-__all__ = ["Alert", "Failure", "Issue", "IssueCode", "KeyPath", "Level", "Problem", "Problems"]
+def _validation_cause(context: dict[str, Any]) -> tuple[ErrorInfo, ...]:
+    """The cause of 1 pydantic error: the chain that :meth:`Problems.raise_if_any` put in, else the errors behind a
+    validator's error, whose own text is the message."""
+    if isinstance(found := context.get("error"), BaseException):
+        return error_chain(found)[1:]
+    return context.get("cause", ())
+
+
+__all__ = [
+    "Alert",
+    "ErrorInfo",
+    "Failure",
+    "Invalid",
+    "Issue",
+    "IssueCode",
+    "KeyPath",
+    "Level",
+    "Problem",
+    "Problems",
+    "RemoteError",
+    "describe_chain",
+    "describe_error",
+    "error_causes",
+    "error_chain",
+]

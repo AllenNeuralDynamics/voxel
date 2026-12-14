@@ -7,16 +7,16 @@ from typing import ClassVar
 
 from rigup.interface import fact, query, stream
 from serial import Serial, SerialException
+from vxl_core.devices.base import Pin
+from vxl_core.devices.light import ControlMode, Laser
 from vxlib.vector import Span
 
-from vxl.devices.base import Pin
-from vxl.devices.light import ControlMode, Laser
+from vxl_drivers.lasers import check_wavelength
 from vxl_drivers.serial import SerialTransport
 
 _EOL = b"\r\n"
 _MAX_BLANK_LINES = 4
 _SETUP_QUIET_S = 0.2
-_WAVELENGTH_MATCH_NM = 5.0
 _EMISSION_TIMEOUT_S = 10.0
 _POLL_S = 0.2
 
@@ -110,8 +110,7 @@ class StradusLaser(Laser):
                 port.write(f"{setup}\r".encode("ascii"))
                 self._t.drain_input(quiet_s=_SETUP_QUIET_S)
             reported = self._number("LW")
-            if abs(reported - self._wavelength) > _WAVELENGTH_MATCH_NM:
-                raise ValueError(f"Stradus reports {reported} nm, but {self._wavelength} nm is configured")
+            check_wavelength("Stradus", reported, self._wavelength)
             self._identification = self._query("LI")
             self._firmware_version = self._query("FV")
             self._max_power_mw = self._number("MAXP")
@@ -131,7 +130,7 @@ class StradusLaser(Laser):
                 port.write(f"{message}\r".encode("ascii"))
                 line = _read_line(port)
             except SerialException as error:
-                raise StradusError(f"Serial error for {message!r}: {error}") from error
+                raise StradusError(f"Serial error for {message!r}.") from error
         reply_name, separator, reply_value = line.partition("=")
         if not separator or reply_name.strip().lstrip("?").upper() != name.upper():
             raise StradusError(f"Unexpected reply to {message!r}: {line!r}")

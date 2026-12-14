@@ -1,5 +1,7 @@
 import { SvelteSet } from 'svelte/reactivity';
 
+import type { Issue } from '@voxel/kit/failures';
+
 import { feedCloseCause, feedSocketUrl } from './feed-socket';
 import { Operator } from './operator.svelte';
 import { Topics } from './topics.svelte';
@@ -19,13 +21,14 @@ export type ConnectionState =
 export type Unsub = () => void;
 export type HttpMethod = 'GET' | 'POST' | 'PATCH' | 'DELETE';
 
-/** 1 feed message: changed topics with their new values; `null` removes a topic. */
-export interface StateMessage {
+/** 1 feed message: changed topics with their new values; `null` removes a topic. The state feed sends
+ * `FeedMessage<unknown>` as JSON; the frames feed sends its own as VXFP packets (see `LivePacket`). */
+export interface FeedMessage<T> {
   cursor: { stream_id: string; seq: number };
   sent_at_unix_us: number;
   /** Every topic is present; the reader starts over from this message. */
   full: boolean;
-  topics: Record<string, unknown>;
+  topics: Record<string, T | null>;
 }
 
 /** `status` is 0 when the station did not answer. */
@@ -51,11 +54,28 @@ const DEFAULT_OPTIONS: Required<ClientOptions> = {
   maxReconnectDelayMs: 5000
 };
 
-/** A non-2xx response, with the problem details in `detail`, or no answer (`status` 0). */
+/**
+ * The answer to a request that failed (RFC 9457). `errors` holds its issues, each with its code; `detail` is their
+ * messages joined, for a person who reads the answer itself. The status says the kind of failure: 404 not found, 409
+ * busy or not ready, 412 stale, 422 rejected, 500 a program error, 502 station offline, 503 records unreadable.
+ */
+export interface ProblemDetails {
+  type: string;
+  title: string;
+  status: number;
+  detail: string;
+  instance: string;
+  errors: Issue[];
+}
+
+/**
+ * A non-2xx response, or no answer (`status` 0). `problem` is the answer's problem details, null without an answer or
+ * for a body that is not one.
+ */
 export class ApiError extends Error {
   constructor(
     readonly status: number,
-    readonly detail: unknown,
+    readonly problem: ProblemDetails | null,
     message: string,
     readonly method: HttpMethod,
     readonly path: string
@@ -63,6 +83,18 @@ export class ApiError extends Error {
     super(message);
     this.name = 'ApiError';
   }
+}
+
+/**
+ * The problem details in a failed answer's body, or null for a body that is not one. The server leaves out an issue's
+ * `detail` when it has none, so each issue gets `null` there.
+ */
+function parseProblem(body: unknown): ProblemDetails | null {
+  const problem = body as ProblemDetails | null;
+  if (typeof problem?.title !== 'string' || typeof problem.status !== 'number' || !Array.isArray(problem.errors)) {
+    return null;
+  }
+  return { ...problem, errors: problem.errors.map((issue) => ({ ...issue, detail: issue.detail ?? null })) };
 }
 
 export class Client {
@@ -105,7 +137,7 @@ export class Client {
       for (const callback of this.#openHandlers) callback();
     };
     socket.onmessage = (event) => {
-      this.topics.apply(JSON.parse(event.data as string) as StateMessage);
+      this.topics.apply(JSON.parse(event.data as string) as FeedMessage<unknown>);
     };
     socket.onclose = (event) => {
       if (this.#socket === socket) this.#socket = null;
@@ -176,9 +208,11 @@ export class Client {
   }
 
   async #send<T>(method: HttpMethod, path: string, body?: unknown): Promise<{ status: number; value: T }> {
-    // The station's server passes the name on as the operator `local:<name>`, percent-encoded as headers need.
-    const operator = Operator.name;
-    const headers: Record<string, string> = operator ? { 'Vxl-Operator': encodeURIComponent(operator) } : {};
+    // The person who uses the station; without them, the station records its computer's user. The name lets a
+    // station that does not know the person yet add them, percent-encoded as headers need.
+    const headers: Record<string, string> = Operator.id
+      ? { 'Vxl-Operator': Operator.id, 'Vxl-Operator-Name': encodeURIComponent(Operator.name) }
+      : {};
     const init: RequestInit = { method, headers };
     if (body !== undefined) {
       headers['Content-Type'] = method === 'PATCH' ? 'application/merge-patch+json' : 'application/json';
@@ -187,26 +221,24 @@ export class Client {
     let response: Response;
     try {
       response = await fetch(`/api${path}`, init);
-    } catch (error) {
-      throw new ApiError(0, error, 'The station did not answer.', method, path);
+    } catch {
+      throw new ApiError(0, null, 'The station did not answer.', method, path);
     }
     if (!response.ok) throw await this.#toError(response, method, path);
     const text = response.status === 204 ? '' : await response.text();
     return { status: response.status, value: (text ? JSON.parse(text) : undefined) as T };
   }
 
-  /** Failures arrive as problem details (RFC 9457). */
+  /** Failures arrive as problem details (RFC 9457). An answer that is not one keeps the status line as its message. */
   async #toError(response: Response, method: HttpMethod, path: string): Promise<ApiError> {
-    let detail: unknown = `HTTP ${response.status}`;
-    let message = detail as string;
+    let problem: ProblemDetails | null = null;
     try {
-      const problem = (await response.json()) as { title?: string; detail?: string };
-      detail = problem;
-      message = problem.detail ?? problem.title ?? message;
+      problem = parseProblem(await response.json());
     } catch {
-      // Keep the status line for an answer that is not JSON.
+      // An answer that is not JSON has no problem details.
     }
-    return new ApiError(response.status, detail, message, method, path);
+    const message = problem?.detail || problem?.title || `HTTP ${response.status}`;
+    return new ApiError(response.status, problem, message, method, path);
   }
 
   /**

@@ -118,7 +118,7 @@ class ObisLink:
                 lines = self._write_read(message)
             except (SerialException, UnicodeError, ObisError) as error:
                 self._faulted = True
-                raise ObisError(f"Exchange failed for {message!r}: {error}") from error
+                raise ObisError(f"Exchange failed for {message!r}.") from error
         if (last := lines[-1]).startswith("ERR"):
             raise ObisError(f"OBIS rejected {message!r}: {last} ({_ERRORS.get(last, 'see the manual')})", code=last)
         return lines[:-1]

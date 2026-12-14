@@ -4,6 +4,7 @@
   import DocsHeader from '$lib/DocsHeader.svelte';
   import { DocsNav, type DocsPage } from '$lib/nav';
   import { KIT_GUIDE } from '$lib/sidebar';
+  import { copyText } from '@voxel/kit';
 
   let { data } = $props();
 
@@ -14,27 +15,14 @@
   );
   const outline = $derived(data.headings.filter((heading) => heading.depth >= 2));
 
-  /** Copies a code block's text when its copy button is pressed, and shows "Copied" for a moment. Where the browser
-   * refuses the clipboard, the older copy command copies the selected code instead. */
+  /** Copies a code block's text when its copy button is pressed, and shows "Copied" for a moment. */
   function copyCode(article: HTMLElement): () => void {
-    const onClick = (event: MouseEvent): void => {
+    const onClick = async (event: MouseEvent): Promise<void> => {
       const button = (event.target as Element | null)?.closest<HTMLButtonElement>('.code-copy');
       const code = button?.closest('.code-block')?.querySelector('code:not(.code-prompt)');
-      if (!button || !code) return;
-      const done = (): void => {
-        button.classList.add('copied');
-        setTimeout(() => button.classList.remove('copied'), 1500);
-      };
-      navigator.clipboard.writeText(code.textContent ?? '').then(done, () => {
-        const range = document.createRange();
-        range.selectNodeContents(code);
-        const selection = getSelection();
-        selection?.removeAllRanges();
-        selection?.addRange(range);
-        // execCommand is deprecated, but it is the only copy left when the clipboard API is refused.
-        if (document.execCommand('copy')) done();
-        selection?.removeAllRanges();
-      });
+      if (!button || !code || !(await copyText(code.textContent ?? ''))) return;
+      button.classList.add('copied');
+      setTimeout(() => button.classList.remove('copied'), 1500);
     };
     article.addEventListener('click', onClick);
     return () => article.removeEventListener('click', onClick);

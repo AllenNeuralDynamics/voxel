@@ -172,7 +172,7 @@ def test_a_component_of_a_different_class_is_refused() -> None:
 
     assert "reader" not in built
     assert errors["reader"].code == "build.dependency"
-    assert errors["reader"].msg == "'reader.glass' needs a Filter, and 'cube' is a Cube"
+    assert errors["reader"].msg == "'reader.glass' needs a Filter, and 'cube' is a Cube."
 
 
 async def test_each_component_in_a_list_is_checked() -> None:
@@ -181,7 +181,7 @@ async def test_each_component_in_a_list_is_checked() -> None:
     built, errors = await build_objects_async(configs, (Device, Part))
 
     assert "reader" not in built
-    assert errors["reader"].msg == "'reader.spares' needs a Filter, and 'wheel' is a Wheel"
+    assert errors["reader"].msg == "'reader.spares' needs a Filter, and 'wheel' is a Wheel."
 
 
 def test_a_hint_that_cannot_be_read_is_not_checked(caplog: pytest.LogCaptureFixture) -> None:

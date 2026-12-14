@@ -1,3 +1,3 @@
-from .main import main
+from vxl.cli.main import main
 
 main()

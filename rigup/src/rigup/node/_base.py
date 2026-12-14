@@ -1,4 +1,3 @@
-import logging
 from abc import ABC, abstractmethod
 from collections.abc import Awaitable, Callable, Iterable, Mapping
 
@@ -7,6 +6,7 @@ from vxlib.issues import Problem
 from rigup.codes import BuildIssueCode
 from rigup.component import Part
 from rigup.config import DeviceConfig
+from rigup.device._protocol import Err
 from rigup.device.handle import DeviceHandle
 
 type DevicesBuildResult = tuple[Mapping[str, DeviceHandle], Mapping[str, Problem]]
@@ -52,26 +52,34 @@ class Node(ABC):
 
 async def first_read(handle: DeviceHandle) -> Problem | None:
     """Read every property of a newly built device into its handle, so its cache is complete from the start. Return
-    a problem if any property cannot be read."""
+    a problem if any property cannot be read: its cause is the first property's error, and its detail holds the
+    traceback of each on the device's side."""
+    code = BuildIssueCode.BUILD_PROPERTIES
     try:
-        failed = (await handle.props.refresh()).errors
+        results = await handle.props.refresh()
     except Exception as error:
-        failed = {"*": str(error)}
+        return Problem.from_error(error, code=code, msg="Unable to read the properties.", loc=(handle.id,))
+    failed = {name: result.root for name, result in results.results.items() if isinstance(result.root, Err)}
     if not failed:
         return None
-    msg = "Unable to read " + "; ".join(f"'{name}': {reason}" for name, reason in failed.items())
-    return Problem(code=BuildIssueCode.BUILD_PROPERTIES, msg=msg, loc=(handle.id,))
+    return Problem(
+        code=code,
+        msg="Unable to read " + ", ".join(f"'{name}'" for name in failed) + ".",
+        loc=(handle.id,),
+        cause=next(iter(failed.values())).error,
+        detail="\n".join(f"'{name}':\n{found.detail}" for name, found in failed.items()),
+    )
 
 
-async def close_each(device_ids: Iterable[str], close: Callable[[str], Awaitable[None]], log: logging.Logger) -> None:
+async def close_each(device_ids: Iterable[str], close: Callable[[str], Awaitable[None]]) -> None:
     """Close every device in ``ids`` in reverse, so a device closes before those it was given, even when one fails;
-    then raise the first failure."""
+    then raise the failures as 1 group."""
     errors: list[Exception] = []
     for device_id in reversed(list(device_ids)):
         try:
             await close(device_id)
         except Exception as e:
-            log.exception("Closing device %s failed", device_id)
+            e.add_note(f"Closing device {device_id}")
             errors.append(e)
     if errors:
-        raise errors[0]
+        raise ExceptionGroup("Devices did not close", errors)

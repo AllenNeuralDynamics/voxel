@@ -1,13 +1,12 @@
 from pathlib import Path
 
 import pytest
+from vxl_core.files import load_editable_yaml
+from vxl_core.instrument.folder import InstrumentFolder
+from vxl_core.machine import Machine, MachineSettings
 from vxl_spim.instrument import Microscope
 
-from vxl._utils.files import load_editable_yaml
-from vxl.instrument.folder import InstrumentFolder
-from vxl.records import Records
-from vxl.settings import MachineSettings
-from vxl.system import System
+from vxl.station.records import StationRecords
 
 from .support import TEMPLATES, load_file
 
@@ -55,8 +54,8 @@ async def test_a_simulated_template_opens(name: str, tmp_path: Path) -> None:
     assert folder.ok, folder.problems
     rig = (folder.home / "rig.yaml").read_text()
     assert (rig.count("&wiring"), rig.count("*wiring"), "# simulated drivers" in rig) == (1, 1, True)
-    records = Records(tmp_path / "records.sqlite3", resolve_root=lambda _spec: tmp_path)
-    system = System(MachineSettings(store=tmp_path / "data", scratch=tmp_path / "scratch", max_ram_fraction=0.1))
-    microscope = Microscope(folder, records=records, system=system)
+    records = StationRecords(tmp_path / "records.sqlite3", resolve_root=lambda _spec: tmp_path)
+    machine = Machine(MachineSettings(store=tmp_path / "data", scratch=tmp_path / "scratch", max_ram_fraction=0.1))
+    microscope = Microscope(folder, recorder=records, machine=machine)
     await microscope.open()
     await microscope.close()

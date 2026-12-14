@@ -1,9 +1,10 @@
 <script lang="ts">
   import { page } from '$app/state';
   import { getInstrumentSelection, getVoxelStation, useAppBar } from '$lib/context.svelte';
-  import type { FolderFileName, Problem } from '$lib/core/station.svelte';
-  import { LEVEL_ICONS } from '$lib/ui/levels';
-  import { ObjectDiff, ObjectView, type ObjectMark } from '@voxel/kit';
+  import type { FolderFileName } from '$lib/core/station.svelte';
+  import LevelIcon from '$lib/ui/LevelIcon.svelte';
+  import { IssueMessage, ObjectDiff, ObjectView, type ObjectMark } from '@voxel/kit';
+  import type { Issue } from '@voxel/kit/failures';
 
   /**
    * One instrument file with its problems placed under their keys. Reads the inspection, so it also works for closed or
@@ -51,17 +52,16 @@
   useAppBar(() => ({ crumbs: [{ label: 'Config' }] }));
 </script>
 
-{#snippet line(problem: Problem)}
-  {@const Icon = LEVEL_ICONS[problem.level]}
-  <p class={['flex items-start gap-1.5', problem.level === 'warning' ? 'text-warning-fg' : 'text-danger-fg']}>
-    <Icon class="mt-[0.2em] size-3.5 shrink-0" aria-hidden="true" />
-    <span class="min-w-0">{problem.msg}</span>
-  </p>
+{#snippet line(problem: Issue)}
+  <div class={['flex items-start gap-1.5', problem.level === 'warning' ? 'text-warning-fg' : 'text-danger-fg']}>
+    <LevelIcon level={problem.level} />
+    <IssueMessage issue={problem} />
+  </div>
 {/snippet}
 
-{#snippet note(problem: unknown)}{@render line(problem as Problem)}{/snippet}
+{#snippet note(problem: unknown)}{@render line(problem as Issue)}{/snippet}
 
-<div class="page-body flex min-h-0 flex-1 flex-col gap-3 pt-2.5">
+<div class="page-body flex min-h-0 flex-1 flex-col gap-3">
   {#if waits}
     <p class="text-sm text-fg-muted">Not checked</p>
   {/if}

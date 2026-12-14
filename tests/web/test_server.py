@@ -15,17 +15,21 @@ from urllib.parse import quote, urlsplit
 from uuid import uuid4
 
 import pytest
+from pydantic import JsonValue
 from starlette.applications import Starlette
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
+from vxl_core.acquisition import Acquisition, Image, Operator, Visit
+from vxl_core.storage import StorageSpec
 from vxlib.vector import Transform, Vec3D
 
-from vxl.records import Acquisition, Image, Operator, Records, Visit
-from vxl.storage import StorageSpec
-from vxl.web.feed import FEED_CLOSED, FeedPublisher, FrameMessage, StateMessage, feed_routes
+from vxl.lab import LabRecords
+from vxl.settings import LabSettings, StationSettings, VoxelSettings
+from vxl.station.records import StationRecords
+from vxl.web.feed import FEED_CLOSED, FeedFrame, FeedMessage, FeedPublisher, feed_routes, unpack_frames
 from vxl.web.listener import Listener
-from vxl.web.server import STATION_OFFLINE, Server
+from vxl.web.server import Server
 from vxl.web.transport import Connection, ConnectionClosedError, WebSocketTransport
 
 from .support import state_messages
@@ -38,6 +42,14 @@ _TRANSFORM = Transform(
 
 
 _WS = WebSocketTransport()
+_ID = "a123456789abcdefghjkmnpqrs"
+_SETTINGS = VoxelSettings(id=_ID, lab=LabSettings(), station=StationSettings(name="bench 2"))
+
+
+def _server(stations: Path, station: str, *, data: Path | None = None, web: Path | None = None) -> Server:
+    """A server that runs its own lab in ``stations``, in front of the station service at ``station``."""
+    lab = LabRecords(stations / "lab.sqlite3")
+    return Server(_SETTINGS, lab=lab, stations=stations, station=station, data=data, web=web)
 
 
 @dataclass
@@ -45,7 +57,7 @@ class _Front:
     """A server in front of a small service: the service's publisher and records, and the server's address."""
 
     publisher: FeedPublisher
-    records: Records
+    records: StationRecords
     url: str
 
 
@@ -63,25 +75,21 @@ async def _echo(request: Request) -> JSONResponse:
 
 @pytest.fixture
 async def front(tmp_path: Path) -> AsyncIterator[_Front]:
-    publisher = FeedPublisher("stations.s")
+    publisher = FeedPublisher(f"stations.{_ID}")
     routes = [
-        *feed_routes(publisher, _WS, "/api/stations/s"),
-        Route("/api/stations/s/{path:path}", _echo, methods=["PATCH"]),
+        *feed_routes(publisher, _WS, f"/api/stations/{_ID}"),
+        Route(f"/api/stations/{_ID}/{{path:path}}", _echo, methods=["PATCH"]),
     ]
-    records = Records(tmp_path / "records.sqlite3", resolve_root=lambda _spec: tmp_path / "store")
+    records = StationRecords(tmp_path / _ID / "records.sqlite3", resolve_root=lambda _spec: tmp_path / "store")
     (tmp_path / "store").mkdir()
     (tmp_path / "web").mkdir()
     (tmp_path / "web" / "index.html").write_text("<html>the app</html>")
     (tmp_path / "web" / "app.js").write_text("run()")
     async with Listener(Starlette(routes=routes)) as upstream:
-        server = Server(
-            f"http://127.0.0.1:{upstream.port}/api/stations/s",
-            records=records.path,
-            data=tmp_path / "store",
-            web=tmp_path / "web",
-        )
+        station = f"http://127.0.0.1:{upstream.port}/api/stations/{_ID}"
+        server = _server(tmp_path, station, data=tmp_path / "store", web=tmp_path / "web")
         async with server, Listener(server.app) as listener:
-            await (await _open(f"http://127.0.0.1:{listener.port}/api/stations/s/feed/state"))[0].close()
+            await (await _open(f"http://127.0.0.1:{listener.port}/api/stations/{_ID}/feed/state"))[0].close()
             yield _Front(publisher, records, f"http://127.0.0.1:{listener.port}")
 
 
@@ -106,16 +114,16 @@ async def call(
 @pytest.mark.slow
 async def test_a_reader_gets_the_feed_of_the_service_with_its_own_cursors(front: _Front) -> None:
     front.publisher.publish({"status": "idle"})
-    async with asyncio.timeout(10), aclosing(state_messages(f"{front.url}/api/stations/s")) as messages:
+    async with asyncio.timeout(10), aclosing(state_messages(f"{front.url}/api/stations/{_ID}")) as messages:
         kept = await anext(messages)
-        while "stations.s.status" not in kept.topics:  # a reader can be there before the service's first message
+        while f"stations.{_ID}.status" not in kept.topics:  # a reader can be there before the service's first message
             kept = kept.merge(await anext(messages))
         front.publisher.publish({"status": "active"})
         change = await anext(messages)
 
     assert kept.full
-    assert kept.topics == {"stations.s.status": "idle"}
-    assert (change.full, change.topics) == (False, {"stations.s.status": "active"})
+    assert kept.topics == {f"stations.{_ID}.status": "idle"}
+    assert (change.full, change.topics) == (False, {f"stations.{_ID}.status": "active"})
     assert change.cursor == front.publisher.snapshot().cursor
 
 
@@ -123,15 +131,15 @@ async def test_a_reader_gets_the_feed_of_the_service_with_its_own_cursors(front:
 async def test_a_frame_passes_unopened_and_keeps_its_link_to_the_state(front: _Front) -> None:
     frame = bytes(range(256)) * 100
 
-    async def first_frame(reader: Connection) -> FrameMessage:
+    async def first_frame(reader: Connection) -> FeedMessage[FeedFrame]:
         """The first message with a frame: the first message of a reader is full, and may have none."""
         async for packet in reader:
-            if isinstance(packet, bytes) and (message := FrameMessage.from_packed(packet)).topics:
+            if isinstance(packet, bytes) and (message := unpack_frames(packet)).topics:
                 return message
         raise ConnectionClosedError
 
     async with asyncio.timeout(10):
-        reader = await _WS.connect(f"{front.url}/api/stations/s/feed/frames")
+        reader = await _WS.connect(f"{front.url}/api/stations/{_ID}/feed/frames")
         reading = asyncio.create_task(first_frame(reader))
         while not reading.done():  # the reader connects through the server, so send until a frame arrives
             front.publisher.publish_frame("instrument.frames.camera.overview", frame, None)
@@ -140,7 +148,7 @@ async def test_a_frame_passes_unopened_and_keeps_its_link_to_the_state(front: _F
         await reader.close()
 
     ((topic, value),) = message.topics.items()
-    assert topic == "stations.s.instrument.frames.camera.overview"
+    assert topic == f"stations.{_ID}.instrument.frames.camera.overview"
     assert value is not None
     assert value.frame == frame
     assert value.state == front.publisher.snapshot().cursor
@@ -149,7 +157,7 @@ async def test_a_frame_passes_unopened_and_keeps_its_link_to_the_state(front: _F
 @pytest.mark.slow
 async def test_a_command_reaches_the_service_and_its_answer_comes_back_unchanged(front: _Front) -> None:
     status, headers, content = await call(
-        f"{front.url}/api/stations/s/instrument/state/plan/t%2F1?dry=1",
+        f"{front.url}/api/stations/{_ID}/instrument/state/plan/t%2F1?dry=1",
         "PATCH",
         b'{"label": "x"}',
         {"If-Match": '"v0"'},
@@ -159,7 +167,7 @@ async def test_a_command_reaches_the_service_and_its_answer_comes_back_unchanged
     assert (headers["etag"], headers["vxl-feed-cursor"]) == ('"v1"', '"a:1"')
     assert json.loads(content) == {
         "method": "PATCH",
-        "path": "/api/stations/s/instrument/state/plan/t%2F1",
+        "path": f"/api/stations/{_ID}/instrument/state/plan/t%2F1",
         "query": "dry=1",
         "body": '{"label": "x"}',
         "if_match": '"v0"',
@@ -167,19 +175,28 @@ async def test_a_command_reaches_the_service_and_its_answer_comes_back_unchanged
 
 
 @pytest.mark.slow
-async def test_a_service_that_does_not_answer_gives_a_502_problem() -> None:
+async def test_a_method_that_the_service_does_not_take_keeps_its_allow_header(front: _Front) -> None:
+    status, headers, _ = await call(f"{front.url}/api/stations/{_ID}/instrument/state/plan/t1", "DELETE", None, {})
+
+    assert (status, headers["allow"]) == (405, "PATCH")
+
+
+@pytest.mark.slow
+async def test_a_service_that_does_not_answer_gives_a_502_problem(tmp_path: Path) -> None:
     with socket.socket() as free:
         free.bind(("127.0.0.1", 0))
         port = free.getsockname()[1]
-    server = Server(f"http://127.0.0.1:{port}/api/stations/s")
+    server = _server(tmp_path, f"http://127.0.0.1:{port}/api/stations/{_ID}")
 
     async with server, Listener(server.app) as listener:
-        status, headers, content = await call(f"http://127.0.0.1:{listener.port}/api/stations/s/session:open", "POST")
+        status, headers, content = await call(
+            f"http://127.0.0.1:{listener.port}/api/stations/{_ID}/session:open", "POST"
+        )
 
     assert status == 502
     assert headers["content-type"] == "application/problem+json"
     assert json.loads(content)["status"] == 502
-    assert json.loads(content)["type"] == STATION_OFFLINE
+    assert json.loads(content)["errors"][0]["code"] == "uplink.station_offline"
 
 
 async def _open(url: str) -> tuple[Connection, str | bytes]:
@@ -210,47 +227,47 @@ async def _until_closed(connection: Connection) -> ConnectionClosedError:
 
 
 @pytest.mark.slow
-async def test_a_window_sees_the_station_go_offline_and_starts_over_when_it_is_back() -> None:
-    publisher = FeedPublisher("stations.s")
-    publisher.publish({"station": {"id": "s", "name": "bench 2"}})
-    feed = Starlette(routes=feed_routes(publisher, _WS, "/api/stations/s"))
+async def test_a_window_sees_the_station_go_offline_and_starts_over_when_it_is_back(tmp_path: Path) -> None:
+    publisher = FeedPublisher(f"stations.{_ID}")
+    publisher.publish({"station": {"id": _ID, "name": "bench 2"}})
+    feed = Starlette(routes=feed_routes(publisher, _WS, f"/api/stations/{_ID}"))
 
     async with asyncio.timeout(20), Listener(feed) as service:
-        server = Server(f"http://127.0.0.1:{service.port}/api/stations/s")
+        server = _server(tmp_path, f"http://127.0.0.1:{service.port}/api/stations/{_ID}")
         async with server, Listener(server.app) as listener:
             base = f"http://127.0.0.1:{listener.port}/api"
-            window, _ = await _open(f"{base}/stations/s/feed/state")
+            window, _ = await _open(f"{base}/stations/{_ID}/feed/state")
             online = json.loads((await call(f"{base}/stations"))[2])
             await service.__aexit__(None, None, None)  # the service stops
             closed = await _until_closed(window)
-            refused = await _refusal(f"{base}/stations/s/feed/frames")
+            refused = await _refusal(f"{base}/stations/{_ID}/feed/frames")
             answers = await call(base)
             offline = json.loads((await call(f"{base}/stations"))[2])
             publisher.replace({"status": "idle"})  # the service is back, with a new stream
             async with Listener(feed, port=service.port):
-                window, data = await _open(f"{base}/stations/s/feed/state")
+                window, data = await _open(f"{base}/stations/{_ID}/feed/state")
                 await window.close()
-    back = StateMessage.model_validate_json(data)
+    back = FeedMessage[JsonValue].model_validate_json(data)
 
     assert closed.code == refused.code == FEED_CLOSED
     assert answers[0] == 200
-    assert online == {"items": [{"id": "s", "name": "bench 2", "online": True}]}
-    assert offline == {"items": [{"id": "s", "name": "bench 2", "online": False}]}
-    assert (back.full, back.topics) == (True, {"stations.s.status": "idle"})
+    assert online == {"items": [{"id": _ID, "name": "bench 2", "online": True}]}
+    assert offline == {"items": [{"id": _ID, "name": "bench 2", "online": False}]}
+    assert (back.full, back.topics) == (True, {f"stations.{_ID}.status": "idle"})
 
 
 @pytest.mark.parametrize("upstream", ["http://127.0.0.1:5600", "http://127.0.0.1:5600/stations/s"])
-def test_an_upstream_that_is_no_path_under_api_is_refused(upstream: str) -> None:
+def test_an_upstream_that_is_no_path_under_api_is_refused(upstream: str, tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="no address of a station service"):
-        Server(upstream)
+        _server(tmp_path, upstream)
 
 
 @pytest.mark.slow
 async def test_a_data_folder_that_does_not_exist_yet_answers_404(tmp_path: Path) -> None:
-    server = Server("http://127.0.0.1:9/api/stations/s", data=tmp_path / "later")
+    server = _server(tmp_path, f"http://127.0.0.1:9/api/stations/{_ID}", data=tmp_path / "later")
 
     async with server, Listener(server.app) as listener:
-        status, headers, _ = await call(f"http://127.0.0.1:{listener.port}/api/stations/s/data/image.bin")
+        status, headers, _ = await call(f"http://127.0.0.1:{listener.port}/api/stations/{_ID}/data/image.bin")
 
     assert (status, headers["content-type"]) == (404, "application/problem+json")
 
@@ -258,7 +275,7 @@ async def test_a_data_folder_that_does_not_exist_yet_answers_404(tmp_path: Path)
 def _acquisition(created_at: dt.datetime, instrument: str = "bench") -> Acquisition:
     return Acquisition(
         id=uuid4(),
-        operator=Operator(id="local:ana", name="ana"),
+        operator=Operator(id="computer:ana", name="ana"),
         host="rig",
         created_at=created_at,
         storage=StorageSpec(),
@@ -276,7 +293,7 @@ async def test_the_history_gives_the_stored_acquisitions_and_log_lines(front: _F
     line = await front.records.logs.append(
         emitted_at=dt.datetime.now(tz=dt.UTC), level=30, logger="tests.server", message="the laser is warm"
     )
-    station = f"{front.url}/api/stations/s"
+    station = f"{front.url}/api/stations/{_ID}"
 
     listed = await call(f"{station}/acquisitions")
     none = await call(f"{station}/acquisitions?status=completed")
@@ -306,7 +323,12 @@ async def test_the_history_gives_the_stored_acquisitions_and_log_lines(front: _F
     }
     assert json.loads(none[2]) == {"items": [], "next_cursor": None}
     assert json.loads(one[2]) == acquisition.for_readers()
-    assert json.loads(lines[2]) == {"items": [line.model_dump(mode="json")], "next_after_seq": None}
+    assert json.loads(lines[2]) == {
+        "kind": "page",
+        "table": "logs",
+        "items": [line.model_dump(mode="json")],
+        "next_after_seq": None,
+    }
 
 
 @pytest.mark.slow
@@ -316,7 +338,7 @@ async def test_the_acquisitions_come_in_pages_newest_first_and_by_instrument(fro
     other = _acquisition(start, instrument="other")
     for acquisition in (*made, other):
         await front.records.acquisitions.save(acquisition, write_file=False)
-    listing = f"{front.url}/api/stations/s/acquisitions?instrument=bench&limit=2"
+    listing = f"{front.url}/api/stations/{_ID}/acquisitions?instrument=bench&limit=2"
 
     seen: list[str] = []
     cursor: str | None = ""
@@ -347,21 +369,18 @@ async def test_the_web_app_is_served_and_its_own_routes_get_the_index_page(front
 
 
 @pytest.mark.slow
-def test_the_server_imports_the_shared_web_files_and_nothing_else_of_vxl() -> None:
-    code = "import sys, vxl.web.server; print(*sorted(m for m in sys.modules if m.split('.')[0] == 'vxl'))"
+def test_the_server_loads_no_instrument_and_no_device_driver() -> None:
+    code = "import sys, vxl.web.server; print(*sorted(sys.modules))"
 
     loaded = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True).stdout.split()
 
-    assert loaded
-    assert set(loaded) == {
-        "vxl",
-        "vxl.web",
-        "vxl.web.feed",
-        "vxl.web.listener",
-        "vxl.web.problems",
-        "vxl.web.server",
-        "vxl.web.transport",
-        "vxl.web.transport._base",
-        "vxl.web.transport._memory",
-        "vxl.web.transport._websocket",
-    }
+    assert "vxl.web.server" in loaded
+    instrument = (
+        "vxl_core.instrument",
+        "vxl.station.station",
+        "vxl.web.station",
+        "vxl_core.devices.",
+        "vxl_spim",
+        "vxl_drivers",
+    )
+    assert [name for name in loaded if name.startswith(instrument) and name != "vxl_core.devices.base"] == []

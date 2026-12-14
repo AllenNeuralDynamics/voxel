@@ -15,11 +15,10 @@
   let { tile, plan, visit = null, x, y, width, height }: Props = $props();
 
   let box = $state<HTMLDivElement>();
-  const numbers = $derived(tile.volumes.map((index) => index + 1));
   const run = $derived(
-    numbers.length > 1 && numbers.at(-1)! - numbers[0] === numbers.length - 1
-      ? `${numbers[0]}–${numbers.at(-1)}`
-      : numbers.join(', ')
+    tile.volumes.length > 1 && tile.volumes.at(-1)! - tile.volumes[0] === tile.volumes.length - 1
+      ? `${tile.volumes[0]}–${tile.volumes.at(-1)}`
+      : tile.volumes.join(', ')
   );
   const profiles = $derived([...new Set(tile.volumes.map((index) => plan.volumes[index]?.profile))].join(', '));
   const status = $derived(
@@ -44,7 +43,7 @@
 >
   <p class="mb-1 text-fg">{tile.task}</p>
   <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5">
-    <dt class="text-fg-muted">{numbers.length === 1 ? 'Volume' : 'Volumes'}</dt>
+    <dt class="text-fg-muted">{tile.volumes.length === 1 ? 'Volume' : 'Volumes'}</dt>
     <dd class="tabular-nums">{run}</dd>
     <dt class="text-fg-muted">{profiles.includes(',') ? 'Profiles' : 'Profile'}</dt>
     <dd>{profiles}</dd>

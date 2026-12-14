@@ -2,7 +2,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from vxl_drivers.tigerhub.model import Request
-from vxl_drivers.tigerhub.protocol.linefmt import _fmt_kv, _line
+from vxl_drivers.tigerhub.protocol.linefmt import fmt_kv, line
 from vxl_drivers.tigerhub.protocol.replies import ack
 
 KV = Mapping[str, Any]
@@ -18,4 +18,4 @@ class CardAssistOp:  # "CCA"
     @staticmethod
     def request(q: AddrKV) -> Request[None]:
         addr, kv = q
-        return Request(payload=_line("CCA", _fmt_kv(kv), addr), decode=ack("CCA"))
+        return Request(payload=line("CCA", fmt_kv(kv), addr), decode=ack("CCA"))

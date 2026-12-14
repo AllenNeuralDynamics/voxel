@@ -9,7 +9,7 @@ from pydantic import BaseModel
 if TYPE_CHECKING:
     from .device import Device
 
-from rigup.interface import Operation, OperationParamsError, StreamTier, bind_operations, describe_properties
+from rigup.interface import Operation, StreamTier, bind_operations, describe_properties
 
 from ._checks import check_device_class, check_pairing
 from ._loop import claim
@@ -112,18 +112,14 @@ class DeviceController[D: "Device"]:
 
     async def execute(self, operation: str, *args: Any, **kwargs: Any) -> Result:
         if operation not in self._operations:
-            return Result.err(f"Unknown operation: {operation}")
+            return Result.err(AttributeError(f"Unknown operation: {operation}"))
 
         cmd = self._operations[operation]
         self.log.debug("operation %s", operation, extra={"action": "cmd.execute", "target": operation})
         try:
             return Result.ok(await self._call(operation, cmd, *args, **kwargs))
-        except OperationParamsError as e:
-            self.log.warning("%s", e, extra={"action": "cmd.refused", "target": operation})
-            return Result.err(str(e))
-        except Exception as e:
-            self.log.exception("operation %s failed", operation, extra={"action": "cmd.fail", "target": operation})
-            return Result.err(str(e))
+        except Exception as e:  # the caller gets it, and handles it 1 time
+            return Result.err(e)
 
     async def execute_many(self, operations: list[OperationRequest]) -> Results:
         """Run the operations in order, keying each result as ``"{index}:{operation}"``."""
@@ -139,7 +135,7 @@ class DeviceController[D: "Device"]:
         asked = [name for name in names if name not in self._facts]
 
         def _get() -> dict[str, Result]:
-            unknown = {name: Result.err(f"Unknown property: {name}") for name in asked}
+            unknown = {name: Result.err(AttributeError(f"Unknown property: {name}")) for name in asked}
             return unknown | {name: self._access_prop(name) for name in asked if name in self._interface.props}
 
         read = await self._run(_get) if asked else {}
@@ -156,9 +152,8 @@ class DeviceController[D: "Device"]:
             for name, value in props.items():
                 info = self._interface.props.get(name)
                 if info is None or info.access != "rw":
-                    results[name] = Result.err(
-                        f"Unknown property: {name}" if info is None else f"Read-only property: {name}"
-                    )
+                    refused = f"Unknown property: {name}" if info is None else f"Read-only property: {name}"
+                    results[name] = Result.err(AttributeError(refused))
                     continue
                 results[name] = self._access_prop(name, value)
             return PropResults(results=results)
@@ -173,7 +168,7 @@ class DeviceController[D: "Device"]:
                 setattr(target, name, value)
             return Result.ok(PropModel.from_value(getattr(target, name)))
         except Exception as e:
-            return Result.err(str(e))
+            return Result.err(e)
 
     async def publish(self, topic: str, data: bytes) -> None:
         """Publish raw bytes to ``topic``; does nothing until a bytes publisher is set."""

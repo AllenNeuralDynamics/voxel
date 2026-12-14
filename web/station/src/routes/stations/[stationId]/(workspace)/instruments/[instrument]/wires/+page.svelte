@@ -5,6 +5,7 @@
   import type { CycleView } from '$lib/core/signals';
   import type { Wire } from '$lib/core/wires';
   import { type FlowEdge, type FlowLook, FlowMap } from '$lib/features/devices/flow-map';
+  import FactTable from '$lib/ui/FactTable.svelte';
   import { Prefs } from '$lib/ui/prefs';
   import { ObjectView, Section } from '@voxel/kit';
   import { displayName } from '@voxel/kit/format';
@@ -231,7 +232,7 @@
     </div>
   {/snippet}
   {#snippet inspector()}
-    <div class="page-body h-full pt-3 pb-3">
+    <div class="page-body h-full pb-3">
       {#if picked}
         {@const config = picked.config}
         <Section heading={picked.name} class="min-h-full [&>div]:flex-1">
@@ -239,60 +240,48 @@
           <div
             class="grid flex-1 auto-rows-[1fr] grid-cols-[repeat(auto-fit,minmax(min(100%,28rem),1fr))] grid-rows-[auto] gap-3"
           >
-            <div class="table-labels max-h-[16rem] min-h-fit min-w-0 frame-tinted">
-              <table class="table-lined table-fixed">
-                <tbody>
-                  <tr><td>From</td><td>{picked.from.device}/{picked.from.pin}</td></tr>
-                  <tr>
-                    <td>To</td>
-                    <td>{picked.to.map((port) => `${port.device}/${port.pin}`).join(', ')}</td>
-                  </tr>
-                  {#if config.kind === 'analog'}
-                    <tr><td>Unit</td><td>{config.unit}</td></tr>
-                    <tr><td>Park</td><td>{config.park}</td></tr>
-                    {#if Object.keys(config.limits).length > 0}
-                      <tr
-                        ><td>Limits</td><td
-                          ><ObjectView
-                            data={config.limits}
-                            expandDepth={0}
-                            class="bg-transparent py-0 shadow-none"
-                          /></td
-                        ></tr
+            <FactTable class="max-h-[16rem] min-h-fit min-w-0">
+              <tr><td>From</td><td>{picked.from.device}/{picked.from.pin}</td></tr>
+              <tr>
+                <td>To</td>
+                <td>{picked.to.map((port) => `${port.device}/${port.pin}`).join(', ')}</td>
+              </tr>
+              {#if config.kind === 'analog'}
+                <tr><td>Unit</td><td>{config.unit}</td></tr>
+                <tr><td>Park</td><td>{config.park}</td></tr>
+                {#if Object.keys(config.limits).length > 0}
+                  <tr
+                    ><td>Limits</td><td
+                      ><ObjectView data={config.limits} expandDepth={0} class="bg-transparent py-0 shadow-none" /></td
+                    ></tr
+                  >
+                {/if}
+                {#if Object.keys(config.scales).length > 0}
+                  <tr
+                    ><td>Scales</td><td
+                      ><ObjectView data={config.scales} expandDepth={0} class="bg-transparent py-0 shadow-none" /></td
+                    ></tr
+                  >
+                {/if}
+              {/if}
+              <tr>
+                <td>Played by</td>
+                <td>
+                  {#each played as profile (profile.id)}
+                    <div>
+                      <a
+                        class="hover:underline"
+                        href={selection.href(instrument?.name ?? '', `profiles/${encodeURIComponent(profile.id)}`)}
+                        >{profile.label}</a
                       >
-                    {/if}
-                    {#if Object.keys(config.scales).length > 0}
-                      <tr
-                        ><td>Scales</td><td
-                          ><ObjectView
-                            data={config.scales}
-                            expandDepth={0}
-                            class="bg-transparent py-0 shadow-none"
-                          /></td
-                        ></tr
-                      >
-                    {/if}
-                  {/if}
-                  <tr>
-                    <td>Played by</td>
-                    <td>
-                      {#each played as profile (profile.id)}
-                        <div>
-                          <a
-                            class="hover:underline"
-                            href={selection.href(instrument?.name ?? '', `profiles/${encodeURIComponent(profile.id)}`)}
-                            >{profile.label}</a
-                          >
-                          <span class="ml-1 text-fg-muted">{profile.kind}</span>
-                        </div>
-                      {:else}
-                        <span class="text-fg-muted">No profile</span>
-                      {/each}
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
+                      <span class="ml-1 text-fg-muted">{profile.kind}</span>
+                    </div>
+                  {:else}
+                    <span class="text-fg-muted">No profile</span>
+                  {/each}
+                </td>
+              </tr>
+            </FactTable>
             <div class="flex max-h-[16rem] min-h-[8rem] min-w-0 flex-col frame-tinted p-2 text-xs text-fg-muted">
               {#if trace}
                 <div class="flex justify-between font-mono">

@@ -3,7 +3,8 @@
   import { page } from '$app/state';
   import { getInstrumentSelection, getVoxelStation } from '$lib/context.svelte';
   import type { AcquisitionStatus, AcquisitionSummary } from '$lib/core/records';
-  import { STATUS_TONES } from '$lib/ui/levels';
+  import StatusLabel from '$lib/ui/StatusLabel.svelte';
+  import { date, shortTime } from '$lib/ui/time';
   import { Button, Select } from '@voxel/kit';
   import { reportFailure } from '@voxel/kit/failures';
   import { displayName } from '@voxel/kit/format';
@@ -78,7 +79,7 @@
     const days = Math.round((today.setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / 86_400_000);
     if (days === 0) return 'Today';
     if (days === 1) return 'Yesterday';
-    return at.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+    return date(at);
   };
   const groups = $derived(
     [...new Set(items.map((item) => dayOf(item.created_at)))].map((day) => ({
@@ -99,7 +100,7 @@
     <nav
       aria-label="Acquisitions"
       class={[
-        'page-body min-h-0 border-line-faint pt-3',
+        'page-body min-h-0 border-line-faint',
         !empty && '@[59rem]/history:border-r',
         picked !== undefined && 'hidden @[59rem]/history:block'
       ]}
@@ -136,13 +137,8 @@
                   here && 'bg-element-selected hover:bg-element-selected'
                 ]}
               >
-                <time class="tabular-nums" datetime={item.created_at}
-                  >{new Date(item.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time
-                >
-                <span class="flex items-center gap-1.5 text-sm text-fg-muted">
-                  <span class={['size-2 rounded-full', STATUS_TONES[item.status]]} aria-hidden="true"></span>
-                  {displayName(item.status)}
-                </span>
+                <time class="tabular-nums" datetime={item.created_at}>{shortTime(new Date(item.created_at))}</time>
+                <span class="text-sm text-fg-muted"><StatusLabel value={item.status} /></span>
                 <span class="col-span-full truncate text-sm text-fg-muted">
                   {item.tasks?.join(', ') ?? ''}
                 </span>

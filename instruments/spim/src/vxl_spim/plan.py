@@ -9,16 +9,16 @@ from dataclasses import dataclass
 from typing import Literal, Self
 
 from pydantic import TypeAdapter
+from vxl_core.devices.axes.continuous.base import AxisResolution
+from vxl_core.devices.base import DeviceId
+from vxl_core.devices.camera import AreaROI, CameraSensor
+from vxl_core.devices.camera.base import ImageSpec
+from vxl_core.instrument.geometry import AxisRun, camera_frame
+from vxl_core.instrument.state import ProfileId, StageFollowRule, TaskId
+from vxl_core.optics import AxisPosition, SpecimenAxis
+from vxlib.issues import Problem
 from vxlib.schema import FrozenModel
 from vxlib.vector import Span, Transform, Vec3D
-
-from vxl.devices.axes.continuous.base import AxisResolution
-from vxl.devices.base import DeviceId
-from vxl.devices.camera import AreaROI, CameraSensor
-from vxl.devices.camera.base import ImageSpec
-from vxl.instrument.geometry import AxisRun, camera_frame
-from vxl.instrument.state import ProfileId, StageFollowRule, TaskId
-from vxl.optics import AxisPosition, SpecimenAxis
 
 from .codes import SPIMIssueCode
 from .config import SPIMConfig, SPIMProfile
@@ -111,33 +111,23 @@ class PlannedTask(FrozenModel):
     stops: list[Stop]
 
 
-class Unplanned(FrozenModel):
-    """Why a task has no plan. The code is ``task.plan.sensor_missing`` while a camera of the task has not reported its
-    sensor, ``task.plan.resolution_missing`` while a stage axis has not reported its resolution, and
-    ``task.plan.failed`` for any other reason."""
-
-    code: Literal[
-        SPIMIssueCode.TASK_PLAN_SENSOR_MISSING,
-        SPIMIssueCode.TASK_PLAN_RESOLUTION_MISSING,
-        SPIMIssueCode.TASK_PLAN_FAILED,
-    ]
-    msg: str
-
-
 @dataclass(frozen=True)
 class TaskPlans:
     """The plan of every task, from 1 state and the sensors that the cameras reported: the footprints that the plans
-    name, each task's plan or the reason it has none, and the volumes of the planned tasks in the order they run."""
+    name, each task's plan or the problem that it has none, and the volumes of the planned tasks in the order they
+    run. The problem's code is ``task.plan.sensor_missing`` while a camera of the task has not reported its sensor,
+    ``task.plan.resolution_missing`` while a stage axis has not reported its resolution, and ``task.plan.failed`` for
+    any other reason, with the error as its cause."""
 
     footprints: dict[FootprintId, Footprint]
-    tasks: dict[TaskId, PlannedTask | Unplanned]
+    tasks: dict[TaskId, PlannedTask | Problem]
     volumes: tuple[Volume, ...]
 
     @property
     def fingerprint(self) -> str | None:
         """12 hex characters of the SHA-256 of the volumes as JSON with sorted keys; ``None`` while a task has no
         plan. The same volumes always give the same fingerprint."""
-        if any(isinstance(planned, Unplanned) for planned in self.tasks.values()):
+        if any(isinstance(planned, Problem) for planned in self.tasks.values()):
             return None
         data = TypeAdapter(list[Volume]).dump_python(list(self.volumes), mode="json")
         text = json.dumps(data, sort_keys=True, separators=(",", ":"))
@@ -177,26 +167,28 @@ class Planner:
         """Keep successful tasks in run order. A missing stage resolution blocks all tasks, while a missing sensor
         blocks only tasks that use its camera."""
         footprints: dict[FootprintId, Footprint] = {}
-        tasks: dict[TaskId, PlannedTask | Unplanned] = {}
+        tasks: dict[TaskId, PlannedTask | Problem] = {}
         volumes: list[Volume] = []
         stage = self._config.stage
         unreported = sorted(stage.device(axis) for axis in stage.axes() if axis not in self._resolutions)
-        for task in self._state.plan:
+        for index, task in enumerate(self._state.plan):
+            where = ("plan", index)
             if unreported:
                 msg = f"{', '.join(unreported)} {'has' if len(unreported) == 1 else 'have'} not reported a resolution."
-                tasks[task.id] = Unplanned(code=SPIMIssueCode.TASK_PLAN_RESOLUTION_MISSING, msg=msg)
+                tasks[task.id] = Problem(code=SPIMIssueCode.TASK_PLAN_RESOLUTION_MISSING, msg=msg, loc=where)
                 continue
             cameras = {c for p in task.profiles for c in self._state.profiles[p].lights()}
             if missing := sorted(cameras - self._sensors.keys()):
                 msg = f"{', '.join(missing)} {'has' if len(missing) == 1 else 'have'} not reported a sensor."
-                tasks[task.id] = Unplanned(code=SPIMIssueCode.TASK_PLAN_SENSOR_MISSING, msg=msg)
+                tasks[task.id] = Problem(code=SPIMIssueCode.TASK_PLAN_SENSOR_MISSING, msg=msg, loc=where)
                 continue
             found: dict[FootprintId, Footprint] = {}
             try:
                 planned = self._plan_task(task, found)
                 task_volumes = self._volumes(task, planned, found)
-            except Exception as error:
-                tasks[task.id] = Unplanned(code=SPIMIssueCode.TASK_PLAN_FAILED, msg=str(error) or type(error).__name__)
+            except Exception as error:  # any error of 1 task leaves the other tasks planned
+                msg = f"Voxel cannot plan task {task.id}."
+                tasks[task.id] = Problem.from_error(error, code=SPIMIssueCode.TASK_PLAN_FAILED, msg=msg, loc=where)
                 continue
             footprints.update(found)
             tasks[task.id] = planned
@@ -491,7 +483,6 @@ __all__ = [
     "PlannedTask",
     "Planner",
     "TaskPlans",
-    "Unplanned",
     "Volume",
     "Zone",
 ]

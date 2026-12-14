@@ -1,5 +1,5 @@
 """What the SPIM microscope adds to every instrument: spacing and writer settings, camera regions, the preview, and
-its live frames. What every instrument does is tested in ``tests/station/test_instrument.py``."""
+its live frames. What every instrument does is tested in ``core/tests/instrument/test_instrument.py``."""
 
 import asyncio
 import copy
@@ -10,27 +10,26 @@ from typing import Any
 import pytest
 from ome_zarr_writer import WriterSettings
 from pydantic import BaseModel
+from vxl_core.devices.camera import AreaROI
+from vxl_core.errors import RejectedError, StartupError
+from vxl_core.instrument.folder import InstrumentFolder
+from vxl_core.live import LiveSourceEmission, LiveStreamEnded, LiveViewport, live_source_header
+from vxl_core.machine import Machine, MachineSettings
 from vxl_spim.config import SPIMProfile
 from vxl_spim.instrument import Microscope
 from vxl_spim.state import SPIMProfileFields, WriterFields
 from vxl_spim.task import SPIMTask, SPIMTaskFields
 
-from vxl.devices.camera import AreaROI
-from vxl.errors import RejectedError, StartupError
-from vxl.instrument.folder import InstrumentFolder
-from vxl.live import LiveSourceEmission, LiveStreamEnded, LiveViewport, live_source_header
-from vxl.records import Records
-from vxl.settings import MachineSettings
-from vxl.system import System
+from vxl.station.records import StationRecords
 
 from .support import objective_turret, simulated, template, two_cameras
 
 
 def _microscope(config_data: dict[str, Any], tmp_path: Path) -> Microscope:
     folder = InstrumentFolder.create(template(config_data), "left", tmp_path)
-    records = Records(tmp_path / "records.sqlite3", resolve_root=lambda _spec: tmp_path)
-    system = System(MachineSettings(store=tmp_path / "data", scratch=tmp_path / "scratch", max_ram_fraction=0.1))
-    return Microscope(folder, records=records, system=system)
+    records = StationRecords(tmp_path / "records.sqlite3", resolve_root=lambda _spec: tmp_path)
+    machine = Machine(MachineSettings(store=tmp_path / "data", scratch=tmp_path / "scratch", max_ram_fraction=0.1))
+    return Microscope(folder, recorder=records, machine=machine)
 
 
 @pytest.fixture
@@ -183,7 +182,7 @@ async def test_each_profile_keeps_its_preview_channels(config_data: dict[str, An
 
 async def test_a_line_camera_stops_the_opening(config_data: dict[str, Any], tmp_path: Path) -> None:
     data = simulated(config_data)
-    data["devices"]["camera"] = {"target": "vxl.devices.camera.line.LineCamera"}
+    data["devices"]["camera"] = {"target": "vxl_core.devices.camera.line.LineCamera"}
     del data["autosave"]["camera"]  # a line camera has no exposure to save yet
     microscope = _microscope(data, tmp_path)
     with pytest.raises(StartupError) as caught:

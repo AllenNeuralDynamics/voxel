@@ -1,6 +1,6 @@
 import { SvelteMap } from 'svelte/reactivity';
 
-import type { StateMessage } from './client.svelte';
+import type { FeedMessage } from './client.svelte';
 
 /** Reactive feed values. Reading a topic tracks that key. */
 export class Topics {
@@ -41,7 +41,7 @@ export class Topics {
   }
 
   /** Message keys are absolute even on a scoped view. Null deletes a topic. A full message replaces the whole map. */
-  apply(message: StateMessage): void {
+  apply(message: FeedMessage<unknown>): void {
     if (message.full) {
       for (const key of this.#cells.keys()) {
         if (!Object.hasOwn(message.topics, key)) this.#cells.delete(key);

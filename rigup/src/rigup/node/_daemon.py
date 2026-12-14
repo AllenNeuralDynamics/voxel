@@ -138,9 +138,6 @@ class NodeDaemon:
             built_interfaces[device_id] = controller.interface
             self._log.info("Built device %s (%s)", device_id, controller.device.__class__.__name__)
 
-        for device_id, err in errors.items():
-            self._log.error("Failed to build %s: %s", device_id, err.msg)
-
         return BuildDevicesResponse(built=built_interfaces, errors=errors)
 
     def _make_typed_publisher(self, device_id: str) -> PublishTypedFn:
@@ -171,7 +168,7 @@ class NodeDaemon:
         return Empty()
 
     async def _close_all_controllers(self) -> None:
-        await close_each(self._controllers, self._close_controller, self._log)
+        await close_each(self._controllers, self._close_controller)
 
     def _get_controller(self, device_id: str) -> DeviceController:
         controller = self._controllers.get(device_id)

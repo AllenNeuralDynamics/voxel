@@ -93,7 +93,7 @@ def new_id() -> str:
 
 def error_message(error: ErrorDetails) -> str:
     """The message of 1 pydantic error, with a missing tag of a tagged union said plainly, and the message of a
-    validator's ``ValueError`` without pydantic's "Value error, " in front, starting with a capital letter.
+    validator's ``ValueError`` as it is written, without pydantic's "Value error, " in front.
 
     Pydantic's own message for a missing tag names only the field, such as "Unable to extract tag using
     discriminator 'kind'".
@@ -101,8 +101,7 @@ def error_message(error: ErrorDetails) -> str:
     if error["type"] == "union_tag_not_found":
         return f"Write {error.get('ctx', {}).get('discriminator', 'the tag')}: it picks 1 of the choices here"
     if error["type"] == "value_error" and (cause := error.get("ctx", {}).get("error")) is not None:
-        text = str(cause)
-        return text[:1].upper() + text[1:]
+        return str(cause)
     return error["msg"]
 
 

@@ -7,11 +7,11 @@ from typing import Any, ClassVar, Never
 
 from numpy.polynomial import Polynomial
 from rigup.interface import stream
+from vxl_core.devices.base import Pin
+from vxl_core.devices.light import ControlMode, Laser
 from vxlib.calibration import CalibrationModel, PiecewiseLinearCalibration, calibration_adapter
 from vxlib.vector import Span
 
-from vxl.devices.base import Pin
-from vxl.devices.light import ControlMode, Laser
 from vxl_drivers.lasers.oxxius.hub import Cmd, OxxiusError, OxxiusHub, Query
 
 

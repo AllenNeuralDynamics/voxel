@@ -5,13 +5,13 @@ from time import monotonic, sleep
 from typing import ClassVar
 
 from rigup.interface import fact, stream
+from vxl_core.devices.base import Pin
+from vxl_core.devices.light import ControlMode, Laser
 from vxlib.vector import Span
 
-from vxl.devices.base import Pin
-from vxl.devices.light import ControlMode, Laser
+from vxl_drivers.lasers import check_wavelength
 from vxl_drivers.lasers.skyra.hub import SkyraError, SkyraHub
 
-_WAVELENGTH_MATCH_NM = 5.0
 # Digital modulation sets its on-level as a current (#smc), so it waits for a measured current-to-power curve.
 # In analog mode, 1 V gives the line's rated power and the power setpoint has no effect.
 # Line 1 (DPL) moves to a different TEC3 temperature in modulation mode; let it settle before imaging.
@@ -73,8 +73,7 @@ class SkyraLaser(Laser):
 
     def _initialize(self) -> None:
         reported = self._hub.installed_lines[self._line]
-        if abs(reported - self._wavelength) > _WAVELENGTH_MATCH_NM:
-            raise ValueError(f"Skyra line {self._line} reports {reported} nm, but {self._wavelength} nm is configured")
+        check_wavelength(f"Skyra line {self._line}", reported, self._wavelength)
         with self._hub.transaction():
             self.off()
             self._write_control_mode("software")

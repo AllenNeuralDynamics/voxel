@@ -5,13 +5,9 @@ from typing import Annotated, TypedDict
 
 from ome_zarr_writer import Compression, DownscaleType, ScaleLevel, WriterSettings
 from pydantic import Field, PositiveFloat
+from vxl_core.instrument.config import InstrumentConfig, NotDefault
+from vxl_core.instrument.state import InstrumentState, ProfileFields, ProfileId, StageFollowRule
 from vxlib.issues import Problems
-
-from vxl.instrument.config import (
-    InstrumentConfig,
-    NotDefault,
-)
-from vxl.instrument.state import InstrumentState, ProfileFields, ProfileId, StageFollowRule
 
 from .codes import SPIMIssueCode
 from .config import SPIMConfig, SPIMProfile

@@ -6,15 +6,15 @@ from time import monotonic, sleep
 from typing import ClassVar, TypedDict
 
 from rigup.interface import fact, stream
+from vxl_core.devices.base import Pin
+from vxl_core.devices.light import ControlMode, Laser
 from vxlib.vector import Span
 
-from vxl.devices.base import Pin
-from vxl.devices.light import ControlMode, Laser
+from vxl_drivers.lasers import check_wavelength
 from vxl_drivers.lasers.obis.hub import ObisHub
 from vxl_drivers.lasers.obis.link import ObisError, ObisLink
 
 _CDRH_DELAY_S = 5.0
-_WAVELENGTH_MATCH_NM = 5.0
 # TODO: verify on real hardware that 5 V analog input means the laser's maximum power, not the setpoint.
 # TODO: verify on real hardware that an LX turns fully off when its digital input is low.
 _MODE_COMMANDS: dict[ControlMode, str] = {
@@ -91,8 +91,7 @@ class ObisLaser(Laser):
     def _initialize(self) -> None:
         with self._link.transaction():
             reported = self._link.number(self._syst("INF:WAV?"))
-            if abs(reported - self._wavelength) > _WAVELENGTH_MATCH_NM:
-                raise ValueError(f"OBIS reports {reported} nm, but {self._wavelength} nm is configured")
+            check_wavelength("OBIS", reported, self._wavelength)
             self._model = self._link.query(self._syst("INF:MOD?"))
             self._serial_number = self._link.query(self._syst("INF:SNUM?"))
             self.off()

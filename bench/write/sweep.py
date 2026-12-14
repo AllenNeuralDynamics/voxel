@@ -20,6 +20,7 @@ from itertools import product
 
 from ome_zarr_writer import Compression, DownscaleType, OMEZarrWriter
 from ome_zarr_writer.array import ArrayWriter
+from vxl_core.machine import load_voxel_env
 
 from bench.harness import Results, new_run_id
 from bench.write.constants import PACKAGES, RESULTS_PATH
@@ -33,7 +34,6 @@ from bench.write.run import (
     purge_target,
     run_combo,
 )
-from vxl.settings import load_voxel_env
 
 # Grid of what to vary. Values are the real types (enums, ints, floats). Cheap dims (target_shard_gb,
 # compression, downscale, mode, fps) vary freely with no ring rebuild; the expensive ones below trigger one.

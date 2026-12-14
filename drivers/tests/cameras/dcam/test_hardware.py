@@ -17,9 +17,8 @@ from typing import Any, cast
 import numpy as np
 import pytest
 from rigup.interface import properties_of
+from vxl_core.devices.camera import AreaROI, TriggerMode
 from vxl_drivers.cameras.dcam import HamamatsuCamera
-
-from vxl.devices.camera import AreaROI, TriggerMode
 
 SERIAL = os.environ.get("HAMAMATSU_SERIAL")
 pytestmark = [

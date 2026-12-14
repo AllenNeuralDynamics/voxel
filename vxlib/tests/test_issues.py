@@ -2,7 +2,7 @@ from typing import Self
 
 import pytest
 from pydantic import BaseModel, ValidationError, model_validator
-from vxlib.issues import Issue, IssueCode, Level, Problem, Problems
+from vxlib.issues import Issue, IssueCode, Level, Problem, Problems, RemoteError, describe_error, error_chain
 
 
 class _Code(IssueCode):
@@ -28,7 +28,10 @@ class _Rig(BaseModel, frozen=True):
             for device_id in device_ids:
                 if device_id in seen:
                     msg = f"'{device_id}' is also on node '{seen[device_id]}'"
-                    found.add(_Code.DUPLICATE_ID, msg, "nodes", node, device_id, detail=f"first on {seen[device_id]}")
+                    where = ("nodes", node, device_id)
+                    found.append(
+                        Problem(code=_Code.DUPLICATE_ID, msg=msg, loc=where, detail=f"first on {seen[device_id]}")
+                    )
                 seen[device_id] = node
         found.raise_if_any(type(self).__name__)
         return self
@@ -91,7 +94,7 @@ def test_under_puts_keys_in_front_of_each_place():
 
     assert [problem.loc for problem in found.under("state", 0)] == [("state", 0, "x"), ("state", 0)]
     assert found.codes() == ["a", "b"]
-    assert str(found) == "first; second"
+    assert str(found) == "first second"
 
 
 def test_assignments_names_each_missing_and_each_unexpected_key():
@@ -138,3 +141,49 @@ def test_warnings_alone_raise_nothing_and_never_join_the_raised_errors() -> None
         mixed.raise_if_any("Mixed")
 
     assert Problems.from_validation(caught.value).codes() == ["timeline.no_wires"]
+
+
+def _from[E: BaseException](error: E, cause: BaseException | None) -> E:
+    """``error`` as ``raise error from cause`` leaves it."""
+    error.__cause__ = cause
+    return error
+
+
+def _wrapped() -> ConnectionError:
+    return _from(ConnectionError("no answer on COM3"), TimeoutError())
+
+
+def test_the_chain_of_an_error_is_what_its_traceback_shows() -> None:
+    handled = RuntimeError("cleanup failed")
+    handled.__context__ = KeyError("x")  # what Python sets for a raise in an except, without from
+    hidden = _from(RuntimeError("not found"), None)
+    hidden.__context__ = KeyError("x")
+
+    assert describe_error(_wrapped()) == "ConnectionError: no answer on COM3: TimeoutError"
+    assert describe_error(handled) == "RuntimeError: cleanup failed: KeyError: 'x'"
+    assert describe_error(hidden) == "RuntimeError: not found"
+
+
+def test_a_remote_error_gives_the_chain_from_the_other_process() -> None:
+    moved = _from(RuntimeError("laser-1 did not move"), RemoteError(error_chain(_wrapped())))
+
+    assert (
+        describe_error(moved) == "RuntimeError: laser-1 did not move: ConnectionError: no answer on COM3: TimeoutError"
+    )
+
+
+def test_a_cause_that_repeats_ends_the_chain() -> None:
+    first, second = ValueError("a"), ValueError("b")
+    first.__cause__, second.__cause__ = second, first
+
+    assert describe_error(first) == "ValueError: a: ValueError: b"
+
+
+def test_a_problem_keeps_its_cause_through_a_validation_error() -> None:
+    msg = "Voxel cannot read device laser-1."
+    problems = Problems([Problem.from_error(_wrapped(), code=_Code.RIG_X, msg=msg, loc=("laser-1",))])
+
+    with pytest.raises(ValidationError) as caught:
+        problems.raise_if_any("rig")
+
+    assert Problems.from_validation(caught.value) == problems

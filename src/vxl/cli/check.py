@@ -6,16 +6,14 @@ from typing import Any
 import typer
 from vxlib.issues import Level
 
-from vxl.settings import VoxelSettings
+from vxl.cli import computer, kit
+from vxl.cli.instrument import check_instrument, instrument_folder, instrument_names
+from vxl.cli.kit import GRAY, Command, Json, grid, toolkit
+from vxl.settings import ComputerRole, LabSettings, VoxelSettings
 
-from . import files
-from .files import HOST
-from .instrument import check_instrument, instrument_folder, instrument_names
-from .kit import display
-from .kit.ask import Json
-from .kit.style import GRAY, Command, grid, toolkit
+app = typer.Typer(add_completion=False)  # vxl itself has the completion options
 
-app = typer.Typer()
+ROLE_WORDS = {ComputerRole.STATION: "a station", ComputerRole.LAB: "a lab", ComputerRole.NODES: "nodes"}
 
 
 @app.command(
@@ -29,9 +27,7 @@ def check(json: Json = False) -> None:
     """Check voxel.yaml and every instrument of the station.
 
     Exits with 1 when a file has a problem that stops it from opening."""
-    settings, found = files.parse(files.need_file())
-    if settings is not None:
-        found = list(settings.problems())  # warnings: what the station leaves out
+    settings, found = computer.parse_settings(computer.settings_text())
     with toolkit(json=json) as ui:
         targets: list[tuple[Path, bool, list[Any]]] = [(VoxelSettings.path(), settings is not None, found)]
         if settings is not None and settings.station:
@@ -73,23 +69,31 @@ def level(problem: Any) -> str:
 def show(ui: Any, settings: Any, targets: list[tuple[Path, bool, list[Any]]]) -> None:
     (path, _, found), *instruments = targets
     if settings is None:
-        display.problems(ui, path, found)
+        kit.problems(ui, path, found)
         return
     if found:
-        display.problems(ui, path, found, warnings=True)
+        kit.problems(ui, path, found, warnings=True)
     else:
-        ui.print(f"{display.called(path)} is fine", mark="done")
+        ui.print(f"{kit.called(path)} is fine", mark="done")
     rows = grid(GRAY, "")
-    rows.add_row("Runs", files.runs(settings))
+    rows.add_row("Runs", runs(settings))
     if settings.station:
         rows.add_row("Station", settings.station.name)
-    if settings.lab:
-        rows.add_row("Lab", settings.lab.name or f"{HOST} lab")
-    display.indented(ui, rows)
+    if isinstance(settings.lab, LabSettings):
+        rows.add_row("Lab", settings.lab.name)
+    elif settings.lab is not None:
+        rows.add_row("Lab", settings.lab)
+    kit.indented(ui, rows)
     if settings.station and not instruments:
         ui.print("No instruments yet.", mark="info", detail="Run vxl instrument add to add one")
     for folder, ok, problems in instruments:
         if problems:
-            display.problems(ui, folder.stem, problems, warnings=ok)
+            kit.problems(ui, folder.stem, problems, warnings=ok)
         else:
             ui.print(f"{folder.stem} is valid", mark="done")
+
+
+def runs(settings: VoxelSettings) -> str:
+    """What the file runs, in words, such as "A station and a lab"."""
+    words = " and ".join(ROLE_WORDS[role] for role in ComputerRole if role in settings.roles)
+    return words.capitalize() if words else "Nothing"

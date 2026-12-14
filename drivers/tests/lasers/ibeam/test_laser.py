@@ -5,10 +5,9 @@ from unittest.mock import Mock
 import pytest
 from rigup.config import DeviceConfig
 from rigup.node import LocalNode
+from vxl_core.devices.light import LaserHandle
 from vxl_drivers.lasers.ibeam import IBeamSmartLaser
 from vxl_drivers.lasers.ibeam.link import IBeamError
-
-from vxl.devices.light import LaserHandle
 
 
 class SerialReplies:

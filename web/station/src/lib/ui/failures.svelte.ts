@@ -3,26 +3,35 @@ import { SvelteMap } from 'svelte/reactivity';
 
 import { ApiError, type HttpMethod } from '$lib/core/client.svelte';
 import type { Station } from '$lib/core/station.svelte';
-import { errorMessage, type ReportOptions } from '@voxel/kit/failures';
+import { toast } from '@voxel/kit';
+import { describeChain, errorMessage, type Issue, type ReportOptions } from '@voxel/kit/failures';
 
-export interface Failure {
+/** A failure that the app reported, such as a request that the station refused. */
+export interface ReportedFailure {
   key: string;
+  /** What the person tried to do, when the report says; else the error's text. */
   title: string;
+  /** The error's text, under a title that the report gave. */
   detail?: string;
+  /** The chain of the error behind each issue, 1 line for each issue that has one. */
+  cause?: string;
+  /** The issues of a request that the station refused, each with its code. Empty for any other error. */
+  issues: Issue[];
   last: number;
   count: number;
 }
 
 /**
- * The actions that failed, for the Diagnostics panel. A key that fails again adds to the count of its entry and moves
- * it to the top. A request that works later removes its entry, and a new or closed instrument session clears them
- * all. Create during component init.
+ * The actions that failed, for the Diagnostics panel, and their toasts. A key that fails again adds to the count of its
+ * entry and moves it to the top. A request that works later removes its entry, and a new or closed instrument session
+ * clears them all. An entry's toast goes with it. Create during component init.
  */
 export class FailureList {
   static readonly #KEPT = 100;
 
   /** In the order of `last`, oldest first. */
-  readonly #entries = new SvelteMap<string, Failure>();
+  readonly #entries = new SvelteMap<string, ReportedFailure>();
+  readonly #revealers = new Set<(key: string) => void>();
 
   constructor(station: Station) {
     $effect(() => station.client.onSuccess((method, path) => this.remove(FailureList.#requestKey(method, path))));
@@ -33,7 +42,7 @@ export class FailureList {
   }
 
   /** Newest first. */
-  get entries(): Failure[] {
+  get entries(): ReportedFailure[] {
     return [...this.#entries.values()].reverse();
   }
 
@@ -41,24 +50,61 @@ export class FailureList {
     return this.#entries.size;
   }
 
-  /** Adds a reported failure. A failed request is keyed by its method and path, so a repeat counts. */
-  record(error: unknown, options: ReportOptions = {}): Failure {
+  /**
+   * Adds a reported failure, and shows it in a toast unless `toast` is false. An error toast has no timer: it goes
+   * when it is closed, or when its entry goes. Its Diagnostics button shows the entry there, where a window has them.
+   */
+  report(error: unknown, options: ReportOptions = {}): void {
+    const failure = this.#record(error, options);
+    if (options.toast === false) return;
+    toast.error(failure.title, {
+      id: failure.key,
+      description: [failure.detail, failure.cause].filter(Boolean).join('\n') || undefined,
+      duration: Number.POSITIVE_INFINITY,
+      action: this.canReveal ? { label: 'Diagnostics', onClick: () => this.reveal(failure.key) } : undefined
+    });
+  }
+
+  /** Whether a window shows the entries, so an entry can be revealed. */
+  get canReveal(): boolean {
+    return this.#revealers.size > 0;
+  }
+
+  /** Shows the entry in the Diagnostics panel. */
+  reveal(key: string): void {
+    for (const listener of this.#revealers) listener(key);
+  }
+
+  /** Calls `listener` with the key of each entry to show. Returns a function that stops it. */
+  onReveal(listener: (key: string) => void): () => void {
+    this.#revealers.add(listener);
+    return () => this.#revealers.delete(listener);
+  }
+
+  /** A failed request is keyed by its method and path, so a repeat counts. */
+  #record(error: unknown, options: ReportOptions): ReportedFailure {
     const message = errorMessage(error);
     const title = options.title ?? message;
     const key = error instanceof ApiError ? FailureList.#requestKey(error.method, error.path) : title;
     const count = (this.#entries.get(key)?.count ?? 0) + 1;
-    const failure = { key, title, detail: options.title === undefined ? undefined : message, last: Date.now(), count };
+    const detail = options.title === undefined ? undefined : message;
+    const issues = error instanceof ApiError ? (error.problem?.errors ?? []) : [];
+    const causes = issues.filter((issue) => issue.cause.length > 0).map((issue) => describeChain(issue.cause));
+    const cause = causes.length > 0 ? causes.join('\n') : undefined;
+    const failure = { key, title, detail, cause, issues, last: Date.now(), count };
     this.#entries.delete(key);
     this.#entries.set(key, failure);
-    if (this.#entries.size > FailureList.#KEPT) this.#entries.delete(this.#entries.keys().next().value!);
+    if (this.#entries.size > FailureList.#KEPT) this.remove(this.#entries.keys().next().value!);
     return failure;
   }
 
   remove(key: string): void {
     this.#entries.delete(key);
+    toast.dismiss(key);
   }
 
   clear(): void {
+    for (const key of this.#entries.keys()) toast.dismiss(key);
     this.#entries.clear();
   }
 

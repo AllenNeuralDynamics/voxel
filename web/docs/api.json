@@ -1,6 +1,7 @@
 {
   "rigup": { "source": "rigup/src/rigup", "draft": true },
   "vxl": { "source": "src/vxl", "draft": true },
+  "vxl-core": { "source": "core/src/vxl_core", "draft": true },
   "vxl-drivers": { "source": "drivers/src/vxl_drivers", "draft": true },
   "vxl-spim": { "source": "instruments/spim/src/vxl_spim", "draft": true },
   "vxlib": { "source": "vxlib/src/vxlib", "draft": true },

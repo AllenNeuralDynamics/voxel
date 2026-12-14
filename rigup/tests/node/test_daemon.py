@@ -11,6 +11,7 @@ from rigup.node import NodeDaemon, RemoteNode
 from rigup.node._protocol import Action, Empty, ListDevicesResponse, Notify, ShutdownPayload, call, send_notify
 from rigup.transport import TCPAddress, TransportError, ZMQTransportServer
 from rigup_fakes import MockHolder, MockPart, Probe
+from vxlib.issues import describe_chain
 
 pytestmark = pytest.mark.slow
 
@@ -239,5 +240,10 @@ async def test_a_remote_device_with_a_property_it_cannot_read_fails_to_build_and
     handles, errors = await served.node.build_devices(configs)
 
     assert set(handles) == set(served.node.devices) == set(served.daemon._controllers) == {"dev"}
-    assert (errors["bad"].code, errors["bad"].msg) == ("build.properties", "Unable to read 'serial': no answer")
+    bad = errors["bad"]
+    assert (bad.code, bad.msg, describe_chain(bad.cause)) == (
+        "build.properties",
+        "Unable to read 'serial'.",
+        "RuntimeError: no answer",
+    )
     assert {name: model.value for name, model in handles["dev"].props.cache.items()} == {"value": 0.0, "enabled": False}

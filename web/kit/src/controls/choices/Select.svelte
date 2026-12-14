@@ -18,6 +18,12 @@
     },
     variants: {
       size: {
+        xs: {
+          trigger: 'h-ui-xs px-1.5',
+          option: 'min-h-ui-xs px-1.5 py-0.5 text-sm',
+          icon: 'size-2.5',
+          check: 'size-3'
+        },
         sm: { trigger: 'h-ui-sm px-1.5', option: 'min-h-ui-sm px-1.5 text-base', icon: 'size-2.5', check: 'size-3' },
         md: { trigger: 'h-ui-md px-1.5', option: 'min-h-ui-md px-1.5 text-base', icon: 'size-3', check: 'size-3' },
         lg: { trigger: 'h-ui-lg px-2', option: 'min-h-ui-lg px-2 text-lg', icon: 'size-3.5', check: 'size-3.5' }
@@ -52,7 +58,8 @@
       /** Keep the trigger focusable while waiting for external work. Opening the menu and choosing a value are suspended. */
       loading?: boolean;
       disabled?: boolean;
-      size?: 'sm' | 'md' | 'lg';
+      /** `xs` suits a compact row, such as a card header. */
+      size?: 'xs' | 'sm' | 'md' | 'lg';
       /** `plain` has no line and no fill until you point at it. */
       variant?: 'filled' | 'plain';
       side?: 'top' | 'bottom';

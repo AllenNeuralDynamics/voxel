@@ -28,7 +28,7 @@
 </script>
 
 <svelte:head>
-  <title>{open ? `Live · ${open} · Voxel` : 'Live · Voxel'}</title>
+  <title>{open ? `${open} – Live – Voxel` : 'Live – Voxel'}</title>
 </svelte:head>
 
 {#if workspace.connected}

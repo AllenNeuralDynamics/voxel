@@ -77,6 +77,10 @@ The format follows https://keepachangelog.com/en/1.1.0/, and the versions follow
 - vxl-drivers: the lasers, the MPDS (now a modulator), and the ASI Tiger and Micronix MMC-100 axes use the new device
   API.
 - The station keeps its records in a new `records.sqlite3`; acquisitions from 0.1.0 are not carried over.
+- Errors keep their cause. A message says what failed, and the type and text of each error behind it show under it,
+  in the window and in `vxl`. A storage check that fails says what to do, such as checking the network.
+- **Breaking:** rigup: a device's error crosses to the caller as its chain of errors. `unwrap()` raises `RemoteError`,
+  and `TransportError` is one.
 
 ### Removed
 

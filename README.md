@@ -49,7 +49,7 @@ interfaces; the other distributions have narrower library boundaries.
 | [`vxl-drivers`](drivers/) | Implementations for supported cameras, stages, lasers, and related hardware |
 | [`ome-zarr-writer`](omezarr/) | Streaming multiscale OME-Zarr writing |
 | [`vxlib`](vxlib/) | Shared reactive primitives, schemas, and utilities |
-| [`web/station`](web/station/) | The station's SvelteKit app, compiled into `vxl.web.station` package data |
+| [`web/station`](web/station/) | The station's SvelteKit app, compiled into `vxl.web` package data |
 | [`web/docs`](web/docs/) | The documentation site, built from [`docs/`](docs/) |
 | [`web/kit`](web/kit/) | Shared Svelte UI kit used by the web apps |
 

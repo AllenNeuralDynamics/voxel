@@ -93,7 +93,7 @@
               ? [
                   {
                     id: `volume:${index}`,
-                    label: `${index + 1} · ${volume.task}, ${volume.profile}`,
+                    label: `Volume ${index}: ${volume.task}, ${volume.profile}`,
                     point,
                     group: 'volume'
                   }

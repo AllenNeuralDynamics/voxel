@@ -10,12 +10,11 @@ from rich.live import Live
 from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
+from vxl_core.devices.axes.continuous.linear import LinearAxis
 from vxl_drivers.axes.asi import TigerLinearAxis
 from vxl_drivers.tigerhub.hub import TigerHub
 from vxl_drivers.tigerhub.ops.scan import ScanPattern
 from vxl_drivers.tigerhub.raster import TigerRasterScan
-
-from vxl.devices.axes.continuous.linear import LinearAxis
 
 _POLL_S = 0.01
 

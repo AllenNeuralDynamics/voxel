@@ -4,7 +4,10 @@ from collections.abc import AsyncIterator
 from dataclasses import dataclass
 
 import pytest
-from rigup.transport import TCPAddress, TransportError, ZMQTransportClient, ZMQTransportServer
+import zmq
+import zmq.asyncio
+from pydantic import ValidationError
+from rigup.transport import MessageKind, TCPAddress, TransportError, ZMQTransportClient, ZMQTransportServer
 
 
 @pytest.fixture
@@ -85,8 +88,11 @@ async def test_a_handler_error_raises_a_transport_error(pair: Pair) -> None:
 
     pair.server.on_request(bad)
 
-    with pytest.raises(TransportError, match="handler failed"):
+    with pytest.raises(TransportError) as raised:
         await pair.client.request("bad", b"", timeout_s=5.0)
+
+    assert str(raised.value) == "RuntimeError: handler failed"
+    assert raised.value.__notes__[0].startswith("On the other side:\n")  # the traceback from there
 
 
 async def test_a_request_without_a_reply_times_out(pair: Pair) -> None:
@@ -94,6 +100,27 @@ async def test_a_request_without_a_reply_times_out(pair: Pair) -> None:
 
     with pytest.raises(TimeoutError):
         await pair.client.request("hang", b"", timeout_s=0.1)
+
+
+async def test_an_error_reply_that_does_not_parse_fails_the_request(free_tcp_address: TCPAddress) -> None:
+    router = zmq.asyncio.Context.instance().socket(zmq.ROUTER)  # a peer that sends an error the client cannot read
+    router.bind(free_tcp_address.rpc_addr)
+    client = ZMQTransportClient()
+    await client.connect(free_tcp_address)
+
+    async def answer_badly() -> None:
+        identity, _kind, request_id, _action, _payload = await router.recv_multipart()
+        await router.send_multipart([identity, bytes([MessageKind.RESPONSE]), request_id, b"err", b"not a chain"])
+
+    answering = asyncio.create_task(answer_badly())
+    try:
+        with pytest.raises(RuntimeError, match=r"^The error reply does not parse\.$") as raised:
+            await client.request("act", b"", timeout_s=2.0)
+        assert isinstance(raised.value.__cause__, ValidationError)
+    finally:
+        answering.cancel()
+        await client.close()
+        router.close(linger=0)
 
 
 async def test_closing_the_client_fails_a_pending_request(pair: Pair) -> None:

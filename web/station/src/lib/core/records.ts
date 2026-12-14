@@ -1,5 +1,7 @@
+import type { Issue } from '@voxel/kit/failures';
+
 import type { ImageTransform } from './station.svelte';
-import type { Alert, StorageSpec } from './types';
+import type { StorageSpec } from './types';
 
 export type AcquisitionStatus = 'preparing' | 'running' | 'completed' | 'failed' | 'cancelled' | 'interrupted';
 export type VisitStatus = 'pending' | 'running' | 'completed' | 'failed' | 'cancelled' | 'interrupted' | 'skipped';
@@ -60,7 +62,7 @@ export interface VisitRecord {
   started_at: string | null;
   ended_at: string | null;
   result: string | null;
-  failures: Alert[];
+  failures: Issue[];
   channels: Record<string, Record<string, ImageRecord>>;
   status?: VisitStatus;
   progress?: [done: number, planned: number];
@@ -72,14 +74,14 @@ export interface AcquisitionRecord {
   schema: string;
   id: string;
   revision: number;
-  /** Who started it: a stable id, `local:<name>` or `lab:<id>`, and the name a person reads. */
+  /** Who started it: an id, `local:<name>` or `lab:<name>` until people log in, and the name a person reads. */
   operator: { id: string; name: string };
   host: string;
   created_at: string;
   started_at: string | null;
   ended_at: string | null;
   result: string | null;
-  failures: Alert[];
+  failures: Issue[];
   name?: string | null;
   storage: StorageSpec;
   /** The run's own folder under the storage root. */
@@ -89,3 +91,19 @@ export interface AcquisitionRecord {
   visits: VisitRecord[];
   status: AcquisitionStatus;
 }
+
+export const statusOf = (visit: VisitRecord): string =>
+  visit.status ?? visit.result ?? (visit.started_at ? 'running' : 'pending');
+export const whereOf = (location: ImageLocation): string =>
+  location.kind === 'local'
+    ? `${location.host}:${location.path}`
+    : `${location.store}/${location.bucket}/${location.key}`;
+export const imagesOf = (visit: VisitRecord) =>
+  Object.entries(visit.channels).flatMap(([channel, cameras]) =>
+    Object.entries(cameras).map(([camera, image]) => ({ channel, camera, image }))
+  );
+/** The run's folder: in the remote store, or else on each computer that wrote images. */
+export const folderOf = (record: AcquisitionRecord): string => {
+  const remote = record.storage.remote;
+  return remote ? `${remote.store}/${remote.root}/${record.folder}` : record.folder;
+};

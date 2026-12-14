@@ -5,7 +5,7 @@ from enum import Enum
 
 from vxl_drivers.tigerhub.model import Reply, Request
 from vxl_drivers.tigerhub.protocol.errors import ASIDecodeError
-from vxl_drivers.tigerhub.protocol.linefmt import _fmt_kv, _line
+from vxl_drivers.tigerhub.protocol.linefmt import fmt_kv, line
 from vxl_drivers.tigerhub.protocol.replies import ack, one
 
 
@@ -137,7 +137,7 @@ class SetRingBufferModeOp:  # "RM" / RBMODE
         if mode is not None:
             kv["F"] = int(mode.value if isinstance(mode, RingBufferMode) else mode)
         # Clearing and setting the mask/mode are both absolute, so repeating one is harmless.
-        return Request(payload=_line("RM", _fmt_kv(kv), addr), decode=ack("RM"))
+        return Request(payload=line("RM", fmt_kv(kv), addr), decode=ack("RM"))
 
 
 class LoadBufferedMoveOp:  # "LD"
@@ -145,13 +145,13 @@ class LoadBufferedMoveOp:  # "LD"
     def request(addr: int | None, mapping: Mapping[str, float]) -> Request[None]:
         # LD appends to the ring buffer. Re-sending after a lost reply would queue the same move
         # twice and shift every subsequent step of the stack — never retry this one.
-        return Request(payload=_line("LD", _fmt_kv(mapping), addr), decode=ack("LD"), retry_safe=False)
+        return Request(payload=line("LD", fmt_kv(mapping), addr), decode=ack("LD"), retry_safe=False)
 
 
 class SetTTLModesOp:  # "TTL"
     @staticmethod
     def request(addr: int | None, cfg: TTLConfig) -> Request[None]:
-        return Request(payload=_line("TTL", _fmt_kv(cfg.to_kv()), addr), decode=ack("TTL SET"))
+        return Request(payload=line("TTL", fmt_kv(cfg.to_kv()), addr), decode=ack("TTL SET"))
 
 
 class GetTTLModesOp:
@@ -165,7 +165,7 @@ class GetTTLModesOp:
     def request(addr: int) -> Request[TTLConfig]:
         # The reply's X/Y/Z/F/R/T keys are TTL parameter slots rather than axis labels. That used to
         # be a hazard when the parser filtered kv against a requested-axis list; it no longer does.
-        return Request(payload=_line("TTL", "X? Y? Z? F? R? T?", addr), decode=GetTTLModesOp._decode)
+        return Request(payload=line("TTL", "X? Y? Z? F? R? T?", addr), decode=GetTTLModesOp._decode)
 
 
 def _out_level(r: Reply, operation: str) -> bool:
@@ -196,7 +196,7 @@ class ProbeTTLOutOp:
 
     @staticmethod
     def request(addr: int) -> Request[bool]:
-        return Request(payload=_line("TTL", "O?", addr), decode=ProbeTTLOutOp._decode)
+        return Request(payload=line("TTL", "O?", addr), decode=ProbeTTLOutOp._decode)
 
 
 class ProbeTTLOutOp2:
@@ -213,4 +213,4 @@ class ProbeTTLOutOp2:
 
     @staticmethod
     def request(addr: int | None) -> Request[bool]:
-        return Request(payload=_line("TTL", None, addr), decode=ProbeTTLOutOp2._decode)
+        return Request(payload=line("TTL", None, addr), decode=ProbeTTLOutOp2._decode)

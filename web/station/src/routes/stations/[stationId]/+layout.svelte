@@ -9,7 +9,6 @@
     provideShownProfile,
     provideStationContext
   } from '$lib/context.svelte';
-  import { toast } from '@voxel/kit';
   import { handleFailures } from '@voxel/kit/failures';
 
   import type { LayoutProps } from './$types';
@@ -21,10 +20,7 @@
   provideChannelPrefs(station, provideColormaps());
   provideShownProfile(station);
   const failures = provideFailures(station);
-  handleFailures((error, options) => {
-    const failure = failures.record(error, options);
-    if (options.toast ?? true) toast.error(failure.title, { id: failure.key, description: failure.detail });
-  });
+  handleFailures((error, options) => failures.report(error, options));
   onMount(() => station.initialize(params.stationId));
   onDestroy(() => station.dispose());
 </script>

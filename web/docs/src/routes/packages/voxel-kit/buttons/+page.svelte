@@ -1,6 +1,6 @@
 <script lang="ts">
   import DocsHeader from '$lib/DocsHeader.svelte';
-  import { Button, type ButtonVariants } from '@voxel/kit';
+  import { Button, type ButtonVariants, CopyButton } from '@voxel/kit';
   import { ArrowRight, Pause, Play, Redo, RotateCcw, Undo } from '@voxel/kit/icons';
 
   import { styles } from '../guide-styles';
@@ -20,6 +20,7 @@
   const SIZES = ['xs', 'sm', 'md', 'lg'] as const;
   const ICON_SIZES = ['icon-sm', 'icon', 'icon-lg'] as const;
   const ICON_VARIANTS: Variant[] = ['ghost', 'quiet', 'outline', 'secondary', 'default'];
+  const RUN_FOLDER = 's3://lab-data/exaspim/z-sweep_20261209-180401';
 
   let playing = $state(false);
   let restoring = $state(false);
@@ -114,6 +115,18 @@
       </div>
     </section>
   </div>
+
+  <section class={styles.section}>
+    <h2 class={styles.heading}>Copy button</h2>
+    <div class="flex items-center gap-2 frame-raised px-3 py-2.5">
+      <span class="min-w-0 truncate font-mono text-sm" title={RUN_FOLDER}>{RUN_FOLDER}</span>
+      <CopyButton text={RUN_FOLDER} label="Copy path" />
+    </div>
+    <p class="px-1 text-sm text-fg-muted">
+      A click copies the text. The icon turns into a check for a moment, or into a red cross when the browser refuses
+      the copy. <code class={styles.code}>copyText</code> copies without a button.
+    </p>
+  </section>
 
   <section class={styles.section}>
     <h2 class={styles.heading}>In use</h2>

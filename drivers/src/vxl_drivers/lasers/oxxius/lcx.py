@@ -5,10 +5,10 @@ from time import monotonic, sleep
 from typing import ClassVar
 
 from rigup.interface import stream
+from vxl_core.devices.base import Pin
+from vxl_core.devices.light import ControlMode, Laser, Modulator
 from vxlib.vector import Span
 
-from vxl.devices.base import Pin
-from vxl.devices.light import ControlMode, Laser, Modulator
 from vxl_drivers.lasers.oxxius.hub import Cmd, Input, OxxiusError, OxxiusHub, Query
 
 

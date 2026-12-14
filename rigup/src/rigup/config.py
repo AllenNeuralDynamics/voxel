@@ -50,7 +50,7 @@ def _read_part(data: Any) -> Part:
     if isinstance(data, Part):
         return data
     if not isinstance(data, dict):
-        raise ValueError("a part is written as its fields")
+        raise ValueError("A part is written as its fields.")
     fields = dict(data)
     target = fields.pop("target", None)
     cls = Part if target is None else import_class(str(target), Part)
@@ -70,7 +70,7 @@ def _with_ids(data: Any) -> Any:
     entries: dict[Any, Any] = {}
     for device_id, entry in data.items():
         if isinstance(entry, Part) and entry.id != device_id:
-            raise ValueError(f"the part '{entry.id}' is under the key '{device_id}'")
+            raise ValueError(f"The part '{entry.id}' is under the key '{device_id}'.")
         entries[device_id] = {**entry, "id": device_id} if isinstance(entry, dict) else entry
     return entries
 
@@ -141,7 +141,7 @@ class NodeConfig(BaseModel, frozen=True):
     def _check_address(self) -> Self:
         found = Problems()
         if self.kind == "remote" and self.address is None:
-            found.add(ConfigIssueCode.RIG_REMOTE_NODE_ADDRESS, "remote node requires an address", "address")
+            found.add(ConfigIssueCode.RIG_REMOTE_NODE_ADDRESS, "Remote node requires an address.", "address")
         found.raise_if_any(type(self).__name__)
         return self
 

@@ -1,10 +1,11 @@
-"""Experiment metadata for the instruments that these drivers serve."""
+"""The metadata types of the instruments that these drivers serve. Each is a type of the lab: write its schema file
+with ``python -m vxl_drivers.metadata``, then add it to the lab with ``vxl lab import FILE``."""
 
+from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, Field
-
-from vxl.metadata import ExperimentMetadata, key
+from pydantic import BaseModel, ConfigDict, Field
+from vxl_core.metadata import ImagingMetadata, save_schema
 
 AnatomicalDirectionX = Literal["Anterior_to_posterior", "Posterior_to_anterior"]
 AnatomicalDirectionY = Literal["Inferior_to_superior", "Superior_to_inferior"]
@@ -26,13 +27,23 @@ class AnatomicalDirections(BaseModel):
     z: AnatomicalDirectionZ = "Left_to_right"
 
 
-class ExaspimMetadata(ExperimentMetadata):
-    """Metadata for exaSPIM light-sheet microscopy sessions. Tasks with the same ``subject_id`` image 1 subject."""
+class ExaspimMetadata(ImagingMetadata):
+    """The metadata of 1 exaSPIM light-sheet imaging of a specimen. The specimen is the task's, in the lab's records."""
 
-    subject_id: str = key(default="", description="Unique subject/specimen identifier")
-    experimenters: list[str] = Field(default_factory=list, description="Experimenter name(s)")
-    chamber: Chamber = Field(default_factory=Chamber)
-    anatomical_directions: AnatomicalDirections = Field(default_factory=AnatomicalDirections)
+    model_config = ConfigDict(title="exaSPIM imaging")
+
+    experimenters: list[str] = Field(default=[], description="Experimenter name(s)")
+    chamber: Chamber = Chamber()
+    anatomical_directions: AnatomicalDirections = AnatomicalDirections()
 
 
-__all__ = ["AnatomicalDirections", "Chamber", "ExaspimMetadata"]
+SCHEMA_FILES = {ExaspimMetadata: "exaspim.schema.json"}
+"""The schema file of each type, next to this module."""
+
+
+if __name__ == "__main__":
+    for cls, name in SCHEMA_FILES.items():
+        save_schema(cls, Path(__file__).with_name(name))
+
+
+__all__ = ["SCHEMA_FILES", "AnatomicalDirections", "Chamber", "ExaspimMetadata"]

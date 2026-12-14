@@ -17,7 +17,7 @@ from vxl.settings import VoxelSettings
 from vxl.station.station import AnyInstrument, Station
 
 if TYPE_CHECKING:
-    from vxl.optics import SpecimenAxis
+    from vxl_core.optics import SpecimenAxis
 
 _DEPTH_UM = 100
 # The tasks, in tiles of the active profile: a box about 2 by 3 tiles, a hull, 3 single points, and a small box with the
@@ -44,7 +44,8 @@ class Seeder:
         parser.add_argument("names", nargs="*", help="the instruments to seed; every one when left out")
         parser.add_argument("--replace", action="store_true", help="remove the tasks this script made before")
         args = parser.parse_args()
-        seeder = cls(Station(VoxelSettings.load()), replace=args.replace)
+        settings = VoxelSettings.load()
+        seeder = cls(Station(settings), replace=args.replace)
         asyncio.run(seeder.run(args.names))
 
     async def run(self, names: list[str]) -> None:

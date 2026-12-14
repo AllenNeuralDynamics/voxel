@@ -62,7 +62,9 @@ def test_the_last_failed_run_raises_with_its_error_and_the_waits_double(
     s5cmd = _S5cmd(failures=3)
     monkeypatch.setattr(transfer.subprocess, "run", s5cmd)
 
-    with pytest.raises(TransferError, match="after 3 tries:\nwrite: no buffer space available"):
+    with pytest.raises(TransferError) as raised:
         _upload(jobs)
+    assert str(raised.value) == "Uploading 2 files failed after 3 tries."
+    assert raised.value.__notes__ == ["The output of s5cmd:\nwrite: no buffer space available"]
     assert waits == [5.0, 10.0]
     assert len(s5cmd.scripts) == 3

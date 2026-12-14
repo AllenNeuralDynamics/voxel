@@ -1,7 +1,7 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
-  import { getInstrumentSelection, getNextRun, getOutlineFocus } from '$lib/context.svelte';
+  import { getInstrumentSelection, getNextRun, getOutlineFocus, getVoxelStation } from '$lib/context.svelte';
   import { LinearAxis } from '$lib/core/device.svelte';
   import {
     type AxisEnd,
@@ -15,16 +15,18 @@
     type SpimTask,
     type SpimTaskFields
   } from '$lib/core/spim.svelte';
-  import type { Alert, MetadataField, SpecimenAxis } from '$lib/core/types';
+  import type { Alert, MetadataField, Specimen, SpecimenAxis } from '$lib/core/types';
   import StageNumericField, { SPATIAL_UNITS } from '$lib/features/run/StageNumericField.svelte';
-  import { LEVEL_ICONS } from '$lib/ui/levels';
+  import LevelIcon from '$lib/ui/LevelIcon.svelte';
   import { Prefs } from '$lib/ui/prefs';
   import {
     Button,
     buttonVariants,
     CollapsibleSection,
+    Combobox,
     DropdownMenu,
     Field,
+    IssueMessage,
     NumberBox,
     RadioBar,
     Section,
@@ -45,6 +47,7 @@
   const POINT_ROW = 'col-span-full grid grid-cols-subgrid items-center';
   const POINT_CELLS = 'grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_var(--spacing-ui-sm)] items-center gap-x-2';
 
+  const station = getVoxelStation();
   const selection = getInstrumentSelection();
   const focus = getOutlineFocus();
   const next = getNextRun();
@@ -98,12 +101,10 @@
   const corner = $derived(`${grid?.start?.[a] ?? 'low'}:${grid?.start?.[b] ?? 'low'}`);
   const others = $derived((spim?.state.profileIds ?? []).filter((id) => !task?.profiles.includes(id)));
   const planned = $derived(task ? session?.planned(task.id) : undefined);
-  const plan = $derived(planned && 'stops' in planned ? planned : undefined);
+  const plan = $derived(planned && !('code' in planned) ? planned : undefined);
   // Numbered among the volumes of every task, as the run takes them.
   const volumes = $derived(
-    (session?.plannedVolumes ?? [])
-      .map((volume, i) => ({ ...volume, n: i + 1 }))
-      .filter((volume) => volume.task === taskId)
+    (session?.plannedVolumes ?? []).map((volume, i) => ({ ...volume, n: i })).filter((volume) => volume.task === taskId)
   );
 
   function span(values: number[]): [number, number] {
@@ -124,23 +125,51 @@
   });
   const otherAlerts = $derived(alerts.filter((alert) => alert.loc[2] !== 'metadata'));
 
+  // The specimens of the tasks' experiment. Typing a new name asks the lab to add it: the station's outbox sends it.
+  let specimens = $state<Specimen[]>([]);
+  const experimentId = $derived(spim?.experimentId ?? '');
+  $effect(() => {
+    const id = experimentId;
+    specimens = [];
+    if (id)
+      void station.specimens(id).then((found) => {
+        if (id === experimentId) specimens = found;
+      }, reportFailure);
+  });
+  const specimenName = (id: string): string => {
+    const found = specimens.find((specimen) => specimen.id === id);
+    if (found) return `${found.name}${found.pending ? ' (not sent yet)' : ''}`;
+    return task?.specimen?.id === id ? task.specimen.name : id;
+  };
+  // The task keeps a copy of its specimen: its id and its name, which can name the task's folder.
+  const pickSpecimen = (specimen: Specimen | undefined): void =>
+    update({ specimen: specimen ? { id: specimen.id, name: specimen.name } : null });
+
+  async function addSpecimen(name: string): Promise<void> {
+    if (!task || disabled || !experimentId) return;
+    try {
+      const added = await station.addSpecimen(experimentId, name);
+      specimens = [...specimens, added];
+      pickSpecimen(added);
+    } catch (error) {
+      reportFailure(error);
+    }
+  }
+
   /** The worst alert at a metadata field, such as `problemAt('chamber', 'medium')`. */
   function problemAt(...path: string[]): Alert | undefined {
     return alerts.find((alert) => alert.loc[2] === 'metadata' && path.every((key, at) => alert.loc[at + 3] === key));
   }
 
-  // The metadata form: the key field first, then plain fields, then groups, then annotations such as notes.
+  // The metadata type's fields: plain fields, then groups, then the fields that stay editable after imaging, such as
+  // notes.
   const schema = $derived(session?.metadataSchema);
   const metaFields = $derived.by(() => {
     const resolve = (field: MetadataField): MetadataField =>
       field.$ref ? (schema?.$defs?.[field.$ref.split('/').at(-1) ?? ''] ?? field) : field;
-    const rank = (field: MetadataField): number =>
-      field.isKey ? 0 : field.properties ? 2 : field.isAnnotation ? 3 : 1;
+    const rank = (field: MetadataField): number => (field.properties ? 2 : field['x-voxel-editable'] ? 3 : 1);
     return Object.entries(schema?.properties ?? {})
-      .map(([key, field]) => ({
-        key,
-        field: { ...resolve(field), isKey: field.isKey, isAnnotation: field.isAnnotation }
-      }))
+      .map(([key, field]) => ({ key, field: { ...resolve(field), 'x-voxel-editable': field['x-voxel-editable'] } }))
       .sort((one, other) => rank(one.field) - rank(other.field));
   });
   const metadata = $derived(task?.metadata ?? {});
@@ -281,7 +310,7 @@
       onEditStart={() => session?.edits.hold() ?? (() => {})}
       onChange={(next) => setMeta(key, next, group)}
     />
-  {:else if field.isAnnotation}
+  {:else if field['x-voxel-editable']}
     <TextArea
       value={String(value ?? '')}
       maxRows={10}
@@ -302,14 +331,13 @@
 {/snippet}
 
 {#if task}
-  <div class="page-body flex h-full flex-col gap-4 pt-4">
+  <div class="page-body flex h-full flex-col gap-4">
     {#if otherAlerts.length > 0 && !disabled}
       <ul class="flex flex-col gap-0.5 text-sm">
         {#each otherAlerts as alert, at (at)}
-          {@const Icon = LEVEL_ICONS[alert.level]}
-          <li class={['flex items-center gap-2', alert.level === 'warning' ? 'text-warning-fg' : 'text-danger-fg']}>
-            <Icon class="size-3.5 shrink-0" aria-hidden="true" />
-            <span class="min-w-0 flex-1">{alert.msg}</span>
+          <li class={['flex items-start gap-2', alert.level === 'warning' ? 'text-warning-fg' : 'text-danger-fg']}>
+            <LevelIcon level={alert.level} />
+            <IssueMessage issue={alert} class="flex-1" />
           </li>
         {/each}
       </ul>
@@ -322,6 +350,19 @@
         </span>
       {/snippet}
       <Field.Rows>
+        <Field.Row label="Specimen">
+          <Combobox
+            size="sm"
+            value={task.specimen?.id ?? ''}
+            options={specimens.map((specimen) => specimen.id)}
+            formatLabel={specimenName}
+            placeholder="Type a name"
+            aria-label="Specimen"
+            {disabled}
+            onChange={(id) => pickSpecimen(specimens.find((specimen) => specimen.id === id))}
+            onCreate={(text) => void addSpecimen(text)}
+          />
+        </Field.Row>
         {#each metaFields as { key, field } (key)}
           {#if field.properties}
             {@const values = (metadata[key] ?? {}) as Record<string, unknown>}
@@ -471,25 +512,23 @@
             <Plus class="size-3.5" />Add the stage position
           </Button>
         {/if}
-        {#if kind !== 'explicit_points'}
-          <Field.Row label="Overlap" controlsClass="*:basis-20">
-            {#each [a, b] as axis (axis)}
-              <NumberBox
-                value={overlapOf(axis)}
-                prefix={axis.toUpperCase()}
-                suffix="%"
-                min={0}
-                max={99}
-                step={1}
-                bigStep={10}
-                decimals={0}
-                aria-label={`Overlap ${axis}`}
-                {disabled}
-                onChange={(v) => task && update({ overlap: { ...task.overlap, [axis]: `${v} %` } })}
-              />
-            {/each}
-          </Field.Row>
-        {/if}
+        <Field.Row label="Overlap" hidden={kind === 'explicit_points'} controlsClass="*:basis-20">
+          {#each [a, b] as axis (axis)}
+            <NumberBox
+              value={overlapOf(axis)}
+              prefix={axis.toUpperCase()}
+              suffix="%"
+              min={0}
+              max={99}
+              step={1}
+              bigStep={10}
+              decimals={0}
+              aria-label={`Overlap ${axis}`}
+              {disabled}
+              onChange={(v) => task && update({ overlap: { ...task.overlap, [axis]: `${v} %` } })}
+            />
+          {/each}
+        </Field.Row>
         <Field.Row label={`${scanAxis.toUpperCase()} range`}>
           {@render place(task.region.bounds[0], 'Start', `${scanAxis} start`, (v) => setBound(0, v), scanAxis)}
           {@render place(task.region.bounds[1], 'End', `${scanAxis} end`, (v) => setBound(1, v), scanAxis)}
@@ -508,37 +547,35 @@
             onChange={(iteration) => update({ iteration })}
           />
         </Field.Row>
-        {#if kind !== 'explicit_points'}
-          <Field.Row label="First">
-            <RadioBar
-              value={fast}
-              options={[a, b]}
-              display={(axis) => axis.toUpperCase()}
-              aria-label="First axis"
-              {disabled}
-              onChange={(axis) => setGrid({ fast: axis })}
-            />
-          </Field.Row>
-          <Field.Row label="Way">
-            <RadioBar
-              value={way}
-              options={Object.keys(SCANS) as AxisPath[]}
-              display={(option) => SCANS[option]}
-              aria-label="Way"
-              {disabled}
-              onChange={(option) => setGrid({ way: option })}
-            />
-          </Field.Row>
-          <Field.Row label="Start">
-            <Select
-              value={corner}
-              options={corners.map((option) => option.key)}
-              formatLabel={(key) => corners.find((option) => option.key === key)?.label ?? key}
-              {disabled}
-              onChange={(key) => setGrid({ corner: key })}
-            />
-          </Field.Row>
-        {/if}
+        <Field.Row label="First" hidden={kind === 'explicit_points'}>
+          <RadioBar
+            value={fast}
+            options={[a, b]}
+            display={(axis) => axis.toUpperCase()}
+            aria-label="First axis"
+            {disabled}
+            onChange={(axis) => setGrid({ fast: axis })}
+          />
+        </Field.Row>
+        <Field.Row label="Way" hidden={kind === 'explicit_points'}>
+          <RadioBar
+            value={way}
+            options={Object.keys(SCANS) as AxisPath[]}
+            display={(option) => SCANS[option]}
+            aria-label="Way"
+            {disabled}
+            onChange={(option) => setGrid({ way: option })}
+          />
+        </Field.Row>
+        <Field.Row label="Start" hidden={kind === 'explicit_points'}>
+          <Select
+            value={corner}
+            options={corners.map((option) => option.key)}
+            formatLabel={(key) => corners.find((option) => option.key === key)?.label ?? key}
+            {disabled}
+            onChange={(key) => setGrid({ corner: key })}
+          />
+        </Field.Row>
         <Field.Row label={`${scanAxis.toUpperCase()} scan`}>
           <Select
             value={task.path.scan[scanAxis] ?? 'forward'}
@@ -548,7 +585,7 @@
             onChange={(way) => update({ path: { ...task.path, scan: { [scanAxis]: way } } })}
           />
         </Field.Row>
-        <Field.Row label="Profiles" controlsClass="items-center gap-1.5 *:grow-0 *:basis-auto">
+        <Field.Row label="Profiles" controlsClass="min-h-ui-sm items-center gap-1.5 *:grow-0 *:basis-auto">
           {#each task.profiles as profile (profile)}
             <span
               class="flex h-ui-xs items-center rounded-sm bg-element-bg pl-1.5 text-sm shadow-[inset_0_0_0_1px_var(--line-faint)]"
@@ -589,7 +626,7 @@
         <span class="truncate text-sm text-fg-faint">
           {#if plan}
             {plan.stops.length} positions, {volumes.length} volumes
-          {:else if planned && 'msg' in planned}
+          {:else if planned && 'code' in planned}
             {planned.msg}
           {/if}
         </span>
@@ -617,5 +654,5 @@
     </CollapsibleSection>
   </div>
 {:else if spim}
-  <p class="page-body pt-4 text-sm text-fg-muted">No task {taskId} in the plan</p>
+  <p class="page-body text-sm text-fg-muted">No task {taskId} in the plan</p>
 {/if}

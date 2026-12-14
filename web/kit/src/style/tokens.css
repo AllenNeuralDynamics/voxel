@@ -7,7 +7,8 @@
   --ui-step: 0.25rem;
   --ui-base: 2.5rem;
 
-  --ui-xs: calc(var(--ui-base) - 4 * var(--ui-step));
+  /* 22 px at the default density, whose root font size is 14 px. */
+  --ui-xs: calc(22rem / 14);
   --ui-sm: calc(var(--ui-base) - 2 * var(--ui-step));
   --ui-md: calc(var(--ui-base) - 1 * var(--ui-step));
   --ui-lg: var(--ui-base);

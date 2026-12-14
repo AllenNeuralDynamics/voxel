@@ -6,6 +6,7 @@
   import { DiscreteAxis, LinearAxis } from '$lib/core/device.svelte';
   import type { OperationParam, PropValue, StageFollowRule } from '$lib/core/types';
   import StageNumericField, { SPATIAL_UNITS } from '$lib/features/run/StageNumericField.svelte';
+  import FactTable from '$lib/ui/FactTable.svelte';
   import { Prefs } from '$lib/ui/prefs';
   import {
     Button,
@@ -287,7 +288,7 @@
   {#if sheet.rig}
     <div class="flex flex-col gap-3.5">
       <div class="flex items-baseline justify-between gap-3">
-        <h1 class="min-w-0 truncate text-lg font-medium">{id}</h1>
+        <h1 class="page-title min-w-0 truncate">{id}</h1>
         {#if sheet.device?.interface}<span class="shrink-0 text-sm text-fg-muted"
             >{displayName(sheet.device.interface.kind)}</span
           >{/if}
@@ -469,17 +470,13 @@
           {#if stage}
             {@const [axis, { specimen }] = stage}
             <Section heading="Stage">
-              <div class="table-labels frame-tinted">
-                <table class="table-lined table-fixed">
-                  <tbody>
-                    <tr><td>Moves the specimen</td><td>{axis.toUpperCase()}</td></tr>
-                    <tr>
-                      <td>Specimen range</td>
-                      <td>{specimen ? `${specimen[0]} to ${specimen[1]} µm` : 'Full travel'}</td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
+              <FactTable>
+                <tr><td>Moves the specimen</td><td>{axis.toUpperCase()}</td></tr>
+                <tr>
+                  <td>Specimen range</td>
+                  <td>{specimen ? `${specimen[0]} to ${specimen[1]} µm` : 'Full travel'}</td>
+                </tr>
+              </FactTable>
             </Section>
           {:else}
             <LightPathSection {id} />
@@ -534,24 +531,20 @@
           </Section>
 
           <Section heading="Configuration">
-            <div class="table-labels frame-tinted">
-              <table class="table-lined table-fixed">
-                <tbody>
-                  <tr><td>Class</td><td class="font-mono wrap-anywhere">{sheet.rig.config.target}</td></tr>
-                  <tr><td>Runs on</td><td>{sheet.rig.node ?? 'The station'}</td></tr>
-                  {#if sheet.autosave}
-                    <tr
-                      ><td>Autosave</td><td
-                        >{sheet.autosave === '*' ? 'Every setting' : sheet.autosave.map(displayName).join(', ')}</td
-                      ></tr
-                    >
-                  {/if}
-                  {#each sheet.init as [setting, value] (setting)}
-                    <tr><td>{displayName(setting)}</td><td>{@render kept(value)}</td></tr>
-                  {/each}
-                </tbody>
-              </table>
-            </div>
+            <FactTable>
+              <tr><td>Class</td><td class="font-mono wrap-anywhere">{sheet.rig.config.target}</td></tr>
+              <tr><td>Runs on</td><td>{sheet.rig.node ?? 'The station'}</td></tr>
+              {#if sheet.autosave}
+                <tr
+                  ><td>Autosave</td><td
+                    >{sheet.autosave === '*' ? 'Every setting' : sheet.autosave.map(displayName).join(', ')}</td
+                  ></tr
+                >
+              {/if}
+              {#each sheet.init as [setting, value] (setting)}
+                <tr><td>{displayName(setting)}</td><td>{@render kept(value)}</td></tr>
+              {/each}
+            </FactTable>
           </Section>
         </div>
       </div>

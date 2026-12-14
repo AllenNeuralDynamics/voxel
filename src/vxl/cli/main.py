@@ -1,32 +1,51 @@
 """`vxl`: the root command and --version, and every error printed the vxl way. Each command lives in its own file
-with its own Typer app, as Typer's docs show: a group joins with a name (`vxl setup …`), a single command without
-one (`vxl check`)."""
+with its own Typer app, as Typer's docs show: a group (`vxl setup …`) or a single command (`vxl check`).
 
+A command's file is imported only when that command runs (Click's "lazily loading subcommands"), so each file imports
+what it needs at its top."""
+
+import importlib
 from importlib.metadata import version
 from typing import Annotated, Any
 
 import typer
+from vxlib.issues import error_chain
 
-from . import check, devices, instrument, setup, start
-from .kit import style
-from .kit.ask import CommandError
-from .kit.style import Group, toolkit
+from vxl.cli import kit
+from vxl.cli.kit import CommandError, Group, toolkit
+
+COMMANDS = {
+    "setup": "vxl.cli.setup",
+    "check": "vxl.cli.check",
+    "start": "vxl.cli.start",
+    "instrument": "vxl.cli.instrument",
+    "devices": "vxl.cli.devices",
+    "lab": "vxl.cli.lab",
+}
+"""Each command, in the order --help lists them (the order a person uses them), and the module whose ``app`` it is."""
+
+_loaded: dict[str, Any] = {}
 
 
 class Vxl(Group):
-    """The root command. --help lists its commands in the order a person uses them; Typer alone puts the command
-    groups last. A command not named here still shows, at the end."""
-
-    ORDER = ("setup", "check", "start", "instrument", "devices")
+    """The root command. It imports a command's module the first time it needs that command."""
 
     def list_commands(self, ctx: Any) -> list[str]:  # Any: Click's Context, which Typer keeps private
-        found = super().list_commands(ctx)
-        return [name for name in self.ORDER if name in found] + [name for name in found if name not in self.ORDER]
+        return [*COMMANDS, *(name for name in super().list_commands(ctx) if name not in COMMANDS)]
+
+    def get_command(self, ctx: Any, cmd_name: str) -> Any:
+        if cmd_name not in COMMANDS:
+            return super().get_command(ctx, cmd_name)
+        if cmd_name not in _loaded:
+            command = typer.main.get_command(importlib.import_module(COMMANDS[cmd_name]).app)
+            command.name = cmd_name
+            _loaded[cmd_name] = command
+        return _loaded[cmd_name]
 
 
-style.NAME = "Voxel"
-style.LOGO = (("▀", "#22CC75"), ("▄", "#CCB222"), ("▀", "#CC2250"))  # web/kit VoxelLogo: green, yellow below, red
-style.DOCS = "https://github.com/AllenNeuralDynamics/voxel/blob/main/docs/index.md"
+kit.NAME = "Voxel"
+kit.LOGO = (("▀", "#22CC75"), ("▄", "#CCB222"), ("▀", "#CC2250"))  # web/kit VoxelLogo: green, yellow below, red
+kit.DOCS = "https://github.com/AllenNeuralDynamics/voxel/blob/main/docs/index.md"
 
 app = typer.Typer(
     cls=Vxl,
@@ -38,11 +57,6 @@ app = typer.Typer(
         vxl start  # Start what voxel.yaml says
     """,
 )
-app.add_typer(setup.app, name="setup")
-app.add_typer(check.app)
-app.add_typer(start.app)
-app.add_typer(instrument.app, name="instrument")
-app.add_typer(devices.app)
 
 
 def show_version(value: bool) -> None:
@@ -59,7 +73,7 @@ def root(
     ] = False,
 ) -> None:
     """Light sheet microscopy configuration, orchestration, and acquisition"""
-    style.COMMAND = ctx.invoked_subcommand
+    kit.COMMAND = ctx.invoked_subcommand
     if ctx.invoked_subcommand is None:  # a bare vxl shows its help, as -h does
         typer.echo(ctx.get_help())
         raise typer.Exit
@@ -70,7 +84,7 @@ def main() -> None:
     try:
         code = app(prog_name="vxl", standalone_mode=False)
     except CommandError as stop:
-        ui.print(str(stop), mark="error", detail=stop.hint)
+        ui.print(str(stop), mark="error", cause=error_chain(stop)[1:], detail=stop.hint)
         raise SystemExit(stop.code) from None
     except typer.TyperException as error:  # Click's errors; a usage error (exit code 2) knows its command
         hint = getattr(error, "hint", None)

@@ -71,7 +71,7 @@ class Calibration(FrozenModel, ABC):
     @model_validator(mode="after")
     def _validate_domain(self) -> Self:
         if self.domain[0] >= self.domain[1]:
-            raise ValueError("domain must have a lower bound strictly below its upper bound")
+            raise ValueError("The domain must have a lower bound strictly below its upper bound")
         return self
 
     def forward(self, value: float) -> float:
@@ -258,9 +258,9 @@ class PiecewiseLinearCalibration(Calibration):
     @model_validator(mode="after")
     def _validate_points(self) -> Self:
         if any(left[0] >= right[0] for left, right in zip(self.points, self.points[1:], strict=False)):
-            raise ValueError("sample inputs must be strictly increasing")
+            raise ValueError("Sample inputs must be strictly increasing")
         if self.domain[0] < self.points[0][0] or self.domain[1] > self.points[-1][0]:
-            raise ValueError("domain must lie within the sample extent")
+            raise ValueError("The domain must lie within the sample extent")
         return self
 
     def _evaluate(self, value: float) -> float:

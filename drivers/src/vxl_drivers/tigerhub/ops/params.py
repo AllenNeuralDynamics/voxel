@@ -3,7 +3,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 
 from vxl_drivers.tigerhub.model import Reply, Request
-from vxl_drivers.tigerhub.protocol.linefmt import _ax
+from vxl_drivers.tigerhub.protocol.linefmt import ax
 from vxl_drivers.tigerhub.protocol.replies import ack, one
 
 logger = logging.getLogger("tiger_params")
@@ -69,7 +69,7 @@ class GetParamOp:
 
     @staticmethod
     def request[T: (int | float | str | bool)](param: TigerParam[T], axes: Sequence[str]) -> Request[dict[str, T]]:
-        q = tuple(_ax(a) for a in axes)
+        q = tuple(ax(a) for a in axes)
         payload = (f"{param.verb} " + " ".join(f"{a}?" for a in q) + "\r").encode()
         return Request(payload=payload, decode=lambda frames: GetParamOp._decode(frames, param, q))
 
@@ -82,7 +82,7 @@ class SetParamOp:
 
     @staticmethod
     def request[T: (int | float | str | bool)](param: TigerParam[T], mapping: Mapping[str, T]) -> Request[None]:
-        # Values are stringified as-is rather than through _fmt_kv: the controller accepts plain
+        # Values are stringified as-is rather than through fmt_kv: the controller accepts plain
         # decimals here and widening them to six places would change what goes on the wire.
-        payload = (f"{param.verb} " + " ".join(f"{_ax(a)}={mapping[a]}" for a in mapping) + "\r").encode()
+        payload = (f"{param.verb} " + " ".join(f"{ax(a)}={mapping[a]}" for a in mapping) + "\r").encode()
         return Request(payload=payload, decode=ack(f"SET {param.verb}"))

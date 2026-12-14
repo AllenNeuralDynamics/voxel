@@ -4,8 +4,8 @@ from unittest.mock import Mock
 import pytest
 from rigup.config import RigConfig
 from rigup.rig import Rig
-
-from vxl.devices.axes.continuous.linear import LinearAxisHandle
+from vxl_core.devices.axes.continuous.linear import LinearAxisHandle
+from vxlib.issues import RemoteError
 
 
 async def test_managed_axis_can_home_and_halt_a_second_home(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -61,7 +61,7 @@ async def test_managed_axis_can_home_and_halt_a_second_home(monkeypatch: pytest.
             await seeking.wait()
             assert await axis.is_moving.get()
             assert not await axis.props.get_value("homed")
-            with pytest.raises(RuntimeError, match="in progress"):
+            with pytest.raises(RemoteError, match="in progress"):
                 await axis.move_to(1.0)
             await axis.halt()
             await axis.wait_until_still()

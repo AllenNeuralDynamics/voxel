@@ -212,7 +212,7 @@ class SkyraHub(Device, kind="generic"):
                 port.write(f"{message}\r".encode("ascii"))
                 raw = port.read_until(b"\r", size=4096)
             except SerialException as error:
-                raise SkyraError(f"Serial error for {message!r}: {error}") from error
+                raise SkyraError(f"Serial error for {message!r}.") from error
             finally:
                 self._replied_at = monotonic()
         if not raw.endswith(b"\r"):

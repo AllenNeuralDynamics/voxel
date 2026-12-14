@@ -5,14 +5,13 @@ from pathlib import Path
 from typing import Annotated
 
 import typer
-from rich_toolkit import RichToolkit
 
-from .instrument import complete_name, instrument_folder, instrument_names, pick_instrument
-from .kit import display
-from .kit.ask import CommandError, NoInput, interactive
-from .kit.style import Command, toolkit
+from vxl.cli import kit
+from vxl.cli.console import try_devices
+from vxl.cli.instrument import complete_name, instrument_folder, instrument_names, pick_instrument
+from vxl.cli.kit import Command, CommandError, NoInput, interactive, toolkit
 
-app = typer.Typer()
+app = typer.Typer(add_completion=False)  # vxl itself has the completion options
 
 
 @app.command(
@@ -53,28 +52,8 @@ def rig_of(name: str) -> Path:
     """The rig file NAME means: a path, or an instrument's rig.yaml."""
     if "/" in name or "." in name:
         if not (path := Path(name).expanduser()).is_file():
-            raise CommandError(f"No file {display.called(path)}")
+            raise CommandError(f"No file {kit.called(path)}")
         return path
     if name not in instrument_names():
         raise CommandError(f"No instrument '{name}'", "Run vxl instrument to see them")
     return instrument_folder(name) / "rig.yaml"
-
-
-def try_devices(ui: RichToolkit, rig: Path, opening: list[str], command: str) -> bool:
-    """Runs the Python shell until exit. False when the rig file cannot be read (the menu goes on after it).
-    `command` is how the person named the rig, for the hint after a device name that is not in it."""
-    from .console import python_shell
-    from .session import load_configs
-
-    try:
-        with ui.progress(f"Reading {display.called(rig)}…", transient=True):
-            configs = load_configs(rig)
-    except (OSError, ValueError) as error:
-        ui.print(str(error), mark="error")
-        return False
-    if unknown := [d for d in opening if d not in configs]:
-        raise CommandError(f"No device {', '.join(unknown)} in {display.called(rig)}", f"Run {command} to choose one")
-    folder = rig.parent.name  # an instrument's rig.yaml is in its NAME.voxel folder; a loose file goes by its name
-    title = folder.removesuffix(".voxel") if folder.endswith(".voxel") else rig.stem
-    python_shell(ui, configs, title, opening)
-    return True

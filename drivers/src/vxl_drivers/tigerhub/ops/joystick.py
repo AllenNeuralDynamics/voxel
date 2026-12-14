@@ -2,7 +2,7 @@ from collections.abc import Mapping, Sequence
 from enum import Enum
 
 from vxl_drivers.tigerhub.model import Reply, Request
-from vxl_drivers.tigerhub.protocol.linefmt import _ax, _fmt_kv, _line
+from vxl_drivers.tigerhub.protocol.linefmt import ax, fmt_kv, line
 from vxl_drivers.tigerhub.protocol.replies import ack, one
 
 
@@ -26,8 +26,8 @@ class JoystickInput(Enum):
 class JoystickSetMappingOp:
     @staticmethod
     def request(addr: int, mapping: Mapping[str, JoystickInput]) -> Request[None]:
-        kv = {_ax(k): int(v.value) for k, v in mapping.items()}
-        return Request(payload=_line("J", _fmt_kv(kv), addr), decode=ack("J SET MAP"))
+        kv = {ax(k): int(v.value) for k, v in mapping.items()}
+        return Request(payload=line("J", fmt_kv(kv), addr), decode=ack("J SET MAP"))
 
 
 class JoystickGetMappingOp:
@@ -49,21 +49,21 @@ class JoystickGetMappingOp:
         for tok in (r.text or "").strip().split():
             if "=" in tok:
                 k, v = tok.split("=", 1)
-                out[_ax(k)] = JoystickInput(int(v))
+                out[ax(k)] = JoystickInput(int(v))
         return out
 
     @staticmethod
     def request(addr: int, axes: Sequence[str]) -> Request[dict[str, JoystickInput]]:
-        q = tuple(_ax(a) for a in axes)
-        payload = _line("J", " ".join(f"{a}?" for a in q), addr)
+        q = tuple(ax(a) for a in axes)
+        payload = line("J", " ".join(f"{a}?" for a in q), addr)
         return Request(payload=payload, decode=lambda frames: JoystickGetMappingOp._decode(frames, q))
 
 
 class JoystickEnableOp:
     @staticmethod
     def request(addr: int, *, enable_axes: Sequence[str], disable_axes: Sequence[str]) -> Request[None]:
-        toks = [f"{_ax(a)}+" for a in enable_axes] + [f"{_ax(a)}-" for a in disable_axes]
-        payload = _line("J", " ".join(toks) if toks else None, addr)
+        toks = [f"{ax(a)}+" for a in enable_axes] + [f"{ax(a)}-" for a in disable_axes]
+        payload = line("J", " ".join(toks) if toks else None, addr)
         return Request(payload=payload, decode=ack("J ENABLE"))
 
 
@@ -73,4 +73,4 @@ class JoystickPolarityOp:
         base = 22 + axis_index * 2
         z = base + (0 if inverted else 1)
         # send "<addr> CCA Z=<z>"
-        return Request(payload=_line("CCA", f"Z={z}", addr), decode=ack("CCA Z"))
+        return Request(payload=line("CCA", f"Z={z}", addr), decode=ack("CCA Z"))

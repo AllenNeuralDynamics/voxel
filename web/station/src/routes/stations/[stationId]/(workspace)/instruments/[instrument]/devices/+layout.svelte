@@ -80,7 +80,7 @@
     <nav
       aria-label="Devices"
       class={[
-        'page-body min-h-0 border-line-faint pt-3 @[59rem]/devices:border-r',
+        'page-body min-h-0 border-line-faint @[59rem]/devices:border-r',
         picked !== undefined && 'hidden @[59rem]/devices:block'
       ]}
     >

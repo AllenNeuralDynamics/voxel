@@ -1,5 +1,6 @@
 <script lang="ts">
   import { getInstrumentSelection } from '$lib/context.svelte';
+  import FactTable from '$lib/ui/FactTable.svelte';
   import { Section } from '@voxel/kit';
 
   let { id }: { id: string } = $props();
@@ -23,17 +24,13 @@
 
 <Section heading="Light path">
   {#if place}
-    <div class="table-labels frame-tinted">
-      <table class="table-lined table-fixed">
-        <tbody>
-          <tr><td>Side</td><td>{place.side === 'excitation' ? 'Excitation' : 'Detection'}</td></tr>
-          <tr><td>Serves</td><td>{@render list(place.serves)}</td></tr>
-          {#each place.ways as [label, targets] (label)}
-            <tr><td>{label}</td><td>{@render list(targets)}</td></tr>
-          {/each}
-        </tbody>
-      </table>
-    </div>
+    <FactTable>
+      <tr><td>Side</td><td>{place.side === 'excitation' ? 'Excitation' : 'Detection'}</td></tr>
+      <tr><td>Serves</td><td>{@render list(place.serves)}</td></tr>
+      {#each place.ways as [label, targets] (label)}
+        <tr><td>{label}</td><td>{@render list(targets)}</td></tr>
+      {/each}
+    </FactTable>
   {:else}
     <p class="frame-tinted px-3 py-2 text-sm text-fg-muted">Not on any light path</p>
   {/if}

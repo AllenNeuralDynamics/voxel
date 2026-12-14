@@ -36,7 +36,7 @@ trigger queued on the same device worker.
 ```python
 import time
 
-from vxl.devices.camera import TriggerMode
+from vxl_core.devices.camera import TriggerMode
 from vxl_drivers.cameras.dcam import HamamatsuCamera
 
 camera = HamamatsuCamera(device_id="camera", serial="303083")

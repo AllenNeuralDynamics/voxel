@@ -38,3 +38,34 @@ function isThenable(value: unknown): value is PromiseLike<unknown> {
 export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
+
+/** 1 error of a chain, as the server sends it: the name of its type and its text, which can be empty. */
+export interface ErrorInfo {
+  type: string;
+  message: string;
+}
+
+/**
+ * Something that is wrong, as the server sends it. `code` names its kind, such as `request.rejected`: an app acts on
+ * the code, never on the text. `msg` is the sentence a person reads, without the text of the error behind it; that
+ * error is in `cause`. `loc` is the place it is about, such as `['plan', 2]`, and empty when it is about no place.
+ * `detail` holds more for a person who looks closer, such as a traceback.
+ */
+export interface Issue {
+  code: string;
+  level: 'fatal' | 'error' | 'warning';
+  msg: string;
+  loc: (string | number)[];
+  /** The chain of the error behind it, outermost first. Empty when none is. */
+  cause: ErrorInfo[];
+  detail: string | null;
+}
+
+/**
+ * The line a person reads for a chain of errors, outermost first: `Type: text` for each error, or only `Type` for one
+ * without text, such as `ConnectionError: no answer on COM3: TimeoutError`. The server's `describe_chain` writes the
+ * same line.
+ */
+export function describeChain(chain: readonly ErrorInfo[]): string {
+  return chain.map(({ type, message }) => (message ? `${type}: ${message}` : type)).join(': ');
+}

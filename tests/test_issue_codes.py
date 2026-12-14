@@ -1,10 +1,9 @@
 """Every issue code of the workspace: declared once, and explained."""
 
 from rigup.codes import BuildIssueCode, ConfigIssueCode
-from vxl_spim.codes import SPIMIssueCode
-from vxlib.issues import IssueCode
-
-from vxl.instrument.codes import (
+from vxl_core.acquisition import AcquisitionIssueCode
+from vxl_core.errors import RequestIssueCode
+from vxl_core.instrument.codes import (
     DeviceIssueCode,
     FileIssueCode,
     ProfileIssueCode,
@@ -12,15 +11,16 @@ from vxl.instrument.codes import (
     TaskIssueCode,
     TimelineIssueCode,
 )
-from vxl.records.codes import AcquisitionIssueCode
-from vxl.settings import SettingsIssueCode
+from vxl_spim.codes import SPIMIssueCode
+from vxlib.issues import IssueCode
 
-WORKSPACE = {"rigup", "vxl", "vxl_spim"}
+from vxl.web.uplink import UplinkIssueCode
+
+WORKSPACE = {"rigup", "vxl", "vxl_core", "vxl_spim"}
 """The packages whose codes the docs list; vxlib's own tests make codes of their own."""
 ENUMS: list[type[IssueCode]] = [
     BuildIssueCode,
     ConfigIssueCode,
-    SettingsIssueCode,
     FileIssueCode,
     DeviceIssueCode,
     ProfileIssueCode,
@@ -29,6 +29,8 @@ ENUMS: list[type[IssueCode]] = [
     StorageIssueCode,
     AcquisitionIssueCode,
     SPIMIssueCode,
+    RequestIssueCode,
+    UplinkIssueCode,
 ]
 
 
