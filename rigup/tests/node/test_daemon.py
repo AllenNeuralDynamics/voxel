@@ -1,4 +1,5 @@
 import asyncio
+import secrets
 import socket
 import threading
 from collections.abc import AsyncIterator
@@ -27,9 +28,18 @@ class Served:
 
 
 def free_port() -> int:
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        return sock.getsockname()[1]
+    """A free port whose next port is free too, as a node publishes on it. Both lie below the temporary port range,
+    because the system gives a temporary port to every outgoing connection, often the one after the last it gave."""
+    for _ in range(100):
+        port = 20000 + secrets.randbelow(12000)
+        with socket.socket() as rpc, socket.socket() as pub:
+            try:
+                rpc.bind(("127.0.0.1", port))
+                pub.bind(("127.0.0.1", port + 1))
+            except OSError:
+                continue
+            return port
+    raise RuntimeError("found no 2 free ports in a row")
 
 
 def device_threads() -> list[str]:
