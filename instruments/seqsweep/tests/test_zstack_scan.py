@@ -281,6 +281,7 @@ def test_a_hung_abort_does_not_stop_the_other_abort_or_the_shutdown(monkeypatch:
             release.set()
 
     asyncio.run(run())
+    assert ("abort", "xy") in events  # the hung abort was entered, not skipped
     assert ("abort", "z") in events  # the Z abort ran although the XY abort never returned
     motion = [event for event in events if event[0] != "abort"]
     assert motion[-2:] == [("z", 7000), ("home",)]  # and the shutdown still parked Z and homed XY

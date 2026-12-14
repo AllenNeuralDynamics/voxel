@@ -56,8 +56,8 @@ def test_move_abs_accepts_the_limits_themselves(z_um: float):
     assert stage.position_um == z_um
 
 
-@pytest.mark.parametrize("velocity", [0.0, -1.0])
-def test_move_abs_refuses_a_speed_that_is_not_positive(velocity: float):
+@pytest.mark.parametrize("velocity", [0.0, -1.0, INF, -INF, NAN])
+def test_move_abs_refuses_a_speed_that_is_not_positive_and_finite(velocity: float):
     stage = _stage()
     with pytest.raises(ValueError, match="velocity_mm_s must be positive"):
         stage.move_abs(5000.0, velocity_mm_s=velocity)
