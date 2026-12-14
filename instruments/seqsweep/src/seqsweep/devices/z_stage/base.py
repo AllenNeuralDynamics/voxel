@@ -83,9 +83,9 @@ class ZStage(Device, ABC, kind="z_stage"):
 
     @staticmethod
     def _check_velocity(velocity_mm_s: float | None) -> None:
-        """Raise ``ValueError`` if a given speed is not positive; subclasses call it before every move."""
-        if velocity_mm_s is not None and velocity_mm_s <= 0:
-            raise ValueError(f"velocity_mm_s must be positive, got {velocity_mm_s:g}")
+        """Raise ``ValueError`` if a given speed is not positive and finite; subclasses call it before every move."""
+        if velocity_mm_s is not None and not 0 < velocity_mm_s < math.inf:  # also rejects NaN
+            raise ValueError(f"velocity_mm_s must be positive and finite, got {velocity_mm_s:g}")
 
     @property
     @abstractmethod
