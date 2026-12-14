@@ -19,6 +19,14 @@ dependencies = [
     "pydantic>=2.0",
 ]
 
+[project.optional-dependencies]
+cli = [
+    "rich>=15.0.0",
+    "rich-toolkit>=0.20.6",
+    "ruamel.yaml>=0.19.1,<0.20",
+    "typer>=0.29.3",
+]
+
 [project.urls]
 Repository = "https://github.com/AllenNeuralDynamics/voxel"
 Issues = "https://github.com/AllenNeuralDynamics/voxel/issues"

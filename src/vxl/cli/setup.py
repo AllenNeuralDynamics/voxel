@@ -21,11 +21,7 @@ from rich_toolkit import RichToolkit
 from ruamel.yaml import YAML
 from vxl_core.files import atomic_write
 from vxl_core.machine import voxel_home
-from vxlib.schema import new_id
-
-from vxl.cli import computer, kit
-from vxl.cli.computer import ComputerId, Ident
-from vxl.cli.kit import (
+from vxlib.kit import (
     GRAY,
     Command,
     CommandError,
@@ -46,9 +42,14 @@ from vxl.cli.kit import (
     review,
     toolkit,
 )
+from vxlib.schema import new_id
+
+from vxl.cli import computer
+from vxl.cli.computer import ComputerId, Ident
 from vxl.lab import lab_folder
 from vxl.settings import ComputerRole, LabSettings, VoxelSettings, instruments_dir
 from vxl.web.uplink import JoinRequest, JoinResponse, join_path
+from vxlib import kit
 
 app = typer.Typer(
     add_completion=False,  # vxl itself has the completion options

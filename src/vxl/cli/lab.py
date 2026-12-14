@@ -11,9 +11,7 @@ from typing import Annotated, Any, Literal, get_args
 import typer
 from rich_toolkit import RichToolkit
 from vxl_core.files import atomic_write, load_yaml
-
-from vxl.cli import computer
-from vxl.cli.kit import (
+from vxlib.kit import (
     GRAY,
     Command,
     CommandError,
@@ -31,6 +29,8 @@ from vxl.cli.kit import (
     toolkit,
     yaml_text,
 )
+
+from vxl.cli import computer
 from vxl.lab import Role
 from vxl.lab.export import SECTIONS
 from vxl.settings import LabSettings, VoxelSettings

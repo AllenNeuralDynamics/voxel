@@ -14,21 +14,21 @@ import signal
 import sys
 import time
 from collections.abc import Awaitable, Callable, Sequence
-from importlib.metadata import version
 from typing import Annotated
 
 import typer
 from rich.padding import Padding
 from rich_toolkit import RichToolkit
 from vxl_core.machine import load_voxel_env, voxel_home
+from vxlib.kit import GRAY, Command, CommandError, grid, toolkit
 
-from vxl.cli import computer, kit
+from vxl.cli import computer
 from vxl.cli.instrument import check_instrument, instrument_folder, instrument_names
-from vxl.cli.kit import GRAY, Command, CommandError, Style, grid, toolkit
 from vxl.cli.lab import ask_lab
 from vxl.cli.logging import configure_logging
 from vxl.settings import LabSettings, NodeSettings, VoxelSettings, station_dir
 from vxl.web.station import BUILT_APP, DEFAULT_PORT, StationService
+from vxlib import kit
 
 app = typer.Typer(add_completion=False)  # vxl itself has the completion options
 
@@ -46,11 +46,7 @@ def start(debug: Annotated[bool, typer.Option("--debug", help="Log debug message
     Runs until Ctrl+C. Checks every part first: if 1 part cannot start, nothing starts, and it exits with 2."""
     load_voxel_env()
     settings = computer.settings()
-    with toolkit() as ui:
-        ui.print_line()
-        if isinstance(ui.style, Style):
-            ui.console.print(ui.style.brand(f"Start {version('vxl')}"))
-        ui.print_line()
+    with toolkit(logo=True, title="Start") as ui:
         if not (settings.station or settings.nodes or isinstance(settings.lab, LabSettings)):
             ui.print("Nothing runs here.", mark="info")
             return

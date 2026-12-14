@@ -16,11 +16,7 @@ from ruamel.yaml import YAML
 from vxl_core.errors import RejectedError
 from vxl_core.files import atomic_write, load_yaml
 from vxl_core.instrument.folder import InstrumentFolder
-
-from vxl.cli import computer, kit
-from vxl.cli.computer import Ident
-from vxl.cli.console import try_devices
-from vxl.cli.kit import (
+from vxlib.kit import (
     GRAY,
     Command,
     CommandError,
@@ -43,7 +39,12 @@ from vxl.cli.kit import (
     review,
     toolkit,
 )
+
+from vxl.cli import computer
+from vxl.cli.computer import Ident
+from vxl.cli.console import try_devices
 from vxl.settings import instruments_dir
+from vxlib import kit
 
 
 class Templates:

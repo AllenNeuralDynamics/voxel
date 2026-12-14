@@ -9,9 +9,10 @@ from pathlib import Path
 import pytest
 from vxlib.schema import new_id
 
-from vxl.cli import kit, setup
+from vxl.cli import setup
 from vxl.settings import ComputerRole, LabSettings, VoxelSettings
 from vxl.web.uplink import JoinResponse
+from vxlib import kit
 
 from .support import vxl
 

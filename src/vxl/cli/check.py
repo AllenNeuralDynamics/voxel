@@ -5,11 +5,12 @@ from typing import Any
 
 import typer
 from vxlib.issues import Level
+from vxlib.kit import GRAY, Command, Json, grid, toolkit
 
-from vxl.cli import computer, kit
+from vxl.cli import computer
 from vxl.cli.instrument import check_instrument, instrument_folder, instrument_names
-from vxl.cli.kit import GRAY, Command, Json, grid, toolkit
 from vxl.settings import ComputerRole, LabSettings, VoxelSettings
+from vxlib import kit
 
 app = typer.Typer(add_completion=False)  # vxl itself has the completion options
 

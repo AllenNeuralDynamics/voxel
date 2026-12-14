@@ -20,11 +20,11 @@ from pydantic import AfterValidator, TypeAdapter, ValidationError
 from rich_toolkit import RichToolkit
 from ruamel.yaml.error import YAMLError
 from vxl_core.errors import NotSetUpError
+from vxlib.kit import CommandError, toolkit
 from vxlib.schema import RandomId, error_message
 
-from vxl.cli import kit
-from vxl.cli.kit import CommandError, toolkit
 from vxl.settings import NodeAddress, VoxelSettings, check_node_address
+from vxlib import kit
 
 # === Its settings: voxel.yaml ===
 

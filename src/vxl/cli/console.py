@@ -32,10 +32,10 @@ from rigup.device import DeviceController, start_devices
 from vxl_core.files import load_yaml
 from vxl_core.machine import cache_dir
 from vxlib.issues import Problem, describe_chain, error_chain
+from vxlib.kit import BLUE, GRAY, CommandError, grid, out, yaml_text
 
-from vxl.cli import kit
-from vxl.cli.kit import BLUE, GRAY, CommandError, grid, out, yaml_text
 from vxl.cli.logging import configure_logging
+from vxlib import kit
 
 if TYPE_CHECKING:
     import rigup.device

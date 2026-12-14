@@ -1,8 +1,7 @@
 """The toolkit's own elements, key by key, with no terminal."""
 
 from rich_toolkit.menu import Option
-
-from vxl.cli.kit import Checkboxes
+from vxlib.kit import Checkboxes
 
 
 def boxes() -> Checkboxes:

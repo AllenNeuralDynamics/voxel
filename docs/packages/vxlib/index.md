@@ -27,3 +27,8 @@ solution to use when the inverse has more than one.
 
 `vxlib.schema` holds schema helpers, `vxlib.issues` the problems and alerts that checks report, and `vxlib.history`
 the undo history. Application and device code share all three.
+
+## The CLI kit
+
+`vxlib.kit` is the look and the questions of Voxel's command-line programs: `vxl` and the drivers' tools. `kit.App`
+makes a program with Voxel's `--help` pages, its mark and its version. It needs the `cli` extra, `vxlib[cli]`.

@@ -3257,7 +3257,7 @@ dependencies = [
     { name = "uvicorn" },
     { name = "uvloop", marker = "sys_platform != 'win32'" },
     { name = "vxl-core" },
-    { name = "vxlib" },
+    { name = "vxlib", extra = ["cli"] },
     { name = "websockets" },
 ]
 
@@ -3295,7 +3295,7 @@ requires-dist = [
     { name = "uvicorn", specifier = ">=0.38.0" },
     { name = "uvloop", marker = "sys_platform != 'win32'" },
     { name = "vxl-core", editable = "core" },
-    { name = "vxlib", editable = "vxlib" },
+    { name = "vxlib", extras = ["cli"], editable = "vxlib" },
     { name = "websockets", specifier = ">=15.0.1" },
 ]
 
@@ -3448,11 +3448,24 @@ dependencies = [
     { name = "pydantic" },
 ]
 
+[package.optional-dependencies]
+cli = [
+    { name = "rich" },
+    { name = "rich-toolkit" },
+    { name = "ruamel-yaml" },
+    { name = "typer" },
+]
+
 [package.metadata]
 requires-dist = [
     { name = "numpy", specifier = ">=2.0" },
     { name = "pydantic", specifier = ">=2.0" },
+    { name = "rich", marker = "extra == 'cli'", specifier = ">=15.0.0" },
+    { name = "rich-toolkit", marker = "extra == 'cli'", specifier = ">=0.20.6" },
+    { name = "ruamel-yaml", marker = "extra == 'cli'", specifier = ">=0.19.1,<0.20" },
+    { name = "typer", marker = "extra == 'cli'", specifier = ">=0.29.3" },
 ]
+provides-extras = ["cli"]
 
 [[package]]
 name = "websockets"

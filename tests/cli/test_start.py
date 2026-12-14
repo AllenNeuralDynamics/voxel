@@ -8,9 +8,9 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
+from vxlib.kit import toolkit
 
 import vxl.cli.start as start_module
-from vxl.cli.kit import toolkit
 from vxl.cli.start import ChildProcess, Start
 from vxl.settings import LabSettings, NodeSettings, ServerSettings, StationSettings, VoxelSettings
 

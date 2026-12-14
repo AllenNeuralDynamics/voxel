@@ -1,13 +1,33 @@
 """The root command: its help, its version, the hint for an old command name, and the style of every command."""
 
+from importlib.metadata import version
 from pathlib import Path
 
 import pytest
 import rich_toolkit.utils.colors
+from rich_toolkit import RichToolkit
+from vxlib.kit import Style, toolkit
 
-from vxl.cli.kit import Style
+from vxlib import kit
 
 from .support import vxl
+
+VERSION = version("vxl")
+
+
+@pytest.fixture
+def program(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The command the person ran. No logo blocks: whether they show depends on the console's encoding."""
+    monkeypatch.setattr(kit, "LOGO", ())
+    monkeypatch.setattr(kit.MARK, "title", "Devices")
+    monkeypatch.setattr(kit.MARK, "version", VERSION)
+
+
+def header(ui: RichToolkit) -> str:
+    """What the toolkit prints when a command opens it."""
+    with ui.console.capture() as captured, ui:
+        pass
+    return captured.get().strip()
 
 
 def test_a_bare_vxl_lists_its_commands_in_order_of_use(tmp_path: Path) -> None:
@@ -43,3 +63,19 @@ def test_the_style_does_not_ask_the_terminal_for_its_colors(monkeypatch: pytest.
 
     assert asked == []
     assert (style.background_color, style.text_color) == ("#000000", "#FFFFFF")
+
+
+@pytest.mark.usefixtures("program")
+def test_a_command_that_asks_starts_with_the_program_and_the_command_name() -> None:
+    assert header(toolkit(logo=True)) == f"Voxel Devices {VERSION}"
+
+
+@pytest.mark.usefixtures("program")
+def test_a_title_replaces_the_command_name() -> None:
+    assert header(toolkit(logo=True, title="Calibrate")) == f"Voxel Calibrate {VERSION}"
+
+
+@pytest.mark.usefixtures("program")
+def test_no_header_without_the_logo_or_in_json() -> None:
+    assert header(toolkit()) == ""
+    assert header(toolkit(logo=True, json=True)) == ""

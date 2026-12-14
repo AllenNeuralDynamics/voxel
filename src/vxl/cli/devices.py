@@ -5,11 +5,11 @@ from pathlib import Path
 from typing import Annotated
 
 import typer
+from vxlib.kit import Command, CommandError, NoInput, interactive, toolkit
 
-from vxl.cli import kit
 from vxl.cli.console import try_devices
 from vxl.cli.instrument import complete_name, instrument_folder, instrument_names, pick_instrument
-from vxl.cli.kit import Command, CommandError, NoInput, interactive, toolkit
+from vxlib import kit
 
 app = typer.Typer(add_completion=False)  # vxl itself has the completion options
 

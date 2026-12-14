@@ -1,7 +1,8 @@
-"""The vxl toolkit: the look of every command, questions and flags, showing files and values, and the edit loop.
+"""Voxel's CLI kit: the look of every command, questions and flags, showing files and values, and the edit loop.
+`vxl` and the drivers' tools are built on it. It needs the `cli` extra: ``vxlib[cli]``.
 
-It knows nothing about Voxel's files or instruments: the commands next to this module do. It sits on Typer and
-rich-toolkit and adds what a CLI needs and they do not give.
+It knows nothing about Voxel's files or instruments: the programs built on it do. It sits on Typer and rich-toolkit
+and adds what a CLI needs and they do not give.
 
 The style of every vxl command, and the toolkit that uses it.
 
@@ -11,6 +12,10 @@ mark while it is open and a gray ◇ with the answer when done; a note goes righ
 cursor and ○ on the rest; a description shows only under the cursor. Boxes show ■ when checked and □ when not.
 Errors get a yellow ▲, Ctrl+C a red ■. A wait shows a blue spinner in place of the mark. `Group` and `Command` print
 --help in the same style, the way Click formats help: by overriding `format_help`.
+
+`App` is a program: a Typer app with those --help pages, -h, and a title and a version for the mark. `App.run()` ends
+every error and Ctrl+C the vxl way, and `Version` adds --version. A driver's tool is 1 `App` of 1 command, with
+`app.run` as its script.
 
 Messages, questions and the mark go to stderr; data (lists, files, values, JSON) goes to stdout, as clig.dev asks.
 
@@ -30,7 +35,7 @@ type, and the key of its answer and its default. `Form` is 1 run of a command's 
 else the person answers, with the defaults in the box. With no person to ask (--no-input, no terminal, CI), a question
 takes its default, or the command stops and names the flag to give. Menus and confirms only run with a person.
 
-`CommandError` ends a command from anywhere: what is wrong and a hint; main() prints it the vxl way.
+`CommandError` ends a command from anywhere: what is wrong and a hint; `App.run()` prints it the vxl way.
 
 Editing files in the person's editor, the way `git commit` does: check, show the changes, ask, save."""
 
@@ -45,8 +50,9 @@ import tempfile
 from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
 from enum import Enum
+from importlib.metadata import version
 from pathlib import Path
-from typing import Annotated, Any, Literal, NamedTuple, override
+from typing import Annotated, Any, Literal, NamedTuple, NoReturn, override
 from unittest.mock import patch
 
 import rich.console
@@ -68,7 +74,9 @@ from rich_toolkit.progress import Progress
 from rich_toolkit.styles.base import BaseStyle
 from ruamel.yaml import YAML
 from ruamel.yaml.comments import CommentedMap
-from vxlib.issues import describe_chain
+from typer.models import CommandFunctionType
+
+from vxlib.issues import describe_chain, error_chain
 from vxlib.schema import error_message
 
 # === The style ===
@@ -85,22 +93,31 @@ MARKS = {  # message kind: (mark, mark without Unicode, color)
 }
 
 
-NAME: str = ""
-"""The program's name in the mark. The program sets it, with :data:`LOGO` and :data:`DOCS`."""
-LOGO: tuple[tuple[str, str], ...] = ()
+NAME = "Voxel"
+"""The program's name in the mark, before the title and the version."""
+LOGO = (("▀", "#22CC75"), ("▄", "#CCB222"), ("▀", "#CC2250"))  # web/kit VoxelLogo: green, yellow below, red
 """The blocks of the mark before the name, each a character and its color."""
-DOCS: str = ""
-"""The link at the end of every --help; none when empty."""
-COMMAND: str | None = None
-"""The command the person ran (setup, instrument, …), for the mark. The root callback sets it, as Typer's docs share
-state from a callback."""
+DOCS = "https://github.com/AllenNeuralDynamics/voxel/blob/main/docs/index.md"
+"""The link at the end of every --help."""
 
 
-def toolkit(logo: bool = False, json: bool = False) -> RichToolkit:
+@dataclass
+class Mark:
+    title: str | None = None
+    """The word after the program's name when the toolkit is given no title: the program's title, or the command the
+    person ran (Setup, Instrument, …). `App` sets it."""
+    version: str = ""
+    """The program's version, last in the mark and given by --version. `App` sets it from its package."""
+
+
+MARK = Mark()
+
+
+def toolkit(logo: bool = False, json: bool = False, title: str | None = None) -> RichToolkit:
     """The toolkit every command asks and prints through. `logo`: the command asks a person, so the mark comes
-    first. `json`: --json; messages are left out and `ui.output(data)` writes JSON. Ctrl+C reaches main(), which says
-    "Cancelled."."""
-    return RichToolkit(style=Style(logo), handle_keyboard_interrupts=False, mode="json" if json else "human")
+    first, with `title` after the program's name, or ``MARK.title`` when there is none. `json`: --json; messages and
+    the mark are left out and `ui.output(data)` writes JSON. Ctrl+C reaches `App.run`, which says "Cancelled."."""
+    return RichToolkit(style=Style(logo, title), handle_keyboard_interrupts=False, mode="json" if json else "human")
 
 
 def _default_color(default_color: str = "") -> str:
@@ -120,7 +137,7 @@ class Style(BaseStyle):
         "placeholder": GRAY,
     }
 
-    def __init__(self, logo: bool = False) -> None:
+    def __init__(self, logo: bool = False, title: str | None = None) -> None:
         # rich-toolkit asks the terminal for its background and text colors, and waits 1 s for each answer that does
         # not come. It uses them only to fade log lines under a progress, which vxl does not show: its defaults do.
         with patch.multiple(
@@ -128,15 +145,15 @@ class Style(BaseStyle):
         ):
             super().__init__()
         self.console.stderr = True  # messages and questions; data goes to stdout
-        self.logo = logo
+        self.logo, self.title = logo, title
 
     def render_context_enter(self) -> RenderableType | None:
-        """The mark and the command word in gray, after a blank line, with a blank line under it."""
-        return (
-            rich.console.Group(Text(""), self.brand(COMMAND.capitalize() if COMMAND else ""), Text(""))
-            if self.logo
-            else None
-        )
+        """The mark and the title in gray, after a blank line, with a blank line under it. Without a title,
+        ``MARK.title``."""
+        if not self.logo:
+            return None
+        title = self.title if self.title is not None else (MARK.title or "")
+        return rich.console.Group(Text(""), self.brand(title), Text(""))
 
     def render_context_exit(self) -> RenderableType | None:
         return None
@@ -166,11 +183,12 @@ class Style(BaseStyle):
         return super().render_element(element, is_active, done, parent, **metadata)
 
     def brand(self, word: str = "") -> Text:
-        """The :data:`LOGO` blocks in 1 line, then :data:`NAME`, then `word` in the terminal's gray (it follows a light
-        or dark theme). Without Unicode, only the words."""
+        """The :data:`LOGO` blocks in 1 line, then :data:`NAME`, then `word` and the program's version in the
+        terminal's gray (it follows a light or dark theme). Without Unicode, only the words."""
         blocks = [(self.symbol(block, fallback=""), color) for block, color in LOGO]
         name = Text.assemble(*blocks, "  " if blocks and blocks[0][0] else "", (NAME, "bold"))
-        return name.append(f" {word}", style=GRAY) if word else name
+        words = " ".join(part for part in (word, MARK.version) if part)
+        return name.append(f" {words}", style=GRAY) if words else name
 
     # Questions
 
@@ -406,12 +424,19 @@ class Help:
             self.heading(ui, "Examples")
             rows = [(command.strip(), "# " + note.strip()) for command, _, note in (x.partition(" # ") for x in lines)]
             self.rows(ui, rows, right_style=GRAY)
-        if DOCS:
-            link = Text.assemble(("Documentation:", "bold"), f" {DOCS}")
-            ui.console.print(link, soft_wrap=True)  # the toolkit wraps every line; a link stays whole to stay clickable
+        link = Text.assemble(("Documentation:", "bold"), f" {DOCS}")
+        ui.console.print(link, soft_wrap=True)  # the toolkit wraps every line; a link stays whole to stay clickable
 
 
 class Group(Help, typer.core.TyperGroup):
+    @override
+    def resolve_command(self, ctx: Any, args: list[str]) -> Any:
+        """The command the person runs titles the mark, when the program has no title of its own."""
+        name, command, rest = super().resolve_command(ctx, args)
+        if ctx.parent is None and MARK.title is None and name:
+            MARK.title = name.capitalize()
+        return name, command, rest
+
     def help_page(self, ui: RichToolkit, ctx: Any) -> None:
         if ctx.parent is None:  # the root: the mark and the tagline (its docstring) above the usage
             ui.print_title(NAME)
@@ -433,10 +458,76 @@ class Group(Help, typer.core.TyperGroup):
 
 class Command(Help, typer.core.TyperCommand):
     def help_page(self, ui: RichToolkit, ctx: Any) -> None:
+        if ctx.parent is None:  # a program of 1 command: the mark above the usage, as on a group's root
+            ui.print_title(NAME)
+            ui.print_line()
         self.usage(ui, ctx)
         self.paragraphs(ui, self.help)
         self.options(ui, ctx)
         self.tail(ui)
+
+
+def _show_version(ctx: typer.Context, value: bool) -> None:
+    if value and not ctx.resilient_parsing:
+        toolkit().print(f"{ctx.find_root().info_name} {MARK.version}")
+        raise typer.Exit
+
+
+Version = Annotated[
+    bool,
+    typer.Option("--version", callback=_show_version, is_eager=True, expose_value=False, help="Show Voxel's version"),
+]
+"""--version, on the program's root: its callback, or its command when it has only 1."""
+
+
+class App(typer.Typer):
+    """A program. `prog` is its name as people type it, and `package` the installed package whose version it shows.
+    `title` follows the program's name in the mark of every command; without it, the name of the command that runs
+    does. The rest is Typer's: `cls` is the class of the group of commands, a `Group` unless given."""
+
+    def __init__(
+        self,
+        prog: str,
+        *,
+        package: str,
+        title: str | None = None,
+        cls: type[typer.core.TyperGroup] | None = None,
+        context_settings: dict[str, Any] | None = None,
+        **settings: Any,
+    ) -> None:
+        help_names = {"help_option_names": ["-h", "--help"]}
+        super().__init__(cls=cls or Group, context_settings=help_names | (context_settings or {}), **settings)
+        self.prog, self.package, self.title = prog, package, title
+
+    @override
+    def command(
+        self, name: str | None = None, *, cls: type[typer.core.TyperCommand] | None = None, **settings: Any
+    ) -> Callable[[CommandFunctionType], CommandFunctionType]:
+        """A command, with the kit's --help unless `cls` says otherwise."""
+        return super().command(name, cls=cls or Command, **settings)
+
+    def run(self) -> NoReturn:
+        """Run the program and end it: a `CommandError` as its message, its cause and its hint; a usage error with the
+        way to the help; Ctrl+C as "Cancelled." with exit code 130."""
+        MARK.title, MARK.version = self.title, version(self.package)
+        ui = toolkit()
+        try:
+            code = self(prog_name=self.prog, standalone_mode=False)
+        except CommandError as stop:
+            ui.print(str(stop), mark="error", cause=error_chain(stop)[1:], detail=stop.hint)
+            raise SystemExit(stop.code) from None
+        except typer.TyperException as error:  # Click's errors; a usage error (exit code 2) knows its command
+            hint = getattr(error, "hint", None)
+            if error.exit_code == 2 and not hint:
+                ctx = getattr(error, "ctx", None)
+                hint = f"Run {ctx.command_path if ctx else self.prog} -h to see help"
+            ui.print(error.format_message(), mark="error", detail=hint)
+            raise SystemExit(error.exit_code) from None
+        except typer.Abort:
+            code = 130
+        if code == 130:  # Typer turns Ctrl+C into exit code 130 itself (typer/core.py), so it comes back as the code
+            ui.print("Cancelled.", mark="error")
+        raise SystemExit(code or 0)
 
 
 # === Showing things ===
