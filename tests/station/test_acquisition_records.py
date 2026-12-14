@@ -119,22 +119,77 @@ async def test_a_failure_before_the_stacks_open_fails_the_visit(records: Station
     assert stored.visits[0].failures == [stage]
 
 
-async def test_a_cancel_cancels_and_a_second_cancel_does_not_stop_the_ending_save(records: StationRecords) -> None:
+async def test_a_cancel_cancels_and_a_second_cancel_does_not_stop_the_ending_save(
+    records: StationRecords, monkeypatch: pytest.MonkeyPatch
+) -> None:
     acquisition = _acquisition(2)
+    visiting, ending, second_cancel, ended = asyncio.Event(), asyncio.Event(), asyncio.Event(), asyncio.Event()
+    save = records.acquisitions.save
+
+    async def held_at_the_end(value: Acquisition, *, write_file: bool = True) -> bool:
+        if value.result is None:
+            return await save(value, write_file=write_file)
+        ending.set()
+        try:
+            await second_cancel.wait()
+            return await save(value, write_file=write_file)
+        finally:
+            ended.set()
 
     async def body() -> None:
         async with records.record(acquisition) as run, run.visit(0):
+            visiting.set()
             await asyncio.sleep(10)
 
+    monkeypatch.setattr(records.acquisitions, "save", held_at_the_end)
     task = asyncio.create_task(body())
-    for _ in range(2):
-        await asyncio.sleep(0.05)
-        task.cancel()
+    await visiting.wait()
+    task.cancel()
+    await ending.wait()
+    task.cancel()
+    second_cancel.set()
     await asyncio.gather(task, return_exceptions=True)
-    await asyncio.sleep(0.1)
+    await ended.wait()  # the 2nd cancel ends the task, and the ending save goes on without it
+
     stored = await records.acquisitions.get(acquisition.id)
     assert stored.status == "cancelled"
     assert [visit.status for visit in stored.visits] == ["cancelled", "skipped"]
+
+
+@pytest.mark.parametrize("revision", [1, 2], ids=["after-the-first-save", "after-the-start-save"])
+async def test_a_cancel_while_the_acquisition_starts_ends_it_cancelled(
+    records: StationRecords,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    revision: int,
+) -> None:
+    acquisition = _acquisition(2)
+    saved = asyncio.Event()
+    save = records.acquisitions.save
+
+    async def stopped_after_a_save(value: Acquisition, *, write_file: bool = True) -> bool:
+        kept = await save(value, write_file=write_file)
+        if value.revision == revision:
+            saved.set()
+            await asyncio.sleep(10)  # the station is still starting the acquisition when the cancel comes
+        return kept
+
+    async def body() -> None:
+        async with records.record(acquisition) as run, run.visit(0):
+            pass
+
+    monkeypatch.setattr(records.acquisitions, "save", stopped_after_a_save)
+    task = asyncio.create_task(body())
+    await saved.wait()
+    task.cancel()
+    await asyncio.gather(task, return_exceptions=True)
+
+    stored = await records.acquisitions.get(acquisition.id)
+    assert stored.status == "cancelled"
+    assert [visit.status for visit in stored.visits] == ["skipped", "skipped"]
+    assert (tmp_path / "data" / "runs/1" / RECORD_FOLDER / LOG_FILE).is_file()  # the log window closed and was written
+    assert "could not be saved" not in caplog.text
 
 
 async def test_a_failed_ending_save_keeps_the_real_error_and_the_next_start_interrupts(

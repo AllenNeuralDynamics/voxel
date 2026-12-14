@@ -500,7 +500,8 @@ class AcquisitionRecorder(ABC):
 
     @abstractmethod
     async def started(self, acquisition: Acquisition) -> None:
-        """The first revision of ``acquisition`` is saved, and the acquisition is about to start."""
+        """The first revision of ``acquisition`` is saved, and the acquisition is about to start. A cancel while it
+        runs makes it run again before :meth:`ended`, so it must be safe to repeat."""
 
     @abstractmethod
     async def ended(self, acquisition: Acquisition) -> None:
@@ -509,19 +510,24 @@ class AcquisitionRecorder(ABC):
     @asynccontextmanager
     async def record(self, acquisition: Acquisition) -> AsyncGenerator[Recording]:
         """Save ``acquisition`` and run it inside the block. Leaving the block ends it: completed, cancelled, or
-        failed with the error. Each visit that never started is skipped, and :meth:`ended` runs 1 time."""
-        await self.save(acquisition)
-        await self.started(acquisition)
+        failed with the error; a cancel or an error while it starts ends it the same way. Each visit that never
+        started is skipped, and :meth:`ended` runs 1 time, after :meth:`started`."""
         run = Recording(self, acquisition)
-        await run.change(started_at=_now())
+        has_started = False
 
         async def end(result: AcquisitionResult, failures: Sequence[Failure] = ()) -> None:
             run.value = run.value.ended(result, _now(), failures)
             await self.save(run.value)
+            if not has_started:  # it ended before started() ran, or while it ran
+                await self.started(run.value)
             await self.ended(run.value)
 
         what = f"acquisition {acquisition.id}"
         try:
+            await self.save(acquisition)
+            await self.started(acquisition)
+            has_started = True
+            await run.change(started_at=_now())
             yield run
         except asyncio.CancelledError:
             await _save_end(end("cancelled"), what)
