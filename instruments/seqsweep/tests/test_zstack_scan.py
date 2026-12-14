@@ -365,3 +365,28 @@ def test_the_rig_can_be_reopened_and_used_after_close(monkeypatch: pytest.Monkey
 
     assert asyncio.run(run())["status"] == "finished"
     assert events  # the second session ran
+
+
+def test_a_start_that_resumes_after_close_has_finished_is_refused(monkeypatch: pytest.MonkeyPatch):
+    record_motion(monkeypatch)
+    prop_get = PropView.get
+
+    async def late_limits_get(self):
+        value = await prop_get(self)
+        if self._name == "limits_um":
+            await asyncio.sleep(0.5)  # the read is answered, but the caller resumes late
+        return value
+
+    monkeypatch.setattr(PropView, "get", late_limits_get)
+
+    async def run() -> dict[str, Any]:
+        seqsweep = SeqSweep(make_config(make_rig(acs_init=FAST)))
+        await seqsweep.open()
+        starting = asyncio.create_task(seqsweep.start_acquisition(JOB))
+        await asyncio.sleep(0.1)  # the start is waiting on the limits read
+        await seqsweep.close()  # runs to the end meanwhile
+        with pytest.raises(RuntimeError, match="busy or closed"):
+            await starting
+        return await seqsweep.check_job_status()
+
+    assert asyncio.run(run())["status"] != "running"  # no scan was launched on the closed rig

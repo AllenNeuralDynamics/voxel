@@ -88,10 +88,11 @@ class SeqSweep:
         """
         scan_job = ScanJob.model_validate(job or {})
         z_limits = await self._hal.z_stage.limits_um.get()
-        # Check after the read, which suspends: another start may have launched a scan, or close() begun, meanwhile.
-        # Nothing suspends from here to create_task, so this check holds and the one scan stays tracked.
-        if self._scan_task is not None and not self._scan_task.done():
-            raise RuntimeError("busy: a scan or a shutdown is in progress")
+        # Check after the read, which suspends: another start may have launched a scan, or close() begun or even
+        # finished, meanwhile. Nothing suspends from here to create_task, so this check holds. _closing stays set
+        # after the shutdown ends (until open()), when the scan slot is free again but the rig is closed.
+        if self._closing is not None or (self._scan_task is not None and not self._scan_task.done()):
+            raise RuntimeError("busy or closed: a scan or a shutdown is in progress, or the rig is closed")
         self._check_job(scan_job, z_limits)
         self._derived = self.derive_scan(self._pass_config(scan_job))
         self._log_derived(scan_job.name, self._derived)
