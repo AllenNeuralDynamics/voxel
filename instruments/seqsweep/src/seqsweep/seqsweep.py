@@ -25,6 +25,7 @@ class SeqSweep:
         self._error: str | None = None
         self._derived: DerivedScan | None = None
         self._scan_task: asyncio.Task[None] | None = None
+        self._closing: asyncio.Task[None] | None = None  # the shutdown, once close() has been called
         # TODO: asyncio.Lock for job state, pause asyncio.Event
 
     # ==================== Lifecycle ====================
@@ -32,6 +33,7 @@ class SeqSweep:
     async def open(self) -> None:
         """Open the rig. Raises ``StartupError`` if a device fails to build or fills the wrong role."""
         await self._hal.open()
+        self._closing = None  # a reopened rig can be closed again
         self.log.info("Rig open with devices: %s", sorted(self._hal.devices))
         defaults = self.config.default
         optics = defaults.optics
@@ -44,15 +46,16 @@ class SeqSweep:
 
     async def close(self) -> None:
         """Park Z, home XY, then close the rig; each step is attempted even if an earlier one failed."""
-        if self._scan_task is not None:
-            self._scan_task.cancel()
-            await asyncio.gather(self._scan_task, return_exceptions=True)  # let it abort the stages first
-        # The shutdown takes the scan slot (no await since the line above): until it ends, a start or a stage move
-        # sees a busy task and is refused, so nothing can race with the park, the home and the rig teardown.
-        self._scan_task = asyncio.create_task(self._shutdown())
-        await self._scan_task
+        if self._closing is None:
+            # The first call takes the scan slot before any await: until the shutdown ends, a start or a stage move
+            # sees a busy task and is refused, so nothing can race with the park, the home and the rig teardown.
+            self._closing = self._scan_task = asyncio.create_task(self._shutdown(self._scan_task))
+        await asyncio.shield(self._closing)  # a later call waits for the same shutdown and cannot cancel it
 
-    async def _shutdown(self) -> None:
+    async def _shutdown(self, scan: asyncio.Task[None] | None) -> None:
+        if scan is not None:
+            scan.cancel()
+            await asyncio.gather(scan, return_exceptions=True)  # let it abort the stages first
         await self._safe_shutdown()
         # TODO: switch the lasers off before closing (the ACS controller already disables the laser output)
         await self._hal.close()

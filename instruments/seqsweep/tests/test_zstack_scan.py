@@ -332,3 +332,36 @@ def test_new_work_is_refused_while_close_is_shutting_down(monkeypatch: pytest.Mo
     seqsweep = asyncio.run(run())
     assert seqsweep._scan_task is not None
     assert seqsweep._scan_task.done()  # the only task is the shutdown, so no scan was launched
+
+
+def test_overlapping_closes_share_one_shutdown(monkeypatch: pytest.MonkeyPatch):
+    events = record_motion(monkeypatch)
+
+    async def run() -> None:
+        seqsweep = SeqSweep(make_config(make_rig(acs_init=FAST)))
+        await seqsweep.open()
+        await asyncio.gather(seqsweep.close(), seqsweep.close())  # the second must not cancel the first
+
+    asyncio.run(run())
+    assert events.count(("z", 7000)) == 1  # one park
+    assert events.count(("home",)) == 1  # one home
+
+
+def test_the_rig_can_be_reopened_and_used_after_close(monkeypatch: pytest.MonkeyPatch):
+    events = record_motion(monkeypatch)
+
+    async def run() -> dict[str, Any]:
+        seqsweep = SeqSweep(make_config(make_rig(acs_init=FAST)))
+        await seqsweep.open()
+        await seqsweep.close()
+        await seqsweep.open()
+        try:
+            await seqsweep.start_acquisition(JOB)
+            assert seqsweep._scan_task is not None
+            await seqsweep._scan_task
+            return await seqsweep.check_job_status()
+        finally:
+            await seqsweep.close()
+
+    assert asyncio.run(run())["status"] == "finished"
+    assert events  # the second session ran
