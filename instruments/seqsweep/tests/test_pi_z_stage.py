@@ -29,11 +29,13 @@ class FakeGCSDevice:
     referenced: ClassVar[bool] = True
     reference_succeeds: ClassVar[bool] = True  # False: FRF leaves the axis unreferenced
     wait_times_out: ClassVar[bool] = False  # True: pitools.waitontarget gives up
+    max_velocity_mm_s: ClassVar[float] = 10.0  # the controller clamps a faster VEL to this
 
     def __init__(self, controller: str) -> None:
         self.controller = controller
         self.calls: list[tuple] = []
         self.position_mm = 7.0
+        self.velocity_mm_s = self.max_velocity_mm_s  # the controller starts at its maximum
         self._polls_left = 0
 
     def ConnectUSB(self, serialnum: str) -> None:  # noqa: N802 (pipython's name)
@@ -64,6 +66,10 @@ class FakeGCSDevice:
 
     def VEL(self, axes: dict[str, float]) -> None:  # noqa: N802
         self.calls.append(("VEL", axes))
+        self.velocity_mm_s = min(next(iter(axes.values())), self.max_velocity_mm_s)
+
+    def qVEL(self, axes: str) -> dict[str, float]:  # noqa: N802
+        return {axes: self.velocity_mm_s}
 
     def MOV(self, axes: str, values: float) -> None:  # noqa: N802
         self.calls.append(("MOV", axes, values))
@@ -118,13 +124,20 @@ def _stage(**overrides: object) -> PiZStage:
         "park_um": 7000.0,
         "settle_s": 0.0,
         "motion_timeout_s": 60.0,
+        "initial_velocity_mm_s": 1.0,
         **overrides,
     }
     return PiZStage("z", **settings)  # type: ignore[arg-type]
 
 
+def _after_startup(device: FakeGCSDevice) -> list[tuple]:
+    """The calls after the startup, whose last call is the first ``VEL`` (the configured speed)."""
+    first_vel = next(i for i, call in enumerate(device.calls) if call[0] == "VEL")
+    return device.calls[first_vel + 1 :]
+
+
 def _moves(device: FakeGCSDevice) -> list[tuple]:
-    return [call for call in device.calls if call[0] in {"VEL", "MOV"}]
+    return [call for call in _after_startup(device) if call[0] in {"VEL", "MOV"}]
 
 
 def _calls(device: FakeGCSDevice, name: str) -> list[tuple]:
@@ -340,3 +353,41 @@ def test_abort_after_dispose_does_nothing(devices: list[FakeGCSDevice]):
     stage.dispose()
     stage.abort()  # the connection is closed: there is nothing to halt
     assert _calls(devices[0], "HLT") == []
+
+
+def test_the_configured_speed_is_set_at_startup_and_read_back(devices: list[FakeGCSDevice]):
+    stage = _stage(initial_velocity_mm_s=1.5)
+    assert _calls(devices[0], "VEL") == [("VEL", {AXIS: 1.5})]
+    assert stage.velocity_mm_s == 1.5  # asked of the controller
+
+
+def test_the_speed_is_set_after_referencing(devices: list[FakeGCSDevice], monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(FakeGCSDevice, "referenced", False)
+    _stage(reference_on_open=True)
+    calls = devices[0].calls
+    assert calls.index(("FRF", AXIS)) < calls.index(("VEL", {AXIS: 1.0}))
+
+
+def test_a_speed_the_controller_did_not_accept_is_an_error_and_closes_the_connection(
+    devices: list[FakeGCSDevice], monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(FakeGCSDevice, "max_velocity_mm_s", 0.8)  # clamps the configured 1.0
+    with pytest.raises(RuntimeError, match="speed"):
+        _stage(initial_velocity_mm_s=1.0)
+    assert _calls(devices[0], "CloseConnection") == [("CloseConnection",)]
+
+
+def test_set_velocity_changes_the_speed_for_later_moves(devices: list[FakeGCSDevice]):
+    stage = _stage()
+    stage.set_velocity(2.0)
+    stage.move_abs(5000.0)
+    assert _moves(devices[0]) == [("VEL", {AXIS: 2.0}), ("MOV", AXIS, 5.0)]
+    assert stage.velocity_mm_s == 2.0
+
+
+@pytest.mark.parametrize("velocity", [0.0, -1.0, INF, NAN])
+def test_set_velocity_refuses_an_unusable_speed(devices: list[FakeGCSDevice], velocity: float):
+    stage = _stage()
+    with pytest.raises(ValueError, match="velocity_mm_s must be positive"):
+        stage.set_velocity(velocity)
+    assert [call for call in _after_startup(devices[0]) if call[0] == "VEL"] == []

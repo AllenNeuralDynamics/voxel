@@ -12,7 +12,13 @@ from .support import make_rig
 ACS = {"target": "seqsweep.devices.scan_controller.simulated.SimulatedScanController"}
 Z = {
     "target": "seqsweep.devices.z_stage.simulated.SimulatedZStage",
-    "init": {"limits_um": [3000, 7000], "park_um": 7000, "settle_s": 0, "motion_timeout_s": 60},
+    "init": {
+        "limits_um": [3000, 7000],
+        "park_um": 7000,
+        "settle_s": 0,
+        "motion_timeout_s": 60,
+        "initial_velocity_mm_s": 1.0,
+    },
 }
 CONFIGS = Path(__file__).parents[1] / "configs" / "defaults"
 
@@ -108,6 +114,7 @@ def test_shipped_defaults_set_the_z_stage_timing_explicitly(name: str):
     z_init = rig["devices"][rig["z_stage"]]["init"]
     assert z_init["settle_s"] >= 0
     assert z_init["motion_timeout_s"] > 0
+    assert z_init["initial_velocity_mm_s"] > 0
 
 
 def _simulated_data() -> dict:

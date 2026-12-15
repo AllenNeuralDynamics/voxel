@@ -6,6 +6,7 @@ connect, startup (axis check, servo, referencing, on-target tolerance), move, po
 The startup follows the example script ``examples/basler_zstack.py``, which has run on this stage.
 """
 
+import math
 import time
 from collections.abc import Callable
 from types import ModuleType
@@ -35,7 +36,8 @@ class PiZStage(ZStage):
         axes                          the controller's axis names
         qFRF(axis) / FRF(axis)        is the axis referenced? / reference it: move to its reference mark
         qSVO(axis) / SVO(axis, on)    is the servo (closed-loop control) on? / switch it
-        VEL({axis: speed})            set the speed of the next moves
+        VEL({axis: speed})            set the speed of the next moves; it stays until set again
+        qVEL(axis)                    the speed the controller holds
         MOV(axis, position)           start a move to an absolute position; returns at once
         qPOS(axis)                    the position
         qONT(axis)                    is the axis on target? False while it is still moving
@@ -52,11 +54,18 @@ class PiZStage(ZStage):
         park_um: float,
         settle_s: float,
         motion_timeout_s: float,
+        initial_velocity_mm_s: float,
         **config: object,
     ) -> None:
         super().__init__(
-            device_id, limits_um=limits_um, park_um=park_um, settle_s=settle_s, motion_timeout_s=motion_timeout_s
+            device_id,
+            limits_um=limits_um,
+            park_um=park_um,
+            settle_s=settle_s,
+            motion_timeout_s=motion_timeout_s,
+            initial_velocity_mm_s=initial_velocity_mm_s,
         )
+        self._initial_velocity_mm_s = initial_velocity_mm_s
         self._config = PiZStageConfig.model_validate(config)
         self._axis = self._config.axis
         self._closed = False
@@ -89,6 +98,14 @@ class PiZStage(ZStage):
         if not is_referenced:
             self._reference()
         self._dev.SPA(self._axis, _ON_TARGET_TOLERANCE_PARAM, self._config.on_target_tolerance_mm)
+        self._start_at_speed(self._initial_velocity_mm_s)
+
+    def _start_at_speed(self, velocity_mm_s: float) -> None:
+        """Set the starting speed and check that the controller took it (it clamps a speed above its maximum)."""
+        self.set_velocity(velocity_mm_s)
+        actual = self.velocity_mm_s
+        if not math.isclose(actual, velocity_mm_s, rel_tol=1e-6):
+            raise RuntimeError(f"the controller did not accept the speed {velocity_mm_s:g} mm/s: it reports {actual:g}")
 
     def _reference(self) -> None:
         self.log.warning("Z axis %s is not referenced: referencing moves the stage to its reference mark", self._axis)
@@ -123,11 +140,19 @@ class PiZStage(ZStage):
     def is_moving(self) -> bool:
         return not self._read(self._dev.qONT)  # qONT: True once the axis is on target
 
+    @property
+    def velocity_mm_s(self) -> float:
+        return self._read(self._dev.qVEL)  # asked of the controller: it clamps what it is given
+
+    def set_velocity(self, velocity_mm_s: float) -> None:
+        self._check_velocity(velocity_mm_s)
+        self._dev.VEL({self._axis: velocity_mm_s})  # stays in force for every later move
+
     def move_abs(self, z_um: float, velocity_mm_s: float | None = None) -> None:
         self._check_in_limits(z_um)
         self._check_velocity(velocity_mm_s)
         if velocity_mm_s is not None:
-            self._dev.VEL({self._axis: velocity_mm_s})  # stays in force for later moves that give no speed
+            self.set_velocity(velocity_mm_s)
         self._dev.MOV(self._axis, z_um / UM_PER_MM)  # absolute position in mm; the caller waits for is_moving
 
     def abort(self) -> None:

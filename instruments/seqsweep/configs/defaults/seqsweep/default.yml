@@ -77,6 +77,7 @@ rig:
         limits_um: [3000, 7000]  # [safe minimum, travel maximum]; 0 is toward the sample
         park_um: 7000  # retracted
         settle_s: 0.0  # wait after a move before imaging; tune on the real stage
+        initial_velocity_mm_s: 1.0  # speed at startup, same as Miki's z velocity default; changeable at run time
         motion_timeout_s: 120  # give up waiting for a move to end; the travel is 7 mm, so a move takes seconds
   scan_controller: acs
   z_stage: z
