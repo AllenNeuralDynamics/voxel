@@ -1,10 +1,12 @@
 """The PI Z stage driver, checked against a fake of pipython's GCSDevice.
 
-The fake answers like the real one (pipython 2.14): ``qPOS`` and ``qONT`` return ``{axis: value}``. PI works in mm and
-the driver in um, so every position is converted.
+The fake answers like the real one (pipython 2.14): the getters (``qPOS``, ``qONT``, ``qSVO``, ``qFRF``) return
+``{axis: value}`` and ``axes`` lists the controller's axes. PI works in mm and the driver in um, so every position is
+converted. By default the fake is a controller that is switched on, referenced and idle.
 """
 
 from types import SimpleNamespace
+from typing import ClassVar
 
 import pytest
 from seqsweep.devices.z_stage.base import ZLimits
@@ -16,16 +18,48 @@ NAN = float("nan")
 
 
 class FakeGCSDevice:
-    """The pipython calls the driver makes. A move takes two polls of ``qONT`` before the stage is on target."""
+    """The pipython calls the driver makes.
+
+    A move takes two polls of ``qONT`` before the stage is on target; referencing takes two polls of ``qFRF``.
+    A test sets ``axes``, ``servo_on`` or ``referenced`` on the class to start from another state.
+    """
+
+    axes: ClassVar[list[str]] = [AXIS]
+    servo_on: ClassVar[bool] = True
+    referenced: ClassVar[bool] = True
+    referencing_polls: ClassVar[int] = 2  # polls of qFRF that answer False after FRF; huge: never finishes
 
     def __init__(self, controller: str) -> None:
         self.controller = controller
         self.calls: list[tuple] = []
         self.position_mm = 7.0
         self._polls_left = 0
+        self._referencing_left = 0
 
     def ConnectUSB(self, serialnum: str) -> None:  # noqa: N802 (pipython's name)
         self.calls.append(("ConnectUSB", serialnum))
+
+    def CloseConnection(self) -> None:  # noqa: N802
+        self.calls.append(("CloseConnection",))
+
+    def qSVO(self, axes: str) -> dict[str, bool]:  # noqa: N802
+        return {axes: self.servo_on}
+
+    def SVO(self, axes: str, values: bool) -> None:  # noqa: N802
+        self.calls.append(("SVO", axes, values))
+        self.servo_on = values
+
+    def qFRF(self, axes: str) -> dict[str, bool]:  # noqa: N802
+        if self._referencing_left > 0:
+            self._referencing_left -= 1
+            if self._referencing_left == 0:
+                self.referenced = True
+            return {axes: False}
+        return {axes: self.referenced}
+
+    def FRF(self, axes: str) -> None:  # noqa: N802
+        self.calls.append(("FRF", axes))
+        self._referencing_left = self.referencing_polls
 
     def VEL(self, axes: dict[str, float]) -> None:  # noqa: N802
         self.calls.append(("VEL", axes))
@@ -74,6 +108,10 @@ def _stage(**overrides: object) -> PiZStage:
 
 def _moves(device: FakeGCSDevice) -> list[tuple]:
     return [call for call in device.calls if call[0] in {"VEL", "MOV"}]
+
+
+def _calls(device: FakeGCSDevice, name: str) -> list[tuple]:
+    return [call for call in device.calls if call[0] == name]
 
 
 def test_opening_connects_to_the_named_controller_by_serial_number(devices: list[FakeGCSDevice]):
@@ -126,6 +164,15 @@ def test_move_abs_with_an_unusable_speed_is_refused_before_the_stage_is_told(
     assert _moves(devices[0]) == []
 
 
+def test_every_call_uses_the_configured_axis_name(devices: list[FakeGCSDevice], monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(FakeGCSDevice, "axes", ["Z"])
+    stage = _stage(axis="Z")
+    devices[0].position_mm = 4.25
+    stage.move_abs(5000.0, velocity_mm_s=0.5)
+    assert _moves(devices[0]) == [("VEL", {"Z": 0.5}), ("MOV", "Z", 5.0)]
+    assert stage.position_um == 5000.0  # the reads are keyed by the same name
+
+
 def test_position_is_read_from_the_stage_in_um(devices: list[FakeGCSDevice]):
     stage = _stage()
     devices[0].position_mm = 4.25
@@ -145,3 +192,62 @@ def test_park_moves_to_the_park_position(devices: list[FakeGCSDevice]):
     stage.move_abs(4000.0)
     stage.park()
     assert _moves(devices[0])[-1] == ("MOV", AXIS, 7.0)
+
+
+# -- startup: the axis, the servo and referencing ---------------------------------------------------------------------
+
+
+def test_a_referenced_stage_with_the_servo_on_is_left_alone(devices: list[FakeGCSDevice]):
+    _stage()
+    assert _calls(devices[0], "SVO") == []
+    assert _calls(devices[0], "FRF") == []
+    assert _moves(devices[0]) == []  # nothing moves when the stage opens
+
+
+def test_the_servo_is_switched_on_when_it_is_off(devices: list[FakeGCSDevice], monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(FakeGCSDevice, "servo_on", False)
+    _stage()
+    assert _calls(devices[0], "SVO") == [("SVO", AXIS, True)]
+    assert _moves(devices[0]) == []
+
+
+def test_an_unreferenced_axis_is_refused_and_nothing_is_touched(
+    devices: list[FakeGCSDevice], monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(FakeGCSDevice, "referenced", False)
+    monkeypatch.setattr(FakeGCSDevice, "servo_on", False)
+    with pytest.raises(RuntimeError, match="not referenced"):
+        _stage()
+    assert _calls(devices[0], "FRF") == []
+    assert _calls(devices[0], "SVO") == []
+    assert _calls(devices[0], "CloseConnection") == [("CloseConnection",)]  # the failed start does not leave it open
+
+
+def test_an_unreferenced_axis_is_referenced_when_the_config_allows_it(
+    devices: list[FakeGCSDevice], monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr("seqsweep.devices.z_stage.pi._POLL_S", 0.0)
+    monkeypatch.setattr(FakeGCSDevice, "referenced", False)
+    monkeypatch.setattr(FakeGCSDevice, "servo_on", False)
+    _stage(reference_on_open=True)
+    calls = devices[0].calls
+    assert calls.index(("SVO", AXIS, True)) < calls.index(("FRF", AXIS))  # the servo is on before the reference move
+    assert _calls(devices[0], "CloseConnection") == []  # and the stage stays open
+
+
+def test_a_reference_move_that_never_ends_times_out_and_closes_the_connection(
+    devices: list[FakeGCSDevice], monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr("seqsweep.devices.z_stage.pi._POLL_S", 0.01)
+    monkeypatch.setattr(FakeGCSDevice, "referenced", False)
+    monkeypatch.setattr(FakeGCSDevice, "referencing_polls", 10**9)
+    with pytest.raises(TimeoutError, match="referencing"):
+        _stage(reference_on_open=True, motion_timeout_s=0.2)
+    assert _calls(devices[0], "CloseConnection") == [("CloseConnection",)]
+
+
+def test_an_axis_the_controller_does_not_have_is_refused(devices: list[FakeGCSDevice], monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(FakeGCSDevice, "axes", ["X"])
+    with pytest.raises(ValueError, match=r"axis '1' is not on the controller"):
+        _stage()
+    assert _calls(devices[0], "CloseConnection") == [("CloseConnection",)]
