@@ -64,6 +64,9 @@ class FakeGCSDevice:
     def SPA(self, axes: str, params: int, values: float) -> None:  # noqa: N802
         self.calls.append(("SPA", axes, params, values))
 
+    def HLT(self, axes: str, *, noraise: bool = False) -> None:  # noqa: N802
+        self.calls.append(("HLT", axes, noraise))
+
     def VEL(self, axes: dict[str, float]) -> None:  # noqa: N802
         self.calls.append(("VEL", axes))
 
@@ -320,3 +323,43 @@ def test_an_axis_the_controller_does_not_have_is_refused(devices: list[FakeGCSDe
     with pytest.raises(ValueError, match=r"axis '1' is not on the controller"):
         _stage()
     assert _calls(devices[0], "CloseConnection") == [("CloseConnection",)]
+
+
+# -- abort and close --------------------------------------------------------------------------------------------------
+
+
+def test_abort_halts_the_axis_and_ignores_the_stop_warning(devices: list[FakeGCSDevice]):
+    stage = _stage()
+    stage.move_abs(5000.0)
+    stage.abort()
+    # pipython raises "error 10, stopped by command" after a halt unless told not to: that is no failure here
+    assert _calls(devices[0], "HLT") == [("HLT", AXIS, True)]
+
+
+def test_abort_is_safe_when_idle(devices: list[FakeGCSDevice]):
+    _stage().abort()
+    assert _calls(devices[0], "HLT") == [("HLT", AXIS, True)]
+    assert _moves(devices[0]) == []
+
+
+def test_dispose_closes_the_connection_and_leaves_the_stage_where_it_is(devices: list[FakeGCSDevice]):
+    stage = _stage()
+    stage.move_abs(5000.0)
+    before = len(devices[0].calls)
+    stage.dispose()
+    # the servo stays on and nothing moves or stops: closing must not change where the stage is
+    assert devices[0].calls[before:] == [("CloseConnection",)]
+
+
+def test_dispose_twice_closes_once(devices: list[FakeGCSDevice]):
+    stage = _stage()
+    stage.dispose()
+    stage.dispose()
+    assert _calls(devices[0], "CloseConnection") == [("CloseConnection",)]
+
+
+def test_abort_after_dispose_does_nothing(devices: list[FakeGCSDevice]):
+    stage = _stage()
+    stage.dispose()
+    stage.abort()  # the connection is closed: there is nothing to halt
+    assert _calls(devices[0], "HLT") == []

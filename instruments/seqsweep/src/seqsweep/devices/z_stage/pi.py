@@ -1,8 +1,7 @@
 """PI Z stage driver for the BARSeq rig (PI C-414, USB), through the vendor ``pipython`` library.
 
 PI works in mm and mm/s; this driver takes and gives um, so every position is converted here. Implemented so far:
-connect, startup (axis check, servo, referencing, on-target window), move, position and the moving flag. Still to come:
-abort and close.
+connect, startup (axis check, servo, referencing, on-target window), move, position, the moving flag, abort and close.
 
 The startup follows the example script ``examples/basler_zstack.py``, which has run on this stage.
 """
@@ -39,6 +38,7 @@ class PiZStage(ZStage):
         MOV(axis, position)           start a move to an absolute position; returns at once
         qPOS(axis)                    the position
         qONT(axis)                    is the axis on target? False while it is still moving
+        HLT(axis, noraise=True)       stop the axis smoothly; noraise: do not raise "error 10, stopped by command"
         qSPA(axis, id) / SPA(axis, id, value)  read / write a controller parameter (on-target window, reference speed)
         pitools.waitontarget(dev, axis, timeout)  wait, blocking, until the axis is on target
     """
@@ -58,6 +58,7 @@ class PiZStage(ZStage):
         )
         self._config = PiZStageConfig.model_validate(config)
         self._axis = self._config.axis
+        self._closed = False
         self._pi = self._import_library()
         self._dev = self._pi.GCSDevice(self._config.controller)
         self._dev.ConnectUSB(serialnum=self._config.serial)
@@ -141,4 +142,15 @@ class PiZStage(ZStage):
         self._dev.MOV(self._axis, z_um / UM_PER_MM)  # absolute position in mm; the caller waits for is_moving
 
     def abort(self) -> None:
-        raise NotImplementedError("PiZStage.abort is not written yet")  # fail loudly rather than not stop the stage
+        if self._closed:  # the connection is closed: there is nothing to halt
+            return
+        # A halt makes the controller answer "error 10, stopped by command"; pipython raises it unless told not to.
+        # Any other error still raises.
+        self._dev.HLT(self._axis, noraise=True)
+
+    def dispose(self) -> None:
+        """Close the connection. The stage stays where it is, servo on; ``SeqSweep.close()`` parks Z before this."""
+        if self._closed:
+            return
+        self._closed = True
+        self._dev.CloseConnection()
