@@ -53,6 +53,8 @@ class SeqSweep:
     async def _check_xy_at_home(self) -> None:
         """Fail unless the XY stage is at home: referencing Z moves it to its reference mark, toward the sample."""
         scan_controller = self._hal.scan_controller
+        if await scan_controller.is_running.get():
+            raise RuntimeError("the XY stage is still moving; stop it at home before opening the rig")
         home, position = await scan_controller.home_mm.get(), await scan_controller.position_mm.get()
         tolerance_mm = self.config.default.home_tolerance_mm
         if abs(position.x - home.x) > tolerance_mm or abs(position.y - home.y) > tolerance_mm:
@@ -67,10 +69,11 @@ class SeqSweep:
     async def _reference_z_if_needed(self) -> None:
         z_stage = self._hal.z_stage
         if await z_stage.read_is_referenced():
+            self.log.info("Z is already referenced")
             return
         self.log.warning("Z is not referenced; XY is at home, referencing Z")
-        await z_stage.reference_unchecked()
         try:
+            await z_stage.reference_unchecked()
             await z_stage.await_referenced()
         except BaseException:
             await asyncio.shield(z_stage.abort())  # stop a reference move that did not end
