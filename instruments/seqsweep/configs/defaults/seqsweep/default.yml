@@ -47,7 +47,7 @@ rig:
     acs:
       target: seqsweep.devices.scan_controller.acs.AcsController
       init:
-        communication_option: simulator  # ethernet_tcp | simulator (SPiiPlus stand-alone simulator; address and port unused)
+        communication_option: ethernet_tcp  # ethernet_tcp | simulator (SPiiPlus stand-alone simulator; address and port unused)
         address: 10.0.0.100
         port: 701
         axis_x: 0
