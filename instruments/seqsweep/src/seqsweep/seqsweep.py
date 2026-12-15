@@ -73,7 +73,7 @@ class SeqSweep:
             return
         self.log.warning("Z is not referenced; XY is at home, referencing Z")
         try:
-            await z_stage.reference_unchecked()
+            await z_stage.start_reference_move()
             await z_stage.await_referenced()
         except BaseException:
             await asyncio.shield(z_stage.abort())  # stop a reference move that did not end

@@ -162,7 +162,7 @@ def test_an_unreferenced_stage_refuses_every_move_until_it_is_referenced():
         stage.move_abs(5000.0)
     with pytest.raises(RuntimeError, match="not referenced"):
         stage.park()
-    stage.reference_unchecked()
+    stage.start_reference_move()
     assert stage.read_is_referenced() is True
     stage.move_abs(5000.0)
     assert stage.position_um == 5000.0

@@ -43,7 +43,7 @@ class SimulatedZStage(ZStage):
     def read_is_referenced(self) -> bool:
         return self._referenced
 
-    def reference_unchecked(self) -> None:
+    def start_reference_move(self) -> None:
         self._referenced = True
 
     def set_velocity(self, velocity_mm_s: float) -> float:

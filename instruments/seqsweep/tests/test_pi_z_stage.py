@@ -282,7 +282,7 @@ def test_reference_sets_the_reference_speed_then_starts_the_move_and_returns_at_
     monkeypatch.setattr(FakeGCSDevice, "referenced", False)
     monkeypatch.setattr(FakeGCSDevice, "reference_succeeds", False)  # the move is still going when reference returns
     stage = _stage()
-    stage.reference_unchecked()
+    stage.start_reference_move()
     calls = _after_startup(devices[0])
     assert calls == [("SPA", AXIS, 0x49, 0.5), ("FRF", AXIS)]  # no waiting here: the caller polls is_referenced
     assert stage.read_is_referenced() is False
@@ -293,7 +293,7 @@ def test_the_stage_is_referenced_once_the_reference_move_has_ended(
 ):
     monkeypatch.setattr(FakeGCSDevice, "referenced", False)
     stage = _stage()
-    stage.reference_unchecked()
+    stage.start_reference_move()
     assert stage.read_is_referenced() is True
     stage.move_abs(5000.0)  # and moves are allowed again
     assert _moves(devices[0]) == [("MOV", AXIS, 5.0)]

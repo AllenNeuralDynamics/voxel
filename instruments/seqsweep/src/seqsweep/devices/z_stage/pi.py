@@ -80,7 +80,7 @@ class PiZStage(ZStage):
     def _start_up(self) -> None:
         """Check the axis and switch the servo on; the stage does not move, referenced or not.
 
-        Referencing moves the stage to its reference mark, so it is a separate action, ``reference_unchecked``, that
+        Referencing moves the stage to its reference mark, so it is a separate action, ``start_reference_move``, that
         ``SeqSweep.open()`` starts once the XY stage is at home.
         """
         axes = self._dev.axes  # the axis names the controller reports
@@ -101,7 +101,7 @@ class PiZStage(ZStage):
     def read_is_referenced(self) -> bool:
         return self._read(self._dev.qFRF)  # True once the controller knows where the stage is
 
-    def reference_unchecked(self) -> None:
+    def start_reference_move(self) -> None:
         self.log.warning("Z axis %s: starting the reference move; the stage moves to its reference mark", self._axis)
         self._dev.SPA(self._axis, _REFERENCE_VELOCITY_PARAM, self._config.reference_velocity_mm_s)
         self._dev.FRF(self._axis)  # starts the move and returns at once; the caller polls read_is_referenced

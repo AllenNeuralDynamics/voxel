@@ -15,13 +15,13 @@ from .support import make_config, make_rig
 def referenced(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     """Each time a stage is told to reference; the real move is what the XY check protects."""
     calls: list[str] = []
-    reference = SimulatedZStage.reference_unchecked
+    reference = SimulatedZStage.start_reference_move
 
     def recording(self: SimulatedZStage) -> None:
         calls.append("reference")
         reference(self)
 
-    monkeypatch.setattr(SimulatedZStage, "reference_unchecked", recording)
+    monkeypatch.setattr(SimulatedZStage, "start_reference_move", recording)
     return calls
 
 
@@ -57,7 +57,7 @@ def test_a_small_offset_from_home_is_within_the_tolerance(referenced: list[str],
 
 
 def test_a_z_that_does_not_end_up_referenced_fails_the_open(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr(SimulatedZStage, "reference_unchecked", lambda _self: None)  # the reference move never ends
+    monkeypatch.setattr(SimulatedZStage, "start_reference_move", lambda _self: None)  # the reference move never ends
     seqsweep = SeqSweep(make_config(make_rig(z_init={"referenced": False, "motion_timeout_s": 0.2})))
     with pytest.raises(TimeoutError, match="not referenced"):
         asyncio.run(seqsweep.open())

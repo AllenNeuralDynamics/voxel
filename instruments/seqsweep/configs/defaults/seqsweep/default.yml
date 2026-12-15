@@ -73,7 +73,6 @@ rig:
         controller: C-414
         reference_velocity_mm_s: 1.0
         on_target_tolerance_mm: 0.0005  # half-width of the on-target band (+-0.5 um), same as Miki's window
-        reference_on_open: false  # an unreferenced axis is refused; true lets the stage move to its reference mark
         limits_um: [3000, 7000]  # [safe minimum, travel maximum]; 0 is toward the sample
         park_um: 7000  # retracted
         settle_s: 0.0  # wait after a move before imaging; tune on the real stage
@@ -99,3 +98,4 @@ default:
     3: 109.75   
   scan_safe_range_mm: [125.0, 178.75]  # the imaged range of "Stage buffer_112026.txt"
   max_line_rate_hz: 470000 # camera limit; keep in step with the camera .cpp config
+  home_tolerance_mm: 0.1  # XY must be this close to home_mm when the rig opens; Z is referenced there

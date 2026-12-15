@@ -111,10 +111,10 @@ class ZStage(Device, ABC, kind="z_stage"):
     def read_is_referenced(self) -> bool:
         """True once the stage has been referenced; an unreferenced stage refuses every move. Read on each call."""
 
-    @action(label="Reference (unchecked)", desc="Start the reference move; the stage moves to its reference mark")
+    @action(label="Start Reference Move", desc="Start the move to the reference mark; only with XY at home")
     @abstractmethod
-    def reference_unchecked(self) -> None:
-        """Start the reference move and return at once; poll ``is_referenced``.
+    def start_reference_move(self) -> None:
+        """Start the reference move and return at once; poll ``read_is_referenced``.
 
         The stage moves to its reference mark, which may be toward the sample. Nothing here checks that the XY stage is
         clear: only ``SeqSweep.open()`` calls this, after checking that XY is at home.

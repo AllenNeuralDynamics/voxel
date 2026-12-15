@@ -23,9 +23,9 @@ class ZStageHandle(DeviceHandle[ZStage]):
         self.settle_s: PropView[float] = self.props.view("settle_s", _FLOAT_ADAPTER.validate_python)
         self.motion_timeout_s: PropView[float] = self.props.view("motion_timeout_s", _FLOAT_ADAPTER.validate_python)
 
-    async def reference_unchecked(self) -> None:
+    async def start_reference_move(self) -> None:
         """Start the reference move: the stage moves to its reference mark. Only ``SeqSweep.open()`` calls this."""
-        await self.call("reference_unchecked")
+        await self.call("start_reference_move")
 
     async def await_referenced(self, timeout_s: float | None = None) -> None:
         """Wait until the reference move has ended. ``timeout_s`` None: the stage's ``motion_timeout_s``.
