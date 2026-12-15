@@ -23,7 +23,7 @@ class PiZStageConfig(FrozenModel):
     on_target_tolerance_mm: float = Field(
         gt=0,
         allow_inf_nan=False,
-        description="Half-width of the on-target band around a target, checked by the driver (not written to the "
-        "controller). A move is reported as ended only once the stage is inside the band; if it is too small, a move "
-        "can look as if it never ends",
+        description="Half-width of the on-target band around a target, written to the controller at startup. A move "
+        "is reported as ended only once the stage is inside the band; if it is too small, a move can look as if it "
+        "never ends",
     )

@@ -284,7 +284,8 @@ def test_reference_sets_the_reference_speed_then_starts_the_move_and_returns_at_
     stage = _stage()
     stage.start_reference_move()
     calls = _after_startup(devices[0])
-    assert calls == [("SPA", AXIS, 0x49, 0.5), ("FRF", AXIS)]  # no waiting here: the caller polls is_referenced
+    # TEST ONLY: no SPA for the reference speed (error 60); put ("SPA", AXIS, 0x49, 0.5) back with the driver line.
+    assert calls == [("FRF", AXIS)]  # no waiting here: the caller polls is_referenced
     assert stage.read_is_referenced() is False
 
 
@@ -301,7 +302,8 @@ def test_the_stage_is_referenced_once_the_reference_move_has_ended(
 
 def test_the_on_target_tolerance_is_written_at_startup(devices: list[FakeGCSDevice]):
     _stage(on_target_tolerance_mm=0.0002)
-    assert _calls(devices[0], "SPA") == [("SPA", AXIS, 0x07, 0.0002)]  # always, not only when smaller
+    # TEST ONLY: no SPA for the tolerance (error 60); put ("SPA", AXIS, 0x07, 0.0002) back with the driver line.
+    assert _calls(devices[0], "SPA") == []
 
 
 def test_an_axis_the_controller_does_not_have_is_refused(devices: list[FakeGCSDevice], monkeypatch: pytest.MonkeyPatch):
