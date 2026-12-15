@@ -76,8 +76,8 @@ class PiZStage(ZStage):
         axes = self._dev.axes  # the axis names the controller reports
         if self._axis not in axes:
             raise ValueError(f"axis {self._axis!r} is not on the controller (it has {', '.join(axes)})")
-        referenced = self._read(self._dev.qFRF)  # True once the controller knows where the stage is
-        if not referenced and not self._config.reference_on_open:
+        is_referenced = self._read(self._dev.qFRF)  # True once the controller knows where the stage is
+        if not is_referenced and not self._config.reference_on_open:
             raise RuntimeError(
                 f"Z axis {self._axis!r} is not referenced. Reference it with the sample clear, or set "
                 "reference_on_open: true to let the stage move to its reference mark"
@@ -85,15 +85,14 @@ class PiZStage(ZStage):
         if not self._read(self._dev.qSVO):  # servo off: the stage is not under position control
             self._dev.SVO(self._axis, True)
             time.sleep(_SERVO_SETTLE_S)
-        if not referenced:
+        if not is_referenced:
             self._reference()
         if self._config.on_target_window_mm is not None:
             self._widen_on_target_window(self._config.on_target_window_mm)
 
     def _reference(self) -> None:
         self.log.warning("Z axis %s is not referenced: referencing moves the stage to its reference mark", self._axis)
-        if self._config.reference_velocity_mm_s is not None:
-            self._dev.SPA(self._axis, _REFERENCE_VELOCITY_PARAM, self._config.reference_velocity_mm_s)
+        self._dev.SPA(self._axis, _REFERENCE_VELOCITY_PARAM, self._config.reference_velocity_mm_s)
         self._dev.FRF(self._axis)  # starts the reference move and returns at once
         # Blocks until the axis is on target or the timeout ends (pipython raises); fine while the stage is opening
         self._pi.pitools.waitontarget(self._dev, self._axis, timeout=self._motion_timeout_s)

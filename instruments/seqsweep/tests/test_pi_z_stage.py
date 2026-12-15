@@ -117,6 +117,7 @@ def _stage(**overrides: object) -> PiZStage:
         "serial": "0424005247",
         "axis": AXIS,
         "controller": "C-414",
+        "reference_velocity_mm_s": 0.5,
         "limits_um": (3000.0, 7000.0),
         "park_um": 7000.0,
         "settle_s": 0.0,
@@ -288,17 +289,9 @@ def test_a_reference_speed_is_set_before_the_reference_move(
     devices: list[FakeGCSDevice], monkeypatch: pytest.MonkeyPatch
 ):
     monkeypatch.setattr(FakeGCSDevice, "referenced", False)
-    _stage(reference_on_open=True, reference_velocity_mm_s=0.5)
+    _stage(reference_on_open=True)
     calls = devices[0].calls
     assert calls.index(("SPA", AXIS, 0x49, 0.5)) < calls.index(("FRF", AXIS))
-
-
-def test_the_reference_speed_is_left_alone_when_not_configured(
-    devices: list[FakeGCSDevice], monkeypatch: pytest.MonkeyPatch
-):
-    monkeypatch.setattr(FakeGCSDevice, "referenced", False)
-    _stage(reference_on_open=True)
-    assert _calls(devices[0], "SPA") == []
 
 
 def test_a_too_small_on_target_window_is_widened(devices: list[FakeGCSDevice], monkeypatch: pytest.MonkeyPatch):

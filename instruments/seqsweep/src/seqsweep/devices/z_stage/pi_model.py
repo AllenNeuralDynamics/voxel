@@ -19,11 +19,11 @@ class PiZStageConfig(FrozenModel):
         description="Reference an unreferenced axis when the stage opens; referencing moves the stage to its "
         "reference mark, so by default an unreferenced axis is refused",
     )
-    reference_velocity_mm_s: float | None = Field(
-        default=None,
+    reference_velocity_mm_s: float = Field(
         gt=0,
         allow_inf_nan=False,
-        description="Speed of the reference move, set before it starts; None: the controller's own reference speed",
+        description="Speed of the reference move, set before it starts. Required: a reference speed of 0 on the "
+        "controller makes reference moves impossible",
     )
     on_target_window_mm: float | None = Field(
         default=None,

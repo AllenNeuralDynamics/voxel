@@ -68,9 +68,10 @@ rig:
     z:  # the PI C-414 over USB; without the stage, run with --simulated
       target: seqsweep.devices.z_stage.pi.PiZStage
       init:
-        serial: "0424005247"  # USB serial number of the controller
-        axis: "1"  # TODO: confirm on the instrument (qSAI)
+        serial: "0424005247"
+        axis: "1"
         controller: C-414
+        reference_velocity_mm_s: 1.0
         reference_on_open: false  # an unreferenced axis is refused; true lets the stage move to its reference mark
         limits_um: [3000, 7000]  # [safe minimum, travel maximum]; 0 is toward the sample
         park_um: 7000  # retracted
