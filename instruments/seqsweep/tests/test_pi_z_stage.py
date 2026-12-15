@@ -36,15 +36,13 @@ class FakeGCSDevice:
         self._polls_left = 2
 
     def qPOS(self, axes: str) -> dict[str, float]:  # noqa: N802
-        assert axes == AXIS  # the driver names its axis
-        return {AXIS: self.position_mm}
+        return {axes: self.position_mm}  # keyed by the argument, as pipython does
 
     def qONT(self, axes: str) -> dict[str, bool]:  # noqa: N802
-        assert axes == AXIS
         if self._polls_left > 0:
             self._polls_left -= 1
-            return {AXIS: False}
-        return {AXIS: True}
+            return {axes: False}
+        return {axes: True}
 
 
 @pytest.fixture

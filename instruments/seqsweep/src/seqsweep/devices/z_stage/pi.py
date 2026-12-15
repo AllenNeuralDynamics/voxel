@@ -47,16 +47,20 @@ class PiZStage(ZStage):
         return pipython
 
     def _read(self, getter: Callable[[str], dict[str, Any]]) -> Any:  # a float or a bool, by getter
-        """Read a pipython getter for our one axis: it answers ``{axis: value}``."""
+        """Read a pipython getter for our one axis.
+
+        pipython (GCS 2.0) answers ``{axis: value}``, keyed by the argument we pass, so for axis "1":
+        ``qPOS("1")`` returns ``{"1": 7.0}`` (mm) and ``qONT("1")`` returns ``{"1": True}`` (on target).
+        """
         return getter(self._axis)[self._axis]
 
     @property
     def position_um(self) -> float:
-        return self._read(self._dev.qPOS) * UM_PER_MM
+        return self._read(self._dev.qPOS) * UM_PER_MM  # qPOS answers in mm
 
     @property
     def is_moving(self) -> bool:
-        return not self._read(self._dev.qONT)
+        return not self._read(self._dev.qONT)  # qONT: True once the axis is on target
 
     def move_abs(self, z_um: float, velocity_mm_s: float | None = None) -> None:
         self._check_in_limits(z_um)
