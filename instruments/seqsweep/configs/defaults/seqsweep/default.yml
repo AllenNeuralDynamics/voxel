@@ -65,9 +65,13 @@ rig:
         limits_mm:
           x: [20, 290]
           y: [20, 290]
-    z:  # simulated, like the ACS simulator above; the PI C-414 replaces it later
-      target: seqsweep.devices.z_stage.simulated.SimulatedZStage
+    z:  # the PI C-414 over USB; without the stage, run with --simulated
+      target: seqsweep.devices.z_stage.pi.PiZStage
       init:
+        serial: "0424005247"  # USB serial number of the controller
+        axis: "1"  # TODO: confirm on the instrument (qSAI)
+        controller: C-414
+        reference_on_open: false  # an unreferenced axis is refused; true lets the stage move to its reference mark
         limits_um: [3000, 7000]  # [safe minimum, travel maximum]; 0 is toward the sample
         park_um: 7000  # retracted
         settle_s: 0.0  # wait after a move before imaging; tune on the real stage
