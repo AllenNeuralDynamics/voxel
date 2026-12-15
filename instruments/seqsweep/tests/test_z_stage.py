@@ -38,7 +38,7 @@ def test_stage_exposes_its_settings():
 def test_stage_starts_parked_and_not_moving():
     stage = _stage()
     assert stage.position_um == PARK
-    assert stage.is_moving is False
+    assert stage.read_is_moving() is False
 
 
 def test_move_abs_goes_to_the_target():

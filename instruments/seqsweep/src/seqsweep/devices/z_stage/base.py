@@ -100,11 +100,10 @@ class ZStage(Device, ABC, kind="z_stage"):
     def position_um(self) -> float:
         """Current Z feedback position."""
 
-    @property
+    @query(label="Read Moving", desc="Whether the stage is still travelling to its target")
     @abstractmethod
-    @stream("normal", label="Moving", desc="Whether the stage is still travelling to its target")
-    def is_moving(self) -> bool:
-        """True until the stage is on target."""
+    def read_is_moving(self) -> bool:
+        """True until the stage is on target. Read on each call, not streamed."""
 
     @query(label="Read Referenced", desc="Whether the stage knows its absolute position; moves need it")
     @abstractmethod

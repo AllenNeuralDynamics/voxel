@@ -136,8 +136,7 @@ class PiZStage(ZStage):
     def position_um(self) -> float:
         return self._read(self._dev.qPOS) * UM_PER_MM  # qPOS answers in mm
 
-    @property
-    def is_moving(self) -> bool:
+    def read_is_moving(self) -> bool:
         return not self._read(self._dev.qONT)  # qONT: True once the axis is on target
 
     def read_velocity(self) -> float:
@@ -154,7 +153,7 @@ class PiZStage(ZStage):
         self._check_velocity(velocity_mm_s)
         if velocity_mm_s is not None:
             self.set_velocity(velocity_mm_s)
-        self._dev.MOV(self._axis, z_um / UM_PER_MM)  # absolute position in mm; the caller waits for is_moving
+        self._dev.MOV(self._axis, z_um / UM_PER_MM)  # absolute position in mm; the caller waits for read_is_moving
 
     def abort(self) -> None:
         if self._closed:  # the connection is closed: there is nothing to halt

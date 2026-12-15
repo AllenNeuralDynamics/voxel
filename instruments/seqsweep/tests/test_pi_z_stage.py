@@ -213,9 +213,9 @@ def test_position_is_read_from_the_stage_in_um(devices: list[FakeGCSDevice]):
 @pytest.mark.usefixtures("devices")
 def test_the_stage_is_moving_until_it_is_on_target():
     stage = _stage()
-    assert stage.is_moving is False  # idle
+    assert stage.read_is_moving() is False  # idle
     stage.move_abs(5000.0)
-    assert [stage.is_moving, stage.is_moving, stage.is_moving] == [True, True, False]
+    assert [stage.read_is_moving(), stage.read_is_moving(), stage.read_is_moving()] == [True, True, False]
 
 
 def test_park_moves_to_the_park_position(devices: list[FakeGCSDevice]):

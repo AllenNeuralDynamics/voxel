@@ -33,8 +33,7 @@ class SimulatedZStage(ZStage):
     def position_um(self) -> float:
         return self._z_um
 
-    @property
-    def is_moving(self) -> bool:
+    def read_is_moving(self) -> bool:
         return False
 
     def read_velocity(self) -> float:
