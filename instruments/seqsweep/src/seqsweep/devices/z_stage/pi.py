@@ -6,6 +6,7 @@ connect, startup (axis check, servo, speed, on-target tolerance), referencing, m
 The startup follows the example script ``examples/basler_zstack.py``, which has run on this stage.
 """
 
+import logging
 import math
 import time
 from collections.abc import Callable
@@ -16,6 +17,7 @@ from .base import ZStage
 from .pi_model import PiZStageConfig
 
 UM_PER_MM = 1000.0
+_VENDOR_LOGGER = "PIlogger"  # pipython's logger: at DEBUG it logs every command and reply, twice per read (read + ERR?)
 _SERVO_SETTLE_S = 0.5  # pause after the servo is switched on; from the example script
 # Controller parameter IDs (SPA), kept the same as Miki's example script, which has run on this stage.
 # The C-414 manual lists other IDs: 0x07030300 reference velocity, 0x07000900 on-target tolerance (half-width).
@@ -71,6 +73,7 @@ class PiZStage(ZStage):
         self._axis = self._config.axis
         self._closed = False
         self._pi = self._import_library()
+        logging.getLogger(_VENDOR_LOGGER).setLevel(logging.INFO)  # the position streams would flood the log
         self._dev = self._pi.GCSDevice(self._config.controller)
         self._dev.ConnectUSB(serialnum=self._config.serial)
         try:

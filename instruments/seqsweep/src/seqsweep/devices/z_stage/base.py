@@ -96,13 +96,13 @@ class ZStage(Device, ABC, kind="z_stage"):
 
     @property
     @abstractmethod
-    @stream("fast", label="Position", desc="Feedback position", units="um")
+    @stream("normal", label="Position", desc="Feedback position", units="um")
     def position_um(self) -> float:
         """Current Z feedback position."""
 
     @property
     @abstractmethod
-    @stream("fast", label="Moving", desc="Whether the stage is still travelling to its target")
+    @stream("normal", label="Moving", desc="Whether the stage is still travelling to its target")
     def is_moving(self) -> bool:
         """True until the stage is on target."""
 

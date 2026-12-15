@@ -5,6 +5,7 @@ The fake answers like the real one (pipython 2.14): the getters (``qPOS``, ``qON
 converted. By default the fake is a controller that is switched on, referenced and idle.
 """
 
+import logging
 from types import SimpleNamespace
 from typing import ClassVar
 
@@ -304,6 +305,14 @@ def test_the_on_target_tolerance_is_written_at_startup(devices: list[FakeGCSDevi
     _stage(on_target_tolerance_mm=0.0002)
     # TEST ONLY: no SPA for the tolerance (error 60); put ("SPA", AXIS, 0x07, 0.0002) back with the driver line.
     assert _calls(devices[0], "SPA") == []
+
+
+@pytest.mark.usefixtures("devices")
+def test_the_vendor_library_does_not_log_every_command(monkeypatch: pytest.MonkeyPatch):
+    vendor_logger = logging.getLogger("PIlogger")  # pipython logs each command and byte at DEBUG: 20 reads a second
+    monkeypatch.setattr(vendor_logger, "level", logging.DEBUG)
+    _stage()
+    assert vendor_logger.level == logging.INFO
 
 
 def test_an_axis_the_controller_does_not_have_is_refused(devices: list[FakeGCSDevice], monkeypatch: pytest.MonkeyPatch):
