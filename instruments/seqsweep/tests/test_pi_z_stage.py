@@ -20,21 +20,22 @@ NAN = float("nan")
 class FakeGCSDevice:
     """The pipython calls the driver makes.
 
-    A move takes two polls of ``qONT`` before the stage is on target; referencing takes two polls of ``qFRF``.
-    A test sets ``axes``, ``servo_on`` or ``referenced`` on the class to start from another state.
+    A move takes two polls of ``qONT`` before the stage is on target. A test sets ``axes``, ``servo_on``, ``referenced``
+    and the other class attributes to start from another state.
     """
 
     axes: ClassVar[list[str]] = [AXIS]
     servo_on: ClassVar[bool] = True
     referenced: ClassVar[bool] = True
-    referencing_polls: ClassVar[int] = 2  # polls of qFRF that answer False after FRF; huge: never finishes
+    reference_succeeds: ClassVar[bool] = True  # False: FRF leaves the axis unreferenced
+    wait_times_out: ClassVar[bool] = False  # True: pitools.waitontarget gives up
+    on_target_window_mm: ClassVar[float] = 0.001
 
     def __init__(self, controller: str) -> None:
         self.controller = controller
         self.calls: list[tuple] = []
         self.position_mm = 7.0
         self._polls_left = 0
-        self._referencing_left = 0
 
     def ConnectUSB(self, serialnum: str) -> None:  # noqa: N802 (pipython's name)
         self.calls.append(("ConnectUSB", serialnum))
@@ -50,16 +51,18 @@ class FakeGCSDevice:
         self.servo_on = values
 
     def qFRF(self, axes: str) -> dict[str, bool]:  # noqa: N802
-        if self._referencing_left > 0:
-            self._referencing_left -= 1
-            if self._referencing_left == 0:
-                self.referenced = True
-            return {axes: False}
         return {axes: self.referenced}
 
     def FRF(self, axes: str) -> None:  # noqa: N802
         self.calls.append(("FRF", axes))
-        self._referencing_left = self.referencing_polls
+        self.referenced = self.reference_succeeds
+
+    def qSPA(self, axes: str, params: int) -> dict[str, dict[int, float]]:  # noqa: N802
+        self.calls.append(("qSPA", axes, params))
+        return {axes: {params: self.on_target_window_mm}}
+
+    def SPA(self, axes: str, params: int, values: float) -> None:  # noqa: N802
+        self.calls.append(("SPA", axes, params, values))
 
     def VEL(self, axes: dict[str, float]) -> None:  # noqa: N802
         self.calls.append(("VEL", axes))
@@ -88,8 +91,22 @@ def devices(monkeypatch: pytest.MonkeyPatch) -> list[FakeGCSDevice]:
         opened.append(FakeGCSDevice(controller))
         return opened[-1]
 
-    monkeypatch.setattr(PiZStage, "_import_library", staticmethod(lambda: SimpleNamespace(GCSDevice=open_device)))
+    def wait_on_target(device: FakeGCSDevice, axes: str, timeout: float) -> None:
+        device.calls.append(("waitontarget", axes, timeout))
+        if device.wait_times_out:
+            raise SystemError(f"waitontarget() timed out after {timeout:.1f} seconds")
+
+    pi = SimpleNamespace(GCSDevice=open_device, pitools=SimpleNamespace(waitontarget=wait_on_target))
+    monkeypatch.setattr(PiZStage, "_import_library", staticmethod(lambda: pi))
     return opened
+
+
+@pytest.fixture(autouse=True)
+def sleeps(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """The pauses the driver asked for; nothing really sleeps."""
+    asked: list[float] = []
+    monkeypatch.setattr("seqsweep.devices.z_stage.pi.time", SimpleNamespace(sleep=asked.append))
+    return asked
 
 
 def _stage(**overrides: object) -> PiZStage:
@@ -204,11 +221,20 @@ def test_a_referenced_stage_with_the_servo_on_is_left_alone(devices: list[FakeGC
     assert _moves(devices[0]) == []  # nothing moves when the stage opens
 
 
-def test_the_servo_is_switched_on_when_it_is_off(devices: list[FakeGCSDevice], monkeypatch: pytest.MonkeyPatch):
+def test_the_servo_is_switched_on_when_it_is_off_and_given_time_to_settle(
+    devices: list[FakeGCSDevice], sleeps: list[float], monkeypatch: pytest.MonkeyPatch
+):
     monkeypatch.setattr(FakeGCSDevice, "servo_on", False)
     _stage()
     assert _calls(devices[0], "SVO") == [("SVO", AXIS, True)]
+    assert sleeps == [0.5]  # as in the example script
     assert _moves(devices[0]) == []
+
+
+@pytest.mark.usefixtures("devices")
+def test_no_time_is_spent_settling_a_servo_that_is_already_on(sleeps: list[float]):
+    _stage()
+    assert sleeps == []
 
 
 def test_an_unreferenced_axis_is_refused_and_nothing_is_touched(
@@ -226,24 +252,67 @@ def test_an_unreferenced_axis_is_refused_and_nothing_is_touched(
 def test_an_unreferenced_axis_is_referenced_when_the_config_allows_it(
     devices: list[FakeGCSDevice], monkeypatch: pytest.MonkeyPatch
 ):
-    monkeypatch.setattr("seqsweep.devices.z_stage.pi._POLL_S", 0.0)
     monkeypatch.setattr(FakeGCSDevice, "referenced", False)
     monkeypatch.setattr(FakeGCSDevice, "servo_on", False)
-    _stage(reference_on_open=True)
+    _stage(reference_on_open=True, motion_timeout_s=90.0)
     calls = devices[0].calls
-    assert calls.index(("SVO", AXIS, True)) < calls.index(("FRF", AXIS))  # the servo is on before the reference move
+    # servo on, then the reference move, then wait for it with the motion timeout
+    assert calls.index(("SVO", AXIS, True)) < calls.index(("FRF", AXIS)) < calls.index(("waitontarget", AXIS, 90.0))
     assert _calls(devices[0], "CloseConnection") == []  # and the stage stays open
 
 
-def test_a_reference_move_that_never_ends_times_out_and_closes_the_connection(
+def test_a_reference_move_that_the_wait_gives_up_on_closes_the_connection(
     devices: list[FakeGCSDevice], monkeypatch: pytest.MonkeyPatch
 ):
-    monkeypatch.setattr("seqsweep.devices.z_stage.pi._POLL_S", 0.01)
     monkeypatch.setattr(FakeGCSDevice, "referenced", False)
-    monkeypatch.setattr(FakeGCSDevice, "referencing_polls", 10**9)
-    with pytest.raises(TimeoutError, match="referencing"):
-        _stage(reference_on_open=True, motion_timeout_s=0.2)
+    monkeypatch.setattr(FakeGCSDevice, "wait_times_out", True)
+    with pytest.raises(SystemError, match="timed out"):
+        _stage(reference_on_open=True)
     assert _calls(devices[0], "CloseConnection") == [("CloseConnection",)]
+
+
+def test_a_reference_move_that_ends_unreferenced_is_an_error_and_closes_the_connection(
+    devices: list[FakeGCSDevice], monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(FakeGCSDevice, "referenced", False)
+    monkeypatch.setattr(FakeGCSDevice, "reference_succeeds", False)
+    with pytest.raises(RuntimeError, match="did not finish"):
+        _stage(reference_on_open=True)
+    assert _calls(devices[0], "CloseConnection") == [("CloseConnection",)]
+
+
+def test_a_reference_speed_is_set_before_the_reference_move(
+    devices: list[FakeGCSDevice], monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(FakeGCSDevice, "referenced", False)
+    _stage(reference_on_open=True, reference_velocity_mm_s=0.5)
+    calls = devices[0].calls
+    assert calls.index(("SPA", AXIS, 0x49, 0.5)) < calls.index(("FRF", AXIS))
+
+
+def test_the_reference_speed_is_left_alone_when_not_configured(
+    devices: list[FakeGCSDevice], monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(FakeGCSDevice, "referenced", False)
+    _stage(reference_on_open=True)
+    assert _calls(devices[0], "SPA") == []
+
+
+def test_a_too_small_on_target_window_is_widened(devices: list[FakeGCSDevice], monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(FakeGCSDevice, "on_target_window_mm", 0.0001)
+    _stage(on_target_window_mm=0.0005)
+    assert _calls(devices[0], "SPA") == [("SPA", AXIS, 0x07, 0.0005)]
+
+
+def test_a_wide_enough_on_target_window_is_left_alone(devices: list[FakeGCSDevice]):
+    _stage(on_target_window_mm=0.0005)  # the fake's window is 0.001
+    assert _calls(devices[0], "SPA") == []
+
+
+def test_the_on_target_window_is_not_touched_when_not_configured(devices: list[FakeGCSDevice]):
+    _stage()
+    assert _calls(devices[0], "qSPA") == []
+    assert _calls(devices[0], "SPA") == []
 
 
 def test_an_axis_the_controller_does_not_have_is_refused(devices: list[FakeGCSDevice], monkeypatch: pytest.MonkeyPatch):

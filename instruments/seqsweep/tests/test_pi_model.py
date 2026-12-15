@@ -39,3 +39,18 @@ def test_the_config_cannot_be_changed_after_it_is_built():
     config = PiZStageConfig.model_validate(VALID)
     with pytest.raises(ValidationError):
         config.axis = "2"  # type: ignore[misc]
+
+
+def test_the_reference_speed_and_the_on_target_window_are_optional():
+    config = PiZStageConfig.model_validate(VALID)
+    assert config.reference_velocity_mm_s is None
+    assert config.on_target_window_mm is None
+    config = PiZStageConfig.model_validate({**VALID, "reference_velocity_mm_s": 0.5, "on_target_window_mm": 0.0005})
+    assert (config.reference_velocity_mm_s, config.on_target_window_mm) == (0.5, 0.0005)
+
+
+@pytest.mark.parametrize("field", ["reference_velocity_mm_s", "on_target_window_mm"])
+@pytest.mark.parametrize("value", [0.0, -1.0, float("inf"), float("nan")])
+def test_the_optional_settings_must_be_positive_and_finite(field: str, value: float):
+    with pytest.raises(ValidationError, match=field):
+        PiZStageConfig.model_validate({**VALID, field: value})
