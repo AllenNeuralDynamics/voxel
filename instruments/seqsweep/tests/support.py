@@ -19,6 +19,7 @@ DEFAULTS = SeqSweepInstrumentDefaults(
     chamber_edge_margin_mm=10,
     scan_safe_range_mm=(125.0, 178.75),
     max_line_rate_hz=470000,
+    home_tolerance_mm=0.1,
     chambers_step_mm={1: 200.25, 2: 155.0, 3: 109.75},
 )
 

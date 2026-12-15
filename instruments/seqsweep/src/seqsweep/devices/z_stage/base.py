@@ -12,7 +12,7 @@ from abc import ABC, abstractmethod
 
 from pydantic import BaseModel
 from rigup.device import Device
-from rigup.interface import action, fact, failsafe, stream
+from rigup.interface import action, fact, failsafe, query, stream
 
 
 class ZLimits(BaseModel, frozen=True):
@@ -83,6 +83,11 @@ class ZStage(Device, ABC, kind="z_stage"):
         if not self._limits.min_um <= z_um <= self._limits.max_um:
             raise ValueError(f"Z {z_um:g} um is outside the limits [{self._limits.min_um:g}, {self._limits.max_um:g}]")
 
+    def _check_referenced(self) -> None:
+        """Raise ``RuntimeError`` while unreferenced; subclasses call it before every move."""
+        if not self.read_is_referenced():
+            raise RuntimeError("Z is not referenced: reference it first (with the XY stage at home)")
+
     @staticmethod
     def _check_velocity(velocity_mm_s: float | None) -> None:
         """Raise ``ValueError`` if a given speed is not positive and finite; subclasses call it before every move."""
@@ -101,16 +106,32 @@ class ZStage(Device, ABC, kind="z_stage"):
     def is_moving(self) -> bool:
         """True until the stage is on target."""
 
-    @property
+    @query(label="Read Referenced", desc="Whether the stage knows its absolute position; moves need it")
     @abstractmethod
-    @stream("fast", label="Speed", desc="Speed of the moves that give none; changed by set_velocity", units="mm/s")
-    def velocity_mm_s(self) -> float:
-        """The stage's current speed: it stays in force until it is changed."""
+    def read_is_referenced(self) -> bool:
+        """True once the stage has been referenced; an unreferenced stage refuses every move. Read on each call."""
 
-    @action(label="Set Speed", desc="Set the speed of the following moves, in mm/s")
+    @action(label="Reference (unchecked)", desc="Start the reference move; the stage moves to its reference mark")
     @abstractmethod
-    def set_velocity(self, velocity_mm_s: float) -> None:
-        """Change the current speed. Raises ``ValueError`` for a speed that is not positive and finite."""
+    def reference_unchecked(self) -> None:
+        """Start the reference move and return at once; poll ``is_referenced``.
+
+        The stage moves to its reference mark, which may be toward the sample. Nothing here checks that the XY stage is
+        clear: only ``SeqSweep.open()`` calls this, after checking that XY is at home.
+        """
+
+    @query(label="Read Speed", desc="Speed of the moves that give none, in mm/s")
+    @abstractmethod
+    def read_velocity(self) -> float:
+        """The stage's current speed, read on each call: it stays in force until it is changed."""
+
+    @action(label="Set Speed", desc="Set the speed of the following moves, in mm/s; returns the speed the stage took")
+    @abstractmethod
+    def set_velocity(self, velocity_mm_s: float) -> float:
+        """Change the current speed and return the speed the stage took (a controller may clamp it).
+
+        Raises ``ValueError`` for a speed that is not positive and finite.
+        """
 
     @action(label="Move To", desc="Move to an absolute Z in um; returns once the move has started")
     @abstractmethod

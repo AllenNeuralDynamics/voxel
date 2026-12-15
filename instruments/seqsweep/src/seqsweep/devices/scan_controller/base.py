@@ -68,6 +68,12 @@ class ScanController(Device, ABC, kind="scan_controller"):
 
     @property
     @abstractmethod
+    @fact(label="Home position", desc="Where go_home takes the stage", units="mm")
+    def home_mm(self) -> XYPosition:
+        """The home position (X, Y)."""
+
+    @property
+    @abstractmethod
     @stream("fast", label="Running", desc="Whether a pass, the home move or any axis motion is in progress")
     def is_running(self) -> bool:
         """True while a pass or the home program runs, or an axis moves."""

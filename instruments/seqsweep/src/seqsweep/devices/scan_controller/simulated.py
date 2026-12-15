@@ -30,6 +30,10 @@ class SimulatedScanController(ScanController):
         self._pass: tuple[ScanPassConfig, DerivedScan] | None = None
 
     @property
+    def home_mm(self) -> XYPosition:
+        return XYPosition(x=self._home_mm[0], y=self._home_mm[1])
+
+    @property
     def is_running(self) -> bool:
         return False  # run() blocks for the whole simulated pass, so nothing runs in the background
 

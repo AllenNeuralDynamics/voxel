@@ -250,57 +250,53 @@ def test_no_time_is_spent_settling_a_servo_that_is_already_on(sleeps: list[float
     assert sleeps == []
 
 
-def test_an_unreferenced_axis_is_refused_and_nothing_is_touched(
+def test_an_unreferenced_axis_opens_and_nothing_moves(devices: list[FakeGCSDevice], monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(FakeGCSDevice, "referenced", False)
+    stage = _stage()
+    assert stage.read_is_referenced() is False
+    assert _calls(devices[0], "FRF") == []  # opening never moves the stage to its reference mark
+    assert _moves(devices[0]) == []
+    assert _calls(devices[0], "CloseConnection") == []
+
+
+@pytest.mark.usefixtures("devices")
+def test_a_referenced_axis_reports_it():
+    assert _stage().read_is_referenced() is True
+
+
+def test_a_move_is_refused_while_the_axis_is_not_referenced(
     devices: list[FakeGCSDevice], monkeypatch: pytest.MonkeyPatch
 ):
     monkeypatch.setattr(FakeGCSDevice, "referenced", False)
-    monkeypatch.setattr(FakeGCSDevice, "servo_on", False)
+    stage = _stage()
     with pytest.raises(RuntimeError, match="not referenced"):
-        _stage()
-    assert _calls(devices[0], "FRF") == []
-    assert _calls(devices[0], "SVO") == []
-    assert _calls(devices[0], "CloseConnection") == [("CloseConnection",)]  # the failed start does not leave it open
+        stage.move_abs(5000.0)
+    with pytest.raises(RuntimeError, match="not referenced"):
+        stage.park()
+    assert _moves(devices[0]) == []
 
 
-def test_an_unreferenced_axis_is_referenced_when_the_config_allows_it(
+def test_reference_sets_the_reference_speed_then_starts_the_move_and_returns_at_once(
     devices: list[FakeGCSDevice], monkeypatch: pytest.MonkeyPatch
 ):
     monkeypatch.setattr(FakeGCSDevice, "referenced", False)
-    monkeypatch.setattr(FakeGCSDevice, "servo_on", False)
-    _stage(reference_on_open=True, motion_timeout_s=90.0)
-    calls = devices[0].calls
-    # servo on, then the reference move, then wait for it with the motion timeout
-    assert calls.index(("SVO", AXIS, True)) < calls.index(("FRF", AXIS)) < calls.index(("waitontarget", AXIS, 90.0))
-    assert _calls(devices[0], "CloseConnection") == []  # and the stage stays open
+    monkeypatch.setattr(FakeGCSDevice, "reference_succeeds", False)  # the move is still going when reference returns
+    stage = _stage()
+    stage.reference_unchecked()
+    calls = _after_startup(devices[0])
+    assert calls == [("SPA", AXIS, 0x49, 0.5), ("FRF", AXIS)]  # no waiting here: the caller polls is_referenced
+    assert stage.read_is_referenced() is False
 
 
-def test_a_reference_move_that_the_wait_gives_up_on_closes_the_connection(
+def test_the_stage_is_referenced_once_the_reference_move_has_ended(
     devices: list[FakeGCSDevice], monkeypatch: pytest.MonkeyPatch
 ):
     monkeypatch.setattr(FakeGCSDevice, "referenced", False)
-    monkeypatch.setattr(FakeGCSDevice, "wait_times_out", True)
-    with pytest.raises(SystemError, match="timed out"):
-        _stage(reference_on_open=True)
-    assert _calls(devices[0], "CloseConnection") == [("CloseConnection",)]
-
-
-def test_a_reference_move_that_ends_unreferenced_is_an_error_and_closes_the_connection(
-    devices: list[FakeGCSDevice], monkeypatch: pytest.MonkeyPatch
-):
-    monkeypatch.setattr(FakeGCSDevice, "referenced", False)
-    monkeypatch.setattr(FakeGCSDevice, "reference_succeeds", False)
-    with pytest.raises(RuntimeError, match="did not finish"):
-        _stage(reference_on_open=True)
-    assert _calls(devices[0], "CloseConnection") == [("CloseConnection",)]
-
-
-def test_a_reference_speed_is_set_before_the_reference_move(
-    devices: list[FakeGCSDevice], monkeypatch: pytest.MonkeyPatch
-):
-    monkeypatch.setattr(FakeGCSDevice, "referenced", False)
-    _stage(reference_on_open=True)
-    calls = devices[0].calls
-    assert calls.index(("SPA", AXIS, 0x49, 0.5)) < calls.index(("FRF", AXIS))
+    stage = _stage()
+    stage.reference_unchecked()
+    assert stage.read_is_referenced() is True
+    stage.move_abs(5000.0)  # and moves are allowed again
+    assert _moves(devices[0]) == [("MOV", AXIS, 5.0)]
 
 
 def test_the_on_target_tolerance_is_written_at_startup(devices: list[FakeGCSDevice]):
@@ -358,14 +354,7 @@ def test_abort_after_dispose_does_nothing(devices: list[FakeGCSDevice]):
 def test_the_configured_speed_is_set_at_startup_and_read_back(devices: list[FakeGCSDevice]):
     stage = _stage(initial_velocity_mm_s=1.5)
     assert _calls(devices[0], "VEL") == [("VEL", {AXIS: 1.5})]
-    assert stage.velocity_mm_s == 1.5  # asked of the controller
-
-
-def test_the_speed_is_set_after_referencing(devices: list[FakeGCSDevice], monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr(FakeGCSDevice, "referenced", False)
-    _stage(reference_on_open=True)
-    calls = devices[0].calls
-    assert calls.index(("FRF", AXIS)) < calls.index(("VEL", {AXIS: 1.0}))
+    assert stage.read_velocity() == 1.5  # asked of the controller
 
 
 def test_a_speed_the_controller_did_not_accept_is_an_error_and_closes_the_connection(
@@ -382,7 +371,7 @@ def test_set_velocity_changes_the_speed_for_later_moves(devices: list[FakeGCSDev
     stage.set_velocity(2.0)
     stage.move_abs(5000.0)
     assert _moves(devices[0]) == [("VEL", {AXIS: 2.0}), ("MOV", AXIS, 5.0)]
-    assert stage.velocity_mm_s == 2.0
+    assert stage.read_velocity() == 2.0
 
 
 @pytest.mark.parametrize("velocity", [0.0, -1.0, INF, NAN])
@@ -391,3 +380,11 @@ def test_set_velocity_refuses_an_unusable_speed(devices: list[FakeGCSDevice], ve
     with pytest.raises(ValueError, match="velocity_mm_s must be positive"):
         stage.set_velocity(velocity)
     assert [call for call in _after_startup(devices[0]) if call[0] == "VEL"] == []
+
+
+def test_set_velocity_returns_the_speed_the_controller_took(
+    devices: list[FakeGCSDevice], monkeypatch: pytest.MonkeyPatch
+):
+    stage = _stage()
+    monkeypatch.setattr(devices[0], "max_velocity_mm_s", 3.0)  # the controller clamps a faster request
+    assert stage.set_velocity(5.0) == 3.0

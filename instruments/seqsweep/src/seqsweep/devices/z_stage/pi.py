@@ -1,7 +1,7 @@
 """PI Z stage driver for the BARSeq rig (PI C-414, USB), through the vendor ``pipython`` library.
 
 PI works in mm and mm/s; this driver takes and gives um, so every position is converted here. Implemented so far:
-connect, startup (axis check, servo, referencing, on-target tolerance), move, position, the moving flag, abort, close.
+connect, startup (axis check, servo, speed, on-target tolerance), referencing, move, position, abort, close.
 
 The startup follows the example script ``examples/basler_zstack.py``, which has run on this stage.
 """
@@ -34,7 +34,7 @@ class PiZStage(ZStage):
         ConnectUSB(serialnum)         open the controller with this USB serial number
         CloseConnection()             close it
         axes                          the controller's axis names
-        qFRF(axis) / FRF(axis)        is the axis referenced? / reference it: move to its reference mark
+        qFRF(axis) / FRF(axis)        is the axis referenced? / start the reference move to its reference mark
         qSVO(axis) / SVO(axis, on)    is the servo (closed-loop control) on? / switch it
         VEL({axis: speed})            set the speed of the next moves; it stays until set again
         qVEL(axis)                    the speed the controller holds
@@ -43,7 +43,6 @@ class PiZStage(ZStage):
         qONT(axis)                    is the axis on target? False while it is still moving
         HLT(axis, noraise=True)       stop the axis smoothly; noraise: do not raise "error 10, stopped by command"
         SPA(axis, id, value)          write a controller parameter (on-target tolerance, reference speed)
-        pitools.waitontarget(dev, axis, timeout)  wait, blocking, until the axis is on target
     """
 
     def __init__(
@@ -79,42 +78,33 @@ class PiZStage(ZStage):
             raise
 
     def _start_up(self) -> None:
-        """Check the axis, switch the servo on and, if the config allows, reference the axis.
+        """Check the axis and switch the servo on; the stage does not move, referenced or not.
 
-        An unreferenced axis is refused before anything is switched: referencing moves the stage to its reference mark.
+        Referencing moves the stage to its reference mark, so it is a separate action, ``reference_unchecked``, that
+        ``SeqSweep.open()`` starts once the XY stage is at home.
         """
         axes = self._dev.axes  # the axis names the controller reports
         if self._axis not in axes:
             raise ValueError(f"axis {self._axis!r} is not on the controller (it has {', '.join(axes)})")
-        is_referenced = self._read(self._dev.qFRF)  # True once the controller knows where the stage is
-        if not is_referenced and not self._config.reference_on_open:
-            raise RuntimeError(
-                f"Z axis {self._axis!r} is not referenced. Reference it with the sample clear, or set "
-                "reference_on_open: true to let the stage move to its reference mark"
-            )
         if not self._read(self._dev.qSVO):  # servo off: the stage is not under position control
             self._dev.SVO(self._axis, True)
             time.sleep(_SERVO_SETTLE_S)
-        if not is_referenced:
-            self._reference()
         self._dev.SPA(self._axis, _ON_TARGET_TOLERANCE_PARAM, self._config.on_target_tolerance_mm)
         self._start_at_speed(self._initial_velocity_mm_s)
 
     def _start_at_speed(self, velocity_mm_s: float) -> None:
         """Set the starting speed and check that the controller took it (it clamps a speed above its maximum)."""
-        self.set_velocity(velocity_mm_s)
-        actual = self.velocity_mm_s
+        actual = self.set_velocity(velocity_mm_s)
         if not math.isclose(actual, velocity_mm_s, rel_tol=1e-6):
             raise RuntimeError(f"the controller did not accept the speed {velocity_mm_s:g} mm/s: it reports {actual:g}")
 
-    def _reference(self) -> None:
-        self.log.warning("Z axis %s is not referenced: referencing moves the stage to its reference mark", self._axis)
+    def read_is_referenced(self) -> bool:
+        return self._read(self._dev.qFRF)  # True once the controller knows where the stage is
+
+    def reference_unchecked(self) -> None:
+        self.log.warning("Z axis %s: starting the reference move; the stage moves to its reference mark", self._axis)
         self._dev.SPA(self._axis, _REFERENCE_VELOCITY_PARAM, self._config.reference_velocity_mm_s)
-        self._dev.FRF(self._axis)  # starts the reference move and returns at once
-        # Blocks until the axis is on target or the timeout ends (pipython raises); fine while the stage is opening
-        self._pi.pitools.waitontarget(self._dev, self._axis, timeout=self._motion_timeout_s)
-        if not self._read(self._dev.qFRF):  # the wait says the move ended, not that it worked
-            raise RuntimeError(f"referencing did not finish: Z axis {self._axis!r} is still not referenced")
+        self._dev.FRF(self._axis)  # starts the move and returns at once; the caller polls read_is_referenced
 
     @staticmethod
     def _import_library() -> ModuleType:
@@ -140,15 +130,16 @@ class PiZStage(ZStage):
     def is_moving(self) -> bool:
         return not self._read(self._dev.qONT)  # qONT: True once the axis is on target
 
-    @property
-    def velocity_mm_s(self) -> float:
+    def read_velocity(self) -> float:
         return self._read(self._dev.qVEL)  # asked of the controller: it clamps what it is given
 
-    def set_velocity(self, velocity_mm_s: float) -> None:
+    def set_velocity(self, velocity_mm_s: float) -> float:
         self._check_velocity(velocity_mm_s)
         self._dev.VEL({self._axis: velocity_mm_s})  # stays in force for every later move
+        return self.read_velocity()  # what the controller took
 
     def move_abs(self, z_um: float, velocity_mm_s: float | None = None) -> None:
+        self._check_referenced()
         self._check_in_limits(z_um)
         self._check_velocity(velocity_mm_s)
         if velocity_mm_s is not None:

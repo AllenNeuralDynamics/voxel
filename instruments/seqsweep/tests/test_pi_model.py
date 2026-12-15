@@ -18,9 +18,11 @@ def test_a_valid_config_is_accepted():
     assert (config.serial, config.axis, config.controller) == ("0424005247", "1", "C-414")
 
 
-def test_an_unreferenced_axis_is_refused_unless_the_config_allows_referencing():
-    assert PiZStageConfig.model_validate(VALID).reference_on_open is False
-    assert PiZStageConfig.model_validate({**VALID, "reference_on_open": True}).reference_on_open is True
+def test_referencing_is_not_a_config_setting():
+    with pytest.raises(ValidationError, match="reference_on_open"):
+        PiZStageConfig.model_validate(
+            {**VALID, "reference_on_open": True}
+        )  # the orchestrator decides when to reference
 
 
 @pytest.mark.parametrize(

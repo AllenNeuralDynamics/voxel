@@ -70,6 +70,13 @@ class SeqSweepInstrumentDefaults(FrozenModel):
         ...,
         description="Scan-axis range kept clear of the chamber edges; a job's scan range is checked against it",
     )
+    home_tolerance_mm: float = Field(
+        ...,
+        gt=0,
+        allow_inf_nan=False,
+        description="How far the XY stage may be from home_mm for the rig to open: Z is referenced there, and the "
+        "reference move must not reach the sample",
+    )
     max_line_rate_hz: float = Field(
         ..., gt=0, description="Camera line rate limit; keep in step with the camera config"
     )

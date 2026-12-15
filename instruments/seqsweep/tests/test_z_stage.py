@@ -127,20 +127,20 @@ def test_settle_time_and_timeout_have_no_default(name: str):
 
 
 def test_the_stage_starts_at_the_configured_speed():
-    assert _stage(initial_velocity_mm_s=0.7).velocity_mm_s == 0.7
+    assert _stage(initial_velocity_mm_s=0.7).read_velocity() == 0.7
 
 
 def test_the_speed_can_be_changed_and_stays_until_changed_again():
     stage = _stage()
     stage.set_velocity(2.5)
     stage.move_abs(5000.0)  # no speed given: the current one
-    assert stage.velocity_mm_s == 2.5
+    assert stage.read_velocity() == 2.5
 
 
 def test_a_move_with_a_speed_changes_the_current_speed():
     stage = _stage()
     stage.move_abs(5000.0, velocity_mm_s=0.4)
-    assert stage.velocity_mm_s == 0.4
+    assert stage.read_velocity() == 0.4
 
 
 @pytest.mark.parametrize("velocity", [0.0, -1.0, INF, NAN])
@@ -148,4 +148,25 @@ def test_an_unusable_speed_is_refused_and_the_speed_stays(velocity: float):
     stage = _stage(initial_velocity_mm_s=1.0)
     with pytest.raises(ValueError, match="velocity_mm_s must be positive"):
         stage.set_velocity(velocity)
-    assert stage.velocity_mm_s == 1.0
+    assert stage.read_velocity() == 1.0
+
+
+def test_the_stage_starts_referenced():
+    assert _stage().read_is_referenced() is True
+
+
+def test_an_unreferenced_stage_refuses_every_move_until_it_is_referenced():
+    stage = _stage(referenced=False)
+    assert stage.read_is_referenced() is False
+    with pytest.raises(RuntimeError, match="not referenced"):
+        stage.move_abs(5000.0)
+    with pytest.raises(RuntimeError, match="not referenced"):
+        stage.park()
+    stage.reference_unchecked()
+    assert stage.read_is_referenced() is True
+    stage.move_abs(5000.0)
+    assert stage.position_um == 5000.0
+
+
+def test_set_velocity_returns_the_speed_the_stage_took():
+    assert _stage().set_velocity(2.5) == 2.5
