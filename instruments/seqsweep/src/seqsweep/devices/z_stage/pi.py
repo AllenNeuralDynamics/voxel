@@ -1,7 +1,7 @@
 """PI Z stage driver for the BARSeq rig (PI C-414, USB), through the vendor ``pipython`` library.
 
 PI works in mm and mm/s; this driver takes and gives um, so every position is converted here. Implemented so far:
-connect, startup (axis check, servo, speed, on-target tolerance), referencing, move, position, abort, close.
+connect, startup (axis check, servo, speed), referencing, move, position, abort, close.
 
 The startup follows the example script ``examples/basler_zstack.py``, which has run on this stage.
 """
@@ -19,8 +19,9 @@ UM_PER_MM = 1000.0
 _SERVO_SETTLE_S = 0.5  # pause after the servo is switched on; from the example script
 # Controller parameter IDs (SPA), kept the same as Miki's example script, which has run on this stage.
 # The C-414 manual lists other IDs: 0x07030300 reference velocity, 0x07000900 on-target tolerance (half-width).
+# Writing a parameter needs command level 1 on this controller (error 60), so the on-target tolerance is checked in
+# this driver instead (``is_moving``) and the reference speed is not written for now (see ``start_reference_move``).
 _REFERENCE_VELOCITY_PARAM = 0x49
-_ON_TARGET_TOLERANCE_PARAM = 0x07
 
 
 class PiZStage(ZStage):
@@ -40,9 +41,8 @@ class PiZStage(ZStage):
         qVEL(axis)                    the speed the controller holds
         MOV(axis, position)           start a move to an absolute position; returns at once
         qPOS(axis)                    the position
-        qONT(axis)                    is the axis on target? False while it is still moving
         HLT(axis, noraise=True)       stop the axis smoothly; noraise: do not raise "error 10, stopped by command"
-        SPA(axis, id, value)          write a controller parameter (on-target tolerance, reference speed)
+        SPA(axis, id, value)          write a controller parameter (the reference speed; protected, see below)
     """
 
     def __init__(
@@ -68,6 +68,7 @@ class PiZStage(ZStage):
         self._config = PiZStageConfig.model_validate(config)
         self._axis = self._config.axis
         self._closed = False
+        self._target_mm: float | None = None  # where the last move was sent; None: no move to wait for
         self._pi = self._import_library()
         self._dev = self._pi.GCSDevice(self._config.controller)
         self._dev.ConnectUSB(serialnum=self._config.serial)
@@ -89,7 +90,6 @@ class PiZStage(ZStage):
         if not self._read(self._dev.qSVO):  # servo off: the stage is not under position control
             self._dev.SVO(self._axis, True)
             time.sleep(_SERVO_SETTLE_S)
-        self._dev.SPA(self._axis, _ON_TARGET_TOLERANCE_PARAM, self._config.on_target_tolerance_mm)
         self._start_at_speed(self._initial_velocity_mm_s)
 
     def _start_at_speed(self, velocity_mm_s: float) -> None:
@@ -103,7 +103,9 @@ class PiZStage(ZStage):
 
     def start_reference_move(self) -> None:
         self.log.warning("Z axis %s: starting the reference move; the stage moves to its reference mark", self._axis)
-        self._dev.SPA(self._axis, _REFERENCE_VELOCITY_PARAM, self._config.reference_velocity_mm_s)
+        # TEST ONLY: writing the reference speed needs command level 1 (error 60). Until that is settled the reference
+        # move runs at the speed stored in the controller. Restore this line (and its test) with the proper fix.
+        # self._dev.SPA(self._axis, _REFERENCE_VELOCITY_PARAM, self._config.reference_velocity_mm_s)
         self._dev.FRF(self._axis)  # starts the move and returns at once; the caller polls read_is_referenced
 
     @staticmethod
@@ -118,7 +120,7 @@ class PiZStage(ZStage):
         """Read a pipython getter for our one axis.
 
         pipython (GCS 2.0) answers ``{axis: value}``, keyed by the argument we pass, so for axis "1":
-        ``qPOS("1")`` returns ``{"1": 7.0}`` (mm) and ``qONT("1")`` returns ``{"1": True}`` (on target).
+        ``qPOS("1")`` returns ``{"1": 7.0}`` (mm) and ``qSVO("1")`` returns ``{"1": True}`` (servo on).
         """
         return getter(self._axis)[self._axis]
 
@@ -128,7 +130,15 @@ class PiZStage(ZStage):
 
     @property
     def is_moving(self) -> bool:
-        return not self._read(self._dev.qONT)  # qONT: True once the axis is on target
+        """True while the stage is further than ``on_target_tolerance_mm`` from where the last move sent it.
+
+        The controller's own on-target flag (qONT) is not used: its band is a few nm and a voice-coil stage hovers
+        around the target (6.9999991 for 7.0), so the flag may never turn on. Before any move there is nothing to wait
+        for, and ``abort`` drops the target, so a halted stage does not count as moving.
+        """
+        if self._target_mm is None:
+            return False
+        return abs(self._read(self._dev.qPOS) - self._target_mm) > self._config.on_target_tolerance_mm
 
     def read_velocity(self) -> float:
         return self._read(self._dev.qVEL)  # asked of the controller: it clamps what it is given
@@ -144,7 +154,8 @@ class PiZStage(ZStage):
         self._check_velocity(velocity_mm_s)
         if velocity_mm_s is not None:
             self.set_velocity(velocity_mm_s)
-        self._dev.MOV(self._axis, z_um / UM_PER_MM)  # absolute position in mm; the caller waits for is_moving
+        self._target_mm = z_um / UM_PER_MM
+        self._dev.MOV(self._axis, self._target_mm)  # absolute position in mm; the caller waits for is_moving
 
     def abort(self) -> None:
         if self._closed:  # the connection is closed: there is nothing to halt
@@ -152,6 +163,7 @@ class PiZStage(ZStage):
         # A halt makes the controller answer "error 10, stopped by command"; pipython raises it unless told not to.
         # Any other error still raises.
         self._dev.HLT(self._axis, noraise=True)
+        self._target_mm = None  # the stage stops where it is: there is no target left to wait for
 
     def dispose(self) -> None:
         """Close the connection. The stage stays where it is, servo on; ``SeqSweep.close()`` parks Z before this."""
