@@ -1387,6 +1387,19 @@ wheels = [
 ]
 
 [[package]]
+name = "pipython"
+version = "2.14.0.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "pyserial" },
+    { name = "pyusb" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/c6/3e/614286272f140d245d3346b9ce57ad2da11019f34315eaa26bf4582a9a67/pipython-2.14.0.0.tar.gz", hash = "sha256:0aa50ef2e103e76cf45f63fd627eac9448f80131035e4e1e1963550fb8d48ce8", size = 1231955, upload-time = "2026-11-20T14:40:52.14Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/fd/ad/8378ebb595a25535ad3c2e270e1e4062a5fded4e6ee1348649e464e9eeff/pipython-2.14.0.0-py3-none-any.whl", hash = "sha256:a302493b518793d6dce9e34324832b35484503c95c7768fe3962be6833fdd8aa", size = 183726, upload-time = "2026-11-20T14:40:50.261Z" },
+]
+
+[[package]]
 name = "pluggy"
 version = "1.7.0"
 source = { registry = "https://pypi.org/simple" }
@@ -1611,6 +1624,15 @@ wheels = [
 ]
 
 [[package]]
+name = "pyserial"
+version = "3.5"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/1e/7d/ae3f0a63f41e4d2f6cb66a5b57197850f919f59e558159a4dd3a818f5082/pyserial-3.5.tar.gz", hash = "sha256:3c77e014170dfffbd816e6ffc205e9842efb10be9f58ec16d3e8675b4925cddb", size = 159125, upload-time = "2020-11-23T03:59:15.045Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/07/bc/587a445451b253b285629263eb51c2d8e9bcea4fc97826266d186f96f558/pyserial-3.5-py2.py3-none-any.whl", hash = "sha256:c4451db6ba391ca6ca299fb3ec7bae67a5c55dde170964c7a14ceefec02f2cf0", size = 90585, upload-time = "2020-11-23T03:59:13.41Z" },
+]
+
+[[package]]
 name = "pytest"
 version = "9.1.1"
 source = { registry = "https://pypi.org/simple" }
@@ -1687,6 +1709,15 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/5b/42/55c32bb9b12693c092ad250a0e82edb5b31ddeda6eb772de5f308b3804ad/python_multipart-0.0.32.tar.gz", hash = "sha256:be54b7f3fa167bb83e4fcd936b887b708f4e57fe75911c02aebf53efaf8d938e", size = 46881, upload-time = "2026-06-04T16:18:58.647Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/e1/04/e8135ebd1ad02c56ec633277529b2602ff99ff634be76cdba5744cf554fd/python_multipart-0.0.32-py3-none-any.whl", hash = "sha256:ff6d3f776f16878c894e52e107296ffc890e913c611b1a4ec6c44e2821fe2e23", size = 30042, upload-time = "2026-06-04T16:18:57.319Z" },
+]
+
+[[package]]
+name = "pyusb"
+version = "1.3.1"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/00/6b/ce3727395e52b7b76dfcf0c665e37d223b680b9becc60710d4bc08b7b7cb/pyusb-1.3.1.tar.gz", hash = "sha256:3af070b607467c1c164f49d5b0caabe8ac78dbed9298d703a8dbf9df4052d17e", size = 77281, upload-time = "2025-01-08T23:45:01.866Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/28/b8/27e6312e86408a44fe16bd28ee12dd98608b39f7e7e57884a24e8f29b573/pyusb-1.3.1-py3-none-any.whl", hash = "sha256:bf9b754557af4717fe80c2b07cc2b923a9151f5c08d17bdb5345dac09d6a0430", size = 58465, upload-time = "2025-01-08T23:45:00.029Z" },
 ]
 
 [[package]]
@@ -2072,6 +2103,7 @@ dependencies = [
     { name = "numpy" },
     { name = "ome-zarr-writer" },
     { name = "one-liner" },
+    { name = "pipython" },
     { name = "pydantic" },
     { name = "pyyaml" },
     { name = "rigup" },
@@ -2093,6 +2125,7 @@ requires-dist = [
     { name = "numpy", specifier = ">=2.3.4" },
     { name = "ome-zarr-writer", editable = "../../omezarr" },
     { name = "one-liner", git = "https://github.com/AllenNeuralDynamics/one-liner.git?rev=main" },
+    { name = "pipython" },
     { name = "pydantic", specifier = ">=2.11.9" },
     { name = "pyyaml", specifier = ">=6.0" },
     { name = "rigup", editable = "../../rigup" },
