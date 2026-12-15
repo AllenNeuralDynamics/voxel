@@ -29,7 +29,6 @@ class FakeGCSDevice:
     referenced: ClassVar[bool] = True
     reference_succeeds: ClassVar[bool] = True  # False: FRF leaves the axis unreferenced
     wait_times_out: ClassVar[bool] = False  # True: pitools.waitontarget gives up
-    on_target_window_mm: ClassVar[float] = 0.001
 
     def __init__(self, controller: str) -> None:
         self.controller = controller
@@ -56,10 +55,6 @@ class FakeGCSDevice:
     def FRF(self, axes: str) -> None:  # noqa: N802
         self.calls.append(("FRF", axes))
         self.referenced = self.reference_succeeds
-
-    def qSPA(self, axes: str, params: int) -> dict[str, dict[int, float]]:  # noqa: N802
-        self.calls.append(("qSPA", axes, params))
-        return {axes: {params: self.on_target_window_mm}}
 
     def SPA(self, axes: str, params: int, values: float) -> None:  # noqa: N802
         self.calls.append(("SPA", axes, params, values))
@@ -118,6 +113,7 @@ def _stage(**overrides: object) -> PiZStage:
         "axis": AXIS,
         "controller": "C-414",
         "reference_velocity_mm_s": 0.5,
+        "on_target_tolerance_mm": 0.0005,
         "limits_um": (3000.0, 7000.0),
         "park_um": 7000.0,
         "settle_s": 0.0,
@@ -294,21 +290,9 @@ def test_a_reference_speed_is_set_before_the_reference_move(
     assert calls.index(("SPA", AXIS, 0x49, 0.5)) < calls.index(("FRF", AXIS))
 
 
-def test_a_too_small_on_target_window_is_widened(devices: list[FakeGCSDevice], monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr(FakeGCSDevice, "on_target_window_mm", 0.0001)
-    _stage(on_target_window_mm=0.0005)
-    assert _calls(devices[0], "SPA") == [("SPA", AXIS, 0x07, 0.0005)]
-
-
-def test_a_wide_enough_on_target_window_is_left_alone(devices: list[FakeGCSDevice]):
-    _stage(on_target_window_mm=0.0005)  # the fake's window is 0.001
-    assert _calls(devices[0], "SPA") == []
-
-
-def test_the_on_target_window_is_not_touched_when_not_configured(devices: list[FakeGCSDevice]):
-    _stage()
-    assert _calls(devices[0], "qSPA") == []
-    assert _calls(devices[0], "SPA") == []
+def test_the_on_target_tolerance_is_written_at_startup(devices: list[FakeGCSDevice]):
+    _stage(on_target_tolerance_mm=0.0002)
+    assert _calls(devices[0], "SPA") == [("SPA", AXIS, 0x07, 0.0002)]  # always, not only when smaller
 
 
 def test_an_axis_the_controller_does_not_have_is_refused(devices: list[FakeGCSDevice], monkeypatch: pytest.MonkeyPatch):

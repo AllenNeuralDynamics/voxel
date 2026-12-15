@@ -25,10 +25,10 @@ class PiZStageConfig(FrozenModel):
         description="Speed of the reference move, set before it starts. Required: a reference speed of 0 on the "
         "controller makes reference moves impossible",
     )
-    on_target_window_mm: float | None = Field(
-        default=None,
+    on_target_tolerance_mm: float = Field(
         gt=0,
         allow_inf_nan=False,
-        description="Smallest on-target window; a smaller window on the controller is widened to this, so that a "
-        "move is reported as ended. None: the controller's window is left alone",
+        description="Half-width of the on-target band around a target, written to the controller at startup. A move "
+        "is reported as ended only once the stage is inside the band; if it is too small, a move can look as if it "
+        "never ends",
     )

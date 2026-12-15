@@ -1,7 +1,7 @@
 """PI Z stage driver for the BARSeq rig (PI C-414, USB), through the vendor ``pipython`` library.
 
 PI works in mm and mm/s; this driver takes and gives um, so every position is converted here. Implemented so far:
-connect, startup (axis check, servo, referencing, on-target window), move, position, the moving flag, abort and close.
+connect, startup (axis check, servo, referencing, on-target tolerance), move, position, the moving flag, abort, close.
 
 The startup follows the example script ``examples/basler_zstack.py``, which has run on this stage.
 """
@@ -16,9 +16,10 @@ from .pi_model import PiZStageConfig
 
 UM_PER_MM = 1000.0
 _SERVO_SETTLE_S = 0.5  # pause after the servo is switched on; from the example script
-# Controller parameter IDs, as the example script writes them (SPA / qSPA); check them in the PI manual
+# Controller parameter IDs (SPA), kept the same as Miki's example script, which has run on this stage.
+# The C-414 manual lists other IDs: 0x07030300 reference velocity, 0x07000900 on-target tolerance (half-width).
 _REFERENCE_VELOCITY_PARAM = 0x49
-_ON_TARGET_WINDOW_PARAM = 0x07
+_ON_TARGET_TOLERANCE_PARAM = 0x07
 
 
 class PiZStage(ZStage):
@@ -39,7 +40,7 @@ class PiZStage(ZStage):
         qPOS(axis)                    the position
         qONT(axis)                    is the axis on target? False while it is still moving
         HLT(axis, noraise=True)       stop the axis smoothly; noraise: do not raise "error 10, stopped by command"
-        qSPA(axis, id) / SPA(axis, id, value)  read / write a controller parameter (on-target window, reference speed)
+        SPA(axis, id, value)          write a controller parameter (on-target tolerance, reference speed)
         pitools.waitontarget(dev, axis, timeout)  wait, blocking, until the axis is on target
     """
 
@@ -87,8 +88,7 @@ class PiZStage(ZStage):
             time.sleep(_SERVO_SETTLE_S)
         if not is_referenced:
             self._reference()
-        if self._config.on_target_window_mm is not None:
-            self._widen_on_target_window(self._config.on_target_window_mm)
+        self._dev.SPA(self._axis, _ON_TARGET_TOLERANCE_PARAM, self._config.on_target_tolerance_mm)
 
     def _reference(self) -> None:
         self.log.warning("Z axis %s is not referenced: referencing moves the stage to its reference mark", self._axis)
@@ -98,16 +98,6 @@ class PiZStage(ZStage):
         self._pi.pitools.waitontarget(self._dev, self._axis, timeout=self._motion_timeout_s)
         if not self._read(self._dev.qFRF):  # the wait says the move ended, not that it worked
             raise RuntimeError(f"referencing did not finish: Z axis {self._axis!r} is still not referenced")
-
-    def _widen_on_target_window(self, window_mm: float) -> None:
-        """Raise the controller's on-target window to ``window_mm`` if it is smaller.
-
-        ``qONT`` (``is_moving``) only reports a move as ended once the stage is inside this window, so a window that is
-        too small can make a move look as if it never ends.
-        """
-        current = self._dev.qSPA(self._axis, _ON_TARGET_WINDOW_PARAM)[self._axis][_ON_TARGET_WINDOW_PARAM]
-        if current < window_mm:
-            self._dev.SPA(self._axis, _ON_TARGET_WINDOW_PARAM, window_mm)
 
     @staticmethod
     def _import_library() -> ModuleType:
