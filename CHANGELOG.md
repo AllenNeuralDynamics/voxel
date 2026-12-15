@@ -55,7 +55,12 @@ The format follows https://keepachangelog.com/en/1.1.0/, and the versions follow
 
 - **TOPTICA iBeam smart laser:** Added serial power and emission control, with TTL gating on heads fitted with the pulse option.
 - **Oxxius L4cc/L6cc combiner:** LBX lasers with calibrated digital control, LCX lasers found by serial number, and
-  the LCX modulator through the combiner's `TTL<n>`/`AM<n>`/`PL<n>`. An LBX no longer takes `nominal_current_ma`.
+  the LCX modulator through the combiner's `TTL<n>`/`AM<n>`/`PL<n>`. An LBX's power is in mW at the laser head, as
+  the laser reads it, in every control mode, and an LBX no longer takes `nominal_current_ma`. `vxl-calibrate-lbx`
+  measures that reading against the current of each LBX in a rig file, as a table for its `current_calibration`.
+- **MPDS:** `vxl-calibrate-mpds` reads the line, the laser that feeds it and a power meter from a rig file, asks
+  whether the beam path is safe, and saves its readings and the line's `settings` in `calibrations/` next to the rig
+  file. It no longer takes a sweep file, `--example`, `--output` or `--fit`. It has not been run on hardware.
 - **Hamamatsu Camera:** Rewrote the driver with a new DCAM-API 4 binding, expanded readout and trigger controls,
   and dropped-frame reporting. Tested full-frame 8-, 12-, and 16-bit acquisition on an ORCA-Flash4.0 V3
   (C13440-20CU) over USB 3.

@@ -3369,7 +3369,7 @@ dependencies = [
     { name = "pyyaml" },
     { name = "rich" },
     { name = "vxl-core" },
-    { name = "vxlib" },
+    { name = "vxlib", extra = ["cli"] },
 ]
 
 [package.optional-dependencies]
@@ -3417,7 +3417,7 @@ requires-dist = [
     { name = "pyyaml", specifier = ">=6.0" },
     { name = "rich", specifier = ">=15.0.0" },
     { name = "vxl-core", editable = "core" },
-    { name = "vxlib", editable = "vxlib" },
+    { name = "vxlib", extras = ["cli"], editable = "vxlib" },
     { name = "ximea-python", marker = "extra == 'ximea-camera'", url = "https://github.com/adamkglaser/ximea-python/releases/download/v4.29.10/ximea_python-4.29.10-py3-none-any.whl" },
 ]
 provides-extras = ["thorlabs", "opto-icc", "opto-kummenberg", "pi-piezo", "thorlabs-power-meter", "mpds-calibration", "coherent-laser", "egrabber-camera", "ximea-camera"]

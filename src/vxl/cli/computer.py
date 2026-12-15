@@ -20,33 +20,33 @@ from pydantic import AfterValidator, TypeAdapter, ValidationError
 from rich_toolkit import RichToolkit
 from ruamel.yaml.error import YAMLError
 from vxl_core.errors import NotSetUpError
-from vxlib.kit import CommandError, toolkit
+from vxlib.cli import CommandError, toolkit
 from vxlib.schema import RandomId, error_message
 
 from vxl.settings import NodeAddress, VoxelSettings, check_node_address
-from vxlib import kit
+from vxlib import cli
 
 # === Its settings: voxel.yaml ===
 
 
-def parse_settings(text: str) -> tuple[VoxelSettings | None, list[kit.Issue]]:
+def parse_settings(text: str) -> tuple[VoxelSettings | None, list[cli.Issue]]:
     """The settings in a voxel.yaml text, or None and its problems."""
     try:
         return VoxelSettings.from_text(text), []
     except YAMLError as error:
         mark = getattr(error, "problem_mark", None)
         return None, [
-            kit.Issue([f"line {mark.line + 1}"] if mark else [], getattr(error, "problem", None) or str(error))
+            cli.Issue([f"line {mark.line + 1}"] if mark else [], getattr(error, "problem", None) or str(error))
         ]
     except ValidationError as error:
-        return None, [kit.Issue(list(e["loc"]), error_message(e), e["type"]) for e in error.errors()]
+        return None, [cli.Issue(list(e["loc"]), error_message(e), e["type"]) for e in error.errors()]
 
 
 def check_settings(ui: RichToolkit, text: str, name: Path | str) -> VoxelSettings | None:
     """The settings in a voxel.yaml text; None after it shows the problems."""
     found, problems = parse_settings(text)
     if found is None:
-        kit.problems(ui, name, problems)
+        cli.problems(ui, name, problems)
     return found
 
 
@@ -55,7 +55,7 @@ def settings_text() -> str:
     try:
         return VoxelSettings.text()
     except NotSetUpError as error:
-        raise CommandError(f"No voxel.yaml in {kit.called(error.home)}", error.HINT) from None
+        raise CommandError(f"No voxel.yaml in {cli.called(error.home)}", error.HINT) from None
 
 
 def settings() -> VoxelSettings:

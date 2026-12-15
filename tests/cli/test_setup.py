@@ -12,7 +12,7 @@ from vxlib.schema import new_id
 from vxl.cli import setup
 from vxl.settings import ComputerRole, LabSettings, VoxelSettings
 from vxl.web.uplink import JoinResponse
-from vxlib import kit
+from vxlib import cli
 
 from .support import vxl
 
@@ -67,7 +67,7 @@ def test_no_at_the_review_leaves_the_join_code_unused(
     home: Path, lab: tuple[str, list[str]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     code, joins = lab
-    monkeypatch.setattr(kit, "confirm", lambda *_args, **_kwargs: False)  # the person answers No to Write?
+    monkeypatch.setattr(cli, "confirm", lambda *_args, **_kwargs: False)  # the person answers No to Write?
     given = {
         "station": True,
         "lab": False,
@@ -82,7 +82,7 @@ def test_no_at_the_review_leaves_the_join_code_unused(
         "node_address": None,
     }
 
-    with kit.toolkit() as ui:
+    with cli.toolkit() as ui:
         setup.run(ui, True, given)
 
     assert joins == []

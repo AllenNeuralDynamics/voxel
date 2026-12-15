@@ -1,4 +1,4 @@
-"""`vxl`: the root command and --version, a `kit.App` that prints every error the vxl way. Each command lives in its
+"""`vxl`: the root command and --version, a `cli.App` that prints every error the vxl way. Each command lives in its
 own file with its own Typer app, as Typer's docs show: a group (`vxl setup …`) or a single command (`vxl check`).
 
 A command's file is imported only when that command runs (Click's "lazily loading subcommands"), so each file imports
@@ -8,9 +8,9 @@ import importlib
 from typing import Any, NoReturn
 
 import typer
-from vxlib.kit import Group
+from vxlib.cli import Group
 
-from vxlib import kit
+from vxlib import cli
 
 COMMANDS = {
     "setup": "vxl.cli.setup",
@@ -41,7 +41,7 @@ class Vxl(Group):
         return _loaded[cmd_name]
 
 
-app = kit.App(
+app = cli.App(
     "vxl",
     package="vxl",
     cls=Vxl,
@@ -55,7 +55,7 @@ app = kit.App(
 
 
 @app.callback()
-def root(ctx: typer.Context, _version: kit.Version = False) -> None:
+def root(ctx: typer.Context, _version: cli.Version = False) -> None:
     """Light sheet microscopy configuration, orchestration, and acquisition"""
     if ctx.invoked_subcommand is None:  # a bare vxl shows its help, as -h does
         typer.echo(ctx.get_help())

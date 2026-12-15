@@ -3,7 +3,7 @@ import asyncio
 import pytest
 from rigup.config import DeviceConfig
 from rigup.device import start_devices
-from vxl_drivers.lasers.oxxius.hub import OxxiusError, OxxiusHub
+from vxl_drivers.lasers.oxxius.hub import Cmd, OxxiusError, OxxiusHub, Query
 from vxl_drivers.lasers.oxxius.lbx import OxxiusLBXLaser
 from vxl_drivers.lasers.oxxius.lcx import OxxiusLCXLaser, OxxiusLCXModulator
 from vxlib.calibration import PolynomialCalibration
@@ -106,6 +106,51 @@ def test_lcx_power_answered_with_timeout_is_applied(combiner: Replies) -> None:
     laser.set_power(210.0)
 
     assert laser.power == 210.0
+
+
+@pytest.mark.parametrize(
+    ("setting", "echo", "readback"),
+    [("L6 CM 30", "CM=30.00", Query.CURRENT_SETPOINT), ("L6 ACC 1", "ACC=1", Query.CURRENT_CONTROL)],
+    ids=["number", "flag"],
+)
+def test_a_setting_the_laser_answers_late_still_reads_back(
+    combiner: Replies, setting: str, echo: str, readback: Query
+) -> None:
+    """An LBX whose emission was off for a second is busy for 110 ms after `L 1`: `L5 CM 0` got timeout10, and the
+    readback sent at once got the laser's late `CM=0.00` in place of its own reply, which stopped vxl-calibrate-lbx."""
+    hub = OxxiusHub("oxx", "COM9")
+    hub.set_emission("L6", True)
+    combiner.late[setting] = echo
+
+    if readback == Query.CURRENT_SETPOINT:
+        hub.set_number("L6", Cmd.CURRENT, readback, 30)
+    else:
+        hub.set_flag("L6", Cmd.CURRENT_CONTROL, readback, True)
+
+    assert hub.query("L6", readback) == setting.rsplit(" ", 1)[1]
+
+
+def test_a_query_the_laser_answers_late_is_asked_again(combiner: Replies) -> None:
+    """The laser's power, read just after `on()` from an LBX still busy turning on, got timeout10 and was refused."""
+    laser = lbx(OxxiusHub("oxx", "COM9"))
+    laser.on()
+    combiner.replies["L6 ?P"] = "0.5"
+    combiner.late["L6 ?P"] = "0.5"
+
+    assert laser.measured_power_mw == 0.5
+    assert combiner.commands[-2:] == ["L6 ?P", "L6 ?P"]
+
+
+@pytest.mark.parametrize("setpoint", ["5.0", "98.3", "190.0"])
+def test_an_lbx_is_left_alone_while_it_turns_on(combiner: Replies, setpoint: str) -> None:
+    """An LBX turning on is busy for 0.6 ms per mW of its setpoint. At 98.3 mW, `?SC` sent at once answered `.00` for
+    `0.00`, and its next readback `?`, which stopped vxl-calibrate-lbx."""
+    combiner.replies |= {"L6 ?SP": setpoint, "L6 ?SC": "26.00"}
+    hub = OxxiusHub("oxx", "COM9")
+
+    hub.set_emission("L6", True)
+
+    assert hub.number("L6", Query.CURRENT_SETPOINT) == 26
 
 
 def test_modulator_uses_the_combiners_inputs_for_its_slot(combiner: Replies) -> None:

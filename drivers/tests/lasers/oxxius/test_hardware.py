@@ -201,6 +201,35 @@ async def test_lbx_through_controllers(lbx: str) -> None:
         await controllers["oxx"].close()
 
 
+@emission
+@lbx_slot
+def test_lbx_answers_in_step_while_it_starts(lbx: str) -> None:
+    """Off for a second, an LBX is busy after `L 1` for about 0.6 ms per mW of its power setpoint, so at its full
+    setpoint the combiner answers its first command `timeout10`, then gives the late reply to the next command. At
+    0 % current the laser stays below its threshold."""
+    prefix = lbx
+    hub = _open()
+    try:
+        hub.set_emission(prefix, False)
+        hub.set_flag(prefix, Cmd.DIGITAL, Query.DIGITAL, False)
+        hub.set_flag(prefix, Cmd.ANALOG, Query.ANALOG, False)
+        hub.set_flag(prefix, Cmd.CURRENT_CONTROL, Query.CURRENT_CONTROL, True)
+        hub.set_number(prefix, Cmd.CURRENT, Query.CURRENT_SETPOINT, 0)
+        hub.set_number(prefix, Cmd.POWER, Query.POWER_SETPOINT, hub.number(prefix, Query.MAX_POWER))
+        for first in ("query", "setting"):
+            sleep(1.5)
+            hub.set_emission(prefix, True)
+            if first == "query":
+                assert hub.number(prefix, Query.POWER) < 1
+            else:
+                hub.set_number(prefix, Cmd.CURRENT, Query.CURRENT_SETPOINT, 0)
+            assert hub.flag(prefix, Query.CURRENT_CONTROL)
+            hub.set_emission(prefix, False)
+    finally:
+        hub.set_emission(prefix, False)
+        hub.dispose()
+
+
 @pytest.fixture(scope="module")
 def cap_mw() -> float:
     cap = float(os.environ.get("OXXIUS_MAX_TEST_MW", "5"))

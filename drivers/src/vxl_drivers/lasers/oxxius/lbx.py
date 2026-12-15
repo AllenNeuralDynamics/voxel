@@ -16,10 +16,12 @@ from vxl_drivers.lasers.oxxius.hub import Cmd, OxxiusError, OxxiusHub, Query
 
 
 class OxxiusLBXLaser(Laser):
-    """One LBX slot of an Oxxius combiner, with its power in mW. :meth:`on` waits out the startup delay.
+    """One LBX slot of an Oxxius combiner, with its power in mW at the laser head, as the laser reads it. :meth:`on`
+    waits out the startup delay.
 
-    In software and analog control the laser holds its power. In digital control it holds a current, in percent of
-    its nominal current, and ``current_calibration`` turns a power into that current. The laser changes its control
+    In software and analog control the laser holds that reading. In digital control it holds a current, in percent of
+    its nominal current, and ``current_calibration`` turns a power into that current. `vxl-calibrate-lbx` measures it
+    from the laser's reading, so a power gives the same light in every control mode. The laser changes its control
     mode only while it is off, so a change while it is on turns it off, changes the mode, and turns it on again. It
     does not do mixed control."""
 
@@ -39,7 +41,7 @@ class OxxiusLBXLaser(Laser):
         if not all(isfinite(v) for v in (wavelength, startup_delay_s)) or wavelength <= 0 or startup_delay_s < 0:
             raise ValueError("wavelength must be positive and startup delay nonnegative")
         self._calibration = calibration_adapter.validate_python(current_calibration)
-        self._minimum, self._maximum = _calibration_limits(self._calibration)
+        self._minimum, self._maximum = calibration_limits(self._calibration)
         self._wavelength = wavelength
         self._startup_delay_s = startup_delay_s
         self._enabled_at: float | None = None
@@ -202,8 +204,9 @@ class OxxiusLBXLaser(Laser):
             raise RuntimeError("LBX laser is closed")
 
 
-def _calibration_limits(mapping: CalibrationModel) -> tuple[float, float]:
-    """Require an increasing, unambiguous response over a representable current interval."""
+def calibration_limits(mapping: CalibrationModel) -> tuple[float, float]:
+    """The power at each end of a ``current_calibration``'s domain. Requires an increasing, unambiguous response over
+    a representable current interval, as the laser does when it is built."""
     lower, upper = mapping.domain
     if not 0 <= lower < upper <= 100:
         raise ValueError("Current calibration domain must lie in 0..100 percent")

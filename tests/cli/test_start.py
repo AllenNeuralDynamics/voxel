@@ -8,7 +8,7 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
-from vxlib.kit import toolkit
+from vxlib.cli import toolkit
 
 import vxl.cli.start as start_module
 from vxl.cli.start import ChildProcess, Start

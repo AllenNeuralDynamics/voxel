@@ -31,11 +31,11 @@ from rigup.config import DeviceConfig, RigConfig
 from rigup.device import DeviceController, start_devices
 from vxl_core.files import load_yaml
 from vxl_core.machine import cache_dir
+from vxlib.cli import BLUE, GRAY, CommandError, grid, out, yaml_text
 from vxlib.issues import Problem, describe_chain, error_chain
-from vxlib.kit import BLUE, GRAY, CommandError, grid, out, yaml_text
 
 from vxl.cli.logging import configure_logging
-from vxlib import kit
+from vxlib import cli
 
 if TYPE_CHECKING:
     import rigup.device
@@ -372,7 +372,7 @@ def python_shell(ui: RichToolkit, configs: dict[str, DeviceConfig], title: str, 
                 detail=f'Run rig.devices["{left_out[0]}"] to use {"it" if one else "them"}',
             )
         ui.print(
-            f"{kit.count(len(rig.devices), 'device')}, opened on first use",
+            f"{cli.count(len(rig.devices), 'device')}, opened on first use",
             mark="info",
             detail="Run rig to see them and the tools",
         )
@@ -451,13 +451,13 @@ def try_devices(ui: RichToolkit, rig: Path, opening: list[str], command: str) ->
     `command` is how the person named the rig, for the hint after a device name that is not in it."""
 
     try:
-        with ui.progress(f"Reading {kit.called(rig)}…", transient=True):
+        with ui.progress(f"Reading {cli.called(rig)}…", transient=True):
             configs = load_configs(rig)
     except (OSError, ValueError) as error:
         ui.print(str(error), mark="error", cause=error_chain(error)[1:])
         return False
     if unknown := [d for d in opening if d not in configs]:
-        raise CommandError(f"No device {', '.join(unknown)} in {kit.called(rig)}", f"Run {command} to choose one")
+        raise CommandError(f"No device {', '.join(unknown)} in {cli.called(rig)}", f"Run {command} to choose one")
     folder = rig.parent.name  # an instrument's rig.yaml is in its NAME.voxel folder; a loose file goes by its name
     title = folder.removesuffix(".voxel") if folder.endswith(".voxel") else rig.stem
     python_shell(ui, configs, title, opening)

@@ -11,6 +11,18 @@ What the hardware answers, from an L6cc (firmware 1.0.54) with LBX lasers (3.2.3
 - An LCX answers ``INF?`` with ``Bad Command``, so it is found by ``?HID``, which gives its serial number.
 - An LCX answers a power command with ``timeout10`` even when it applies it. A reply therefore never confirms a
   setting: every setter reads the value back.
+- The combiner answers ``L`` and ``?L`` itself, within 1 ms; it passes the other commands to the laser.
+- An LBX whose emission has been off for a second is busy after ``L 1`` for about 0.6 ms per mW of its power setpoint,
+  in current control too: 4 ms at 5 mW, 32 at 50, 60 at 100, 110 at 190 (LBX-488-200, 4 of 4 each). A command sent
+  then waits, and one that would wait over 87 ms is answered ``timeout10``, query or setting alike. The laser still
+  applies a setting answered that way.
+- A command sent as soon as ``L 1`` is answered can also get a reply cut short or garbled, which may still read as a
+  number: ``.00``, ``00`` or ``0`` for ``0.00``, or ``????``. That happened in 23 of 48 starts at setpoints of 98 to
+  98.5 mW, and in none of 70 at 97, 99, 100 or other setpoints from 30 to 121 mW, nor in 50 at 98.3 mW once 5 to 50
+  ms had passed. So before ``L 1`` the hub reads the setpoint, and after it sends nothing until the laser is ready.
+- After a ``timeout10`` the laser's own reply still comes, up to 25 ms later. The combiner gives it in place of the
+  reply to a command sent before then, and drops it after. So the hub sends nothing for ``_LATE_S`` after a
+  ``timeout10``, then asks a query again; a setting is left to its readback.
 - ``CM`` and ``?SC`` both use percent of the nominal current, up to 125 %.
 """
 
@@ -33,6 +45,13 @@ from vxl_drivers.serial import SerialTransport
 type Family = Literal["LBX", "LCX"]
 
 _PREFIX = re.compile(r"L[1-6]")
+_LATE_S = 0.1
+"""How long the hub sends nothing after a ``timeout10``, for the laser's late reply to arrive and be dropped: it came
+up to 25 ms after the ``timeout10``, and a command sent 50 ms after it got its own reply."""
+_STARTING_S = (0.01, 0.0007)
+"""How long the hub sends an LBX nothing after ``L 1``: 10 ms, and 0.7 ms per mW of its power setpoint. That is over
+its busy time by at least 15 %. Waiting 150 ms, the first reply came within 17 ms and whole at every setpoint from 5 to
+200 mW, 10 of 10 each."""
 _REFUSALS = ("????", "bad command", "bad query", "not authorized")
 _ABSENT = "not authorized"
 
@@ -205,7 +224,13 @@ class OxxiusHub(Device, kind="generic"):
         return self.flag(prefix, Query.EMISSION)
 
     def set_emission(self, prefix: str, on: bool) -> None:
-        self.set_flag(prefix, Cmd.EMISSION, Query.EMISSION, on)
+        """Turn emission on or off. An LBX is busy as it turns on, so the port stays held until it is ready."""
+        with self._transaction():
+            starting = on and self._slots.get(prefix) is not None and self._slots[prefix].family == "LBX"
+            setpoint = self.number(prefix, Query.POWER_SETPOINT) if starting else 0.0
+            self.set_flag(prefix, Cmd.EMISSION, Query.EMISSION, on)
+            if starting:
+                sleep(_STARTING_S[0] + _STARTING_S[1] * setpoint)
 
     # -- the combiner's modulator of a slot ---------------------------------------------------------------------------
 
@@ -277,15 +302,31 @@ class OxxiusHub(Device, kind="generic"):
                 self._faulted = True
                 raise OxxiusError(f"no whole reply to {message!r} from {self._port}: {reply!r}")
             try:
-                return reply[:-2].decode("ascii").strip()
+                text = reply[:-2].decode("ascii").strip()
             except UnicodeError:
                 self._faulted = True
                 raise OxxiusError(f"{message!r} answered {reply!r}") from None
+            if _timed_out(text):
+                self._let_late_reply_pass(message)
+            return text
+
+    def _let_late_reply_pass(self, message: str) -> None:
+        """Send nothing for `_LATE_S` after a ``timeout10``, so the laser's late reply is not taken for the next one."""
+        try:
+            dropped = self._transport.drain_input(quiet_s=_LATE_S)
+        except SerialException as error:
+            self._faulted = True
+            raise OxxiusError(f"The exchange of {message!r} on {self._port} failed.") from error
+        if dropped:
+            self.log.debug("dropped %d bytes that came after %r timed out", dropped, message)
 
     def _ask(self, message: str) -> str:
-        """Send a query and return its value; a refusal or a missing value raises."""
-        reply = self._exchange(message)
-        if _refused(reply) or reply.casefold().startswith("timeout"):
+        """Send a query and return its value, asking once more after a ``timeout10``. A refusal raises."""
+        with self._transaction():
+            reply = self._exchange(message)
+            if _timed_out(reply):
+                reply = self._exchange(message)
+        if _refused(reply) or _timed_out(reply):
             raise OxxiusError(f"{message!r} was refused: {reply!r}")
         return reply
 
@@ -330,6 +371,10 @@ class OxxiusHub(Device, kind="generic"):
 
 def _refused(reply: str) -> bool:
     return not reply or reply.casefold() in _REFUSALS or reply.upper().startswith("ERR")
+
+
+def _timed_out(reply: str) -> bool:
+    return reply.casefold().startswith("timeout")
 
 
 def _checked(prefix: str) -> str:

@@ -1,5 +1,5 @@
-"""Voxel's CLI kit: the look of every command, questions and flags, showing files and values, and the edit loop.
-`vxl` and the drivers' tools are built on it. It needs the `cli` extra: ``vxlib[cli]``.
+"""Voxel's command line: the look of every command, questions and flags, showing files and values, and the edit
+loop. `vxl` and the drivers' tools are built on it. It needs the `cli` extra: ``vxlib[cli]``.
 
 It knows nothing about Voxel's files or instruments: the programs built on it do. It sits on Typer and rich-toolkit
 and adds what a CLI needs and they do not give.
@@ -10,8 +10,8 @@ The style of every vxl command, and the toolkit that uses it.
 `render_context_enter`), message lines with a mark, and the Vite+ look for questions. A question shows a blue angle
 mark while it is open and a gray ◇ with the answer when done; a note goes right under it. Options show ● under the
 cursor and ○ on the rest; a description shows only under the cursor. Boxes show ■ when checked and □ when not.
-Errors get a yellow ▲, Ctrl+C a red ■. A wait shows a blue spinner in place of the mark. `Group` and `Command` print
---help in the same style, the way Click formats help: by overriding `format_help`.
+Errors get a yellow ▲, Ctrl+C a red ■. A wait shows a blue spinner in place of the mark, and a long one a bar under
+it. `Group` and `Command` print --help in the same style, the way Click formats help: by overriding `format_help`.
 
 `App` is a program: a Typer app with those --help pages, -h, and a title and a version for the mark. `App.run()` ends
 every error and Ctrl+C the vxl way, and `Version` adds --version. A driver's tool is 1 `App` of 1 command, with
@@ -47,7 +47,7 @@ import shlex
 import subprocess
 import sys
 import tempfile
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Collection, Generator, Sequence
 from dataclasses import dataclass
 from enum import Enum
 from importlib.metadata import version
@@ -60,7 +60,8 @@ import rich_toolkit.styles.base as toolkit_style
 import typer
 import typer.core
 from pydantic import AfterValidator, TypeAdapter, ValidationError
-from rich.console import Console, RenderableType
+from rich.cells import cell_len
+from rich.console import Console, ConsoleOptions, RenderableType
 from rich.padding import Padding
 from rich.panel import Panel
 from rich.syntax import Syntax
@@ -254,7 +255,9 @@ class Style(BaseStyle):
     ) -> RenderableType:
         """`with ui.progress("Checking instruments…", transient=True):` while something takes time. The spinner turns
         into a green ◆ when done, or a red ■ after `set_error`; `transient=True` takes the line away when done. With
-        `inline_logs=True`, each `log()` line shows in gray under the title."""
+        `inline_logs=True`, each `log()` line shows in gray under the title. Metadata: `bar`, a function the style
+        calls each time it draws, for how far along the wait is (0 to 1) and the words after the bar, and `detail`, a
+        hint under it all, as `print` gives."""
         if element.is_error:
             marker = (self.symbol("■", fallback="x") + " ", "red")
         elif done:
@@ -267,6 +270,11 @@ class Style(BaseStyle):
         lines: list[RenderableType] = [Text.assemble(marker, message)]
         if element.logs:
             lines += [Text.assemble("  ", (str(log.text), GRAY)) for log in element.logs]
+        bar: Callable[[], tuple[float, str]] | None = element.metadata.get("bar")
+        if bar is not None:
+            lines.append(_Bar(bar, (self.symbol("━", fallback="#"), self.symbol("─", fallback="-"))))
+        if detail := element.metadata.get("detail"):
+            lines.append(Text.assemble("  ", hint(detail), style=GRAY))
         return rich.console.Group(*lines)
 
     @override
@@ -340,6 +348,26 @@ def hint(words: str) -> Text:
     for match in RUN.finditer(words):
         text.stylize("bold", *match.span(1))
     return text
+
+
+@dataclass(frozen=True)
+class _Bar:
+    """A progress's bar, as wide as the line leaves it after the words, then the words. With under 10 columns left,
+    the words alone. It asks `how_far` each time it is drawn, so it follows the window and the time. The last column
+    stays empty: a terminal takes a line that fills it as wrapped, and shows the next line after it."""
+
+    how_far: Callable[[], tuple[float, str]]
+    cells: tuple[str, str]
+    """What fills the bar so far, and the rest of it."""
+
+    def __rich_console__(self, console: Console, options: ConsoleOptions) -> Generator[Text]:
+        fraction, words = self.how_far()
+        width = options.max_width - cell_len(words) - 5
+        if width < 10:
+            yield Text("  " + words)
+            return
+        filled = round(width * min(max(fraction, 0), 1))
+        yield Text.assemble("  ", (self.cells[0] * filled, BLUE), (self.cells[1] * (width - filled), GRAY), "  ", words)
 
 
 def grid(*styles: str, headings: tuple[str, ...] | None = None) -> Table:
@@ -503,7 +531,7 @@ class App(typer.Typer):
     def command(
         self, name: str | None = None, *, cls: type[typer.core.TyperCommand] | None = None, **settings: Any
     ) -> Callable[[CommandFunctionType], CommandFunctionType]:
-        """A command, with the kit's --help unless `cls` says otherwise."""
+        """A command, with Voxel's --help unless `cls` says otherwise."""
         return super().command(name, cls=cls or Command, **settings)
 
     def run(self) -> NoReturn:

@@ -4,13 +4,13 @@ from pathlib import Path
 from typing import Any
 
 import typer
+from vxlib.cli import GRAY, Command, Json, grid, toolkit
 from vxlib.issues import Level
-from vxlib.kit import GRAY, Command, Json, grid, toolkit
 
 from vxl.cli import computer
 from vxl.cli.instrument import check_instrument, instrument_folder, instrument_names
 from vxl.settings import ComputerRole, LabSettings, VoxelSettings
-from vxlib import kit
+from vxlib import cli
 
 app = typer.Typer(add_completion=False)  # vxl itself has the completion options
 
@@ -70,12 +70,12 @@ def level(problem: Any) -> str:
 def show(ui: Any, settings: Any, targets: list[tuple[Path, bool, list[Any]]]) -> None:
     (path, _, found), *instruments = targets
     if settings is None:
-        kit.problems(ui, path, found)
+        cli.problems(ui, path, found)
         return
     if found:
-        kit.problems(ui, path, found, warnings=True)
+        cli.problems(ui, path, found, warnings=True)
     else:
-        ui.print(f"{kit.called(path)} is fine", mark="done")
+        ui.print(f"{cli.called(path)} is fine", mark="done")
     rows = grid(GRAY, "")
     rows.add_row("Runs", runs(settings))
     if settings.station:
@@ -84,12 +84,12 @@ def show(ui: Any, settings: Any, targets: list[tuple[Path, bool, list[Any]]]) ->
         rows.add_row("Lab", settings.lab.name)
     elif settings.lab is not None:
         rows.add_row("Lab", settings.lab)
-    kit.indented(ui, rows)
+    cli.indented(ui, rows)
     if settings.station and not instruments:
         ui.print("No instruments yet.", mark="info", detail="Run vxl instrument add to add one")
     for folder, ok, problems in instruments:
         if problems:
-            kit.problems(ui, folder.stem, problems, warnings=ok)
+            cli.problems(ui, folder.stem, problems, warnings=ok)
         else:
             ui.print(f"{folder.stem} is valid", mark="done")
 

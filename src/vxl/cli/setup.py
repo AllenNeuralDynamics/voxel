@@ -21,7 +21,7 @@ from rich_toolkit import RichToolkit
 from ruamel.yaml import YAML
 from vxl_core.files import atomic_write
 from vxl_core.machine import voxel_home
-from vxlib.kit import (
+from vxlib.cli import (
     GRAY,
     Command,
     CommandError,
@@ -49,7 +49,7 @@ from vxl.cli.computer import ComputerId, Ident
 from vxl.lab import lab_folder
 from vxl.settings import ComputerRole, LabSettings, VoxelSettings, instruments_dir
 from vxl.web.uplink import JoinRequest, JoinResponse, join_path
-from vxlib import kit
+from vxlib import cli
 
 app = typer.Typer(
     add_completion=False,  # vxl itself has the completion options
@@ -201,16 +201,16 @@ def edit_file(ui: RichToolkit, person: bool) -> None:
     old = path.read_text()
 
     def show_changes(texts: dict[str, str]) -> None:
-        kit.diff(ui, old, texts["voxel.yaml"])
+        cli.diff(ui, old, texts["voxel.yaml"])
         ui.print_line()
 
     def check(_root: Path, texts: dict[str, str]) -> bool:
         return computer.check_settings(ui, texts["voxel.yaml"], "The edit") is not None
 
-    if (result := kit.edit(ui, person, {"voxel.yaml": old}, "", check, show_changes, path)) is None:
+    if (result := cli.edit(ui, person, {"voxel.yaml": old}, "", check, show_changes, path)) is None:
         return
     atomic_write(path, result["voxel.yaml"])
-    ui.print(f"Saved {kit.called(path)}", mark="done")
+    ui.print(f"Saved {cli.called(path)}", mark="done")
     if nodes := VoxelSettings.from_text(result["voxel.yaml"]).nodes:
         ui.print_line()
         warn_hosts(ui, [entry.address for entry in nodes.values()])
@@ -243,7 +243,7 @@ def run(ui: RichToolkit, person: bool, given: dict[str, Any]) -> None:
         form.answers["lab_token"] = join_lab(ui, code, station_id, form.answers["station_name"])
     steps = write(ui, form.answers, new, base)
     ui.print_line()
-    kit.next_lines(ui, steps | {"vxl start": "start what voxel.yaml says"})
+    cli.next_lines(ui, steps | {"vxl start": "start what voxel.yaml says"})
 
 
 def read_settings() -> VoxelSettings | None:
@@ -252,7 +252,7 @@ def read_settings() -> VoxelSettings | None:
         return None
     settings = computer.settings()
     if not settings.roles:
-        raise CommandError(f"{kit.called(VoxelSettings.path())} runs nothing", "Run vxl setup edit to change it")
+        raise CommandError(f"{cli.called(VoxelSettings.path())} runs nothing", "Run vxl setup edit to change it")
     return settings
 
 
@@ -262,7 +262,7 @@ def from_file(settings: VoxelSettings) -> dict[str, Any]:
 
     def written(key: str, value: Path) -> str:
         """A folder as the file writes it, such as ~/voxel/store; the default folder when the file gives none."""
-        return str(machine.get(key) or kit.short(value))
+        return str(machine.get(key) or cli.short(value))
 
     return {
         "roles": settings.roles,
@@ -342,8 +342,8 @@ def wants(given: dict[str, Any], role: ComputerRole) -> bool | None:
 
 
 def machine(form: Form) -> None:
-    form.text(MACHINE_STORE, kit.short(voxel_home() / "store"))
-    form.text(MACHINE_SCRATCH, kit.short(voxel_home() / "scratch"))
+    form.text(MACHINE_STORE, cli.short(voxel_home() / "store"))
+    form.text(MACHINE_SCRATCH, cli.short(voxel_home() / "scratch"))
 
 
 def join_or_stay(form: Form) -> None:
@@ -424,12 +424,12 @@ def ask_nodes(form: Form, node_flags: list[tuple[str, str]]) -> None:
         if not form.yes(f"keep {name}", f"Keep {name}?", True):
             continue
         others = found | dict(before[index + 1 :])
-        node = form.input("Node id", name, kit.fresh(Ident, others), flag, note=RIG_NOTE)
+        node = form.input("Node id", name, cli.fresh(Ident, others), flag, note=RIG_NOTE)
         port = str(computer.port_of(address))
         found[node] = form.input("Port", port, computer.node_port(computer.ip_of(address), others), flag)
     for name, address in node_flags:  # a flag adds a node, or changes the one with its id
         found.pop(name, None)
-        found[checked(flag, kit.fresh(Ident, found), name)] = checked(flag, computer.node_address(found), address)
+        found[checked(flag, cli.fresh(Ident, found), name)] = checked(flag, computer.node_address(found), address)
     warn_hosts(form.ui, [address for _, address in node_flags])
     if not found and not form.person:
         raise MissingFlagError(f"{flag} ID=ADDRESS: a node computer needs at least 1 node")
@@ -440,7 +440,7 @@ def ask_nodes(form: Form, node_flags: list[tuple[str, str]]) -> None:
             ip = network(form)
         while not computer.port_free(port) or computer.port_user(port, found):
             port += 1
-        node = form.input("Node id", None, kit.fresh(Ident, found), flag, note=RIG_NOTE)
+        node = form.input("Node id", None, cli.fresh(Ident, found), flag, note=RIG_NOTE)
         found[node] = form.input("Port", str(port), computer.node_port(ip, found), flag)
     form.answers["nodes"] = found
 
@@ -493,7 +493,7 @@ def stops(role: ComputerRole) -> tuple[str, str | None]:
     """The warning when this computer stops running `role`, and where its files stay, when it has some."""
     kept = {ComputerRole.STATION: ("instruments", instruments_dir()), ComputerRole.LAB: ("records", lab_folder())}
     files, folder = kept.get(role, ("", None))
-    detail = f"Its {files} stay in {kit.called(folder)}" if folder and folder.exists() else None
+    detail = f"Its {files} stay in {cli.called(folder)}" if folder and folder.exists() else None
     return f"This computer stops running its {role}.", detail
 
 
@@ -502,9 +502,9 @@ def preview(form: Form, old: str, new: str, base: dict[str, Any]) -> None:
     role the computer stops running, and notes on new folders."""
     ui, a = form.ui, form.answers
     if old:
-        kit.diff(ui, old, new)
+        cli.diff(ui, old, new)
     else:
-        kit.yaml(ui, new)  # a first run: every line is new
+        cli.yaml(ui, new)  # a first run: every line is new
     ui.print_line()
     notes = 0
     for role in ComputerRole:
@@ -531,7 +531,7 @@ def write(ui: RichToolkit, a: dict[str, Any], new: str, base: dict[str, Any]) ->
     path = VoxelSettings.path()
     voxel_home().mkdir(parents=True, exist_ok=True)
     atomic_write(path, new)
-    ui.print(f"{'Saved' if base else 'Wrote'} {kit.called(path)}", mark="done")
+    ui.print(f"{'Saved' if base else 'Wrote'} {cli.called(path)}", mark="done")
     for folder in dict.fromkeys((a["machine_store"], a["machine_scratch"])) if "machine_store" in a else []:
         folder_path = Path(folder).expanduser()
         if not folder_path.exists():
@@ -560,7 +560,7 @@ def write_token(ui: RichToolkit, token: str) -> None:
     lines = path.read_text().splitlines() if path.exists() else []
     kept = [line for line in lines if not line.startswith(f"{LAB_ENV_NAME}=")]
     atomic_write(path, "\n".join([*kept, f"{LAB_ENV_NAME}={token}"]) + "\n")
-    ui.print(f"Saved the lab's token in {kit.called(path)}", mark="done")
+    ui.print(f"Saved the lab's token in {cli.called(path)}", mark="done")
 
 
 def warn_hosts(ui: RichToolkit, addresses: Collection[str]) -> None:
@@ -578,5 +578,5 @@ def rig_lines(ui: RichToolkit, nodes: dict[str, str]) -> None:
     """The nodes as the instrument's rig.yaml must name them."""
     rig = "nodes:\n" + "".join(f"  {n}:\n    address: {addr}\n" for n, addr in nodes.items())
     ui.print(Text("  Put the same addresses in the instrument's rig.yaml:"))
-    body = Syntax(rig.rstrip(), "yaml", theme=kit.YAML_THEME, background_color="default")
-    kit.indented(ui, Panel(body, title="rig.yaml", title_align="left", border_style=GRAY, expand=False))
+    body = Syntax(rig.rstrip(), "yaml", theme=cli.YAML_THEME, background_color="default")
+    cli.indented(ui, Panel(body, title="rig.yaml", title_align="left", border_style=GRAY, expand=False))

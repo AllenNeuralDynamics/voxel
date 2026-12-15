@@ -6,9 +6,9 @@ from pathlib import Path
 import pytest
 import rich_toolkit.utils.colors
 from rich_toolkit import RichToolkit
-from vxlib.kit import Style, toolkit
+from vxlib.cli import Style, toolkit
 
-from vxlib import kit
+from vxlib import cli
 
 from .support import vxl
 
@@ -18,9 +18,9 @@ VERSION = version("vxl")
 @pytest.fixture
 def program(monkeypatch: pytest.MonkeyPatch) -> None:
     """The command the person ran. No logo blocks: whether they show depends on the console's encoding."""
-    monkeypatch.setattr(kit, "LOGO", ())
-    monkeypatch.setattr(kit.MARK, "title", "Devices")
-    monkeypatch.setattr(kit.MARK, "version", VERSION)
+    monkeypatch.setattr(cli, "LOGO", ())
+    monkeypatch.setattr(cli.MARK, "title", "Devices")
+    monkeypatch.setattr(cli.MARK, "version", VERSION)
 
 
 def header(ui: RichToolkit) -> str:

@@ -11,7 +11,7 @@ from typing import Annotated, Any, Literal, get_args
 import typer
 from rich_toolkit import RichToolkit
 from vxl_core.files import atomic_write, load_yaml
-from vxlib.kit import (
+from vxlib.cli import (
     GRAY,
     Command,
     CommandError,

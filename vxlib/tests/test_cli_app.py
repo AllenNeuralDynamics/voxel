@@ -1,4 +1,4 @@
-"""kit.App: a program built on the kit gets its help pages, -h, --version and a header with its title, and ends errors
+"""cli.App: a program built on the cli gets its help pages, -h, --version and a header with its title, and ends errors
 and Ctrl+C the way vxl does."""
 
 import sys
@@ -6,19 +6,19 @@ from importlib.metadata import version
 
 import pytest
 
-from vxlib import kit
+from vxlib import cli
 
 VERSION = version("vxlib")
 
 
 def ran(
-    app: kit.App, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], *args: str
+    app: cli.App, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], *args: str
 ) -> tuple[int, str]:
     """Run ``app`` as its program with ``args``: its exit code, and what it printed."""
     monkeypatch.setattr(sys, "argv", [app.prog, *args])
-    monkeypatch.setattr(kit, "LOGO", ())  # whether the blocks show depends on the console's encoding
-    monkeypatch.setattr(kit.MARK, "title", None)
-    monkeypatch.setattr(kit.MARK, "version", "")  # App.run sets both
+    monkeypatch.setattr(cli, "LOGO", ())  # whether the blocks show depends on the console's encoding
+    monkeypatch.setattr(cli.MARK, "title", None)
+    monkeypatch.setattr(cli.MARK, "version", "")  # App.run sets both
     with pytest.raises(SystemExit) as stop:
         app.run()
     out, err = capsys.readouterr()
@@ -26,16 +26,16 @@ def ran(
     return stop.value.code, out + err
 
 
-def calibrate_x() -> kit.App:
+def calibrate_x() -> cli.App:
     """A program of 1 command, as a driver's tool is."""
-    app = kit.App("calibrate-x", package="vxlib", title="Calibrate X")
+    app = cli.App("calibrate-x", package="vxlib", title="Calibrate X")
 
     @app.command()
-    def calibrate(fail: bool = False, interrupt: bool = False, _version: kit.Version = False) -> None:
+    def calibrate(fail: bool = False, interrupt: bool = False, _version: cli.Version = False) -> None:
         """Measure X."""
-        with kit.toolkit(logo=True) as ui:
+        with cli.toolkit(logo=True) as ui:
             if fail:
-                raise kit.CommandError("No laser 'l9' in bench.yaml", "Run calibrate-x bench.yaml to choose one")
+                raise cli.CommandError("No laser 'l9' in bench.yaml", "Run calibrate-x bench.yaml to choose one")
             if interrupt:
                 raise KeyboardInterrupt
             ui.print("Measured.", mark="done")
@@ -97,11 +97,11 @@ def test_ctrl_c_cancels(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureF
 def test_a_program_of_commands_titles_the_header_with_the_command_run(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    app = kit.App("tool", package="vxlib")
+    app = cli.App("tool", package="vxlib")
 
     @app.command()
     def first() -> None:
-        with kit.toolkit(logo=True):
+        with cli.toolkit(logo=True):
             pass
 
     @app.command()

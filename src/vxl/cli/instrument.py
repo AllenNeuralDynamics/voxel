@@ -16,7 +16,7 @@ from ruamel.yaml import YAML
 from vxl_core.errors import RejectedError
 from vxl_core.files import atomic_write, load_yaml
 from vxl_core.instrument.folder import InstrumentFolder
-from vxlib.kit import (
+from vxlib.cli import (
     GRAY,
     Command,
     CommandError,
@@ -44,7 +44,7 @@ from vxl.cli import computer
 from vxl.cli.computer import Ident
 from vxl.cli.console import try_devices
 from vxl.settings import instruments_dir
-from vxlib import kit
+from vxlib import cli
 
 
 class Templates:
@@ -217,7 +217,7 @@ def instrument(ctx: typer.Context, json: Json = False, no_input: NoInput = False
     with toolkit() as ui:
         if not instrument_names():
             ui.print(
-                f"No instruments in {kit.called(instruments_dir())}",
+                f"No instruments in {cli.called(instruments_dir())}",
                 mark="info",
                 detail="Run vxl instrument add to add one",
             )
@@ -381,7 +381,7 @@ def shown_files(name: str) -> dict[str, str]:
 
 
 def status(found: int) -> str:
-    return "valid" if not found else kit.count(found, "problem")
+    return "valid" if not found else cli.count(found, "problem")
 
 
 def counts(ui: RichToolkit) -> dict[str, int]:
@@ -430,13 +430,13 @@ def add_instrument(ui: RichToolkit, person: bool, given: dict[str, Any]) -> None
     first = "vxl_spim/z-step" if "vxl_spim/z-step" in shipped else options[0][0]
 
     def ask(form: Form) -> tuple[Path, tuple[str, dict[str, Any], str]]:
-        chosen = form.text(NAME, kind=kit.fresh(Ident, taken))
+        chosen = form.text(NAME, kind=cli.fresh(Ident, taken))
         start_from = start or form.choose("from", FROM.label, options, first)
         template, label = source(start_from)
         rows = grid(GRAY, "")
         for file in FILES:
             rows.add_row(file, f"from {label}")
-        kit.indented(ui, rows, left=4)
+        cli.indented(ui, rows, left=4)
         ui.print_line()
         return instrument_folder(chosen), (chosen, template, label)
 
@@ -455,7 +455,7 @@ def add_instrument(ui: RichToolkit, person: bool, given: dict[str, Any]) -> None
 
 def show_file(name: str, file: str) -> None:
     path = instrument_folder(name) / file
-    kit.page([(path, "", path.read_text())])
+    cli.page([(path, "", path.read_text())])
 
 
 def which_file(ui: RichToolkit, person: bool, question: Question, given: str | None, offered: dict[str, str]) -> str:
@@ -479,18 +479,18 @@ def edit_instrument(ui: RichToolkit, person: bool, name: str, file: str) -> None
         with ui.progress(f"Checking {folder.name}…", transient=True):
             ok, found = check_instrument(root)
         if not ok:
-            kit.problems(ui, "The edit", found)
+            cli.problems(ui, "The edit", found)
         return ok
 
     def show_changes(texts: dict[str, str]) -> None:
-        ui.print(kit.path_text(folder / file))
-        kit.diff(ui, before, texts[file], context=2)
+        ui.print(cli.path_text(folder / file))
+        cli.diff(ui, before, texts[file], context=2)
         ui.print_line()
 
-    if (result := kit.edit(ui, person, {file: before}, folder.name, check, show_changes, folder / file)) is None:
+    if (result := cli.edit(ui, person, {file: before}, folder.name, check, show_changes, folder / file)) is None:
         return
     atomic_write(folder / file, result[file])
-    ui.print(f"Saved {kit.called(folder / file)}", mark="done")
+    ui.print(f"Saved {cli.called(folder / file)}", mark="done")
     for problem in check_instrument(folder)[1]:
         ui.print(problem.msg, mark="warn")
 
@@ -499,7 +499,7 @@ def remove_instrument(ui: RichToolkit, name: str, person: bool, yes: bool) -> No
     folder = instrument_folder(name)
     if not yes and not person:
         raise MissingFlagError("--yes")
-    if not yes and not confirm(ui, f"Remove {name}?", False, f"deletes {kit.called(folder)}"):
+    if not yes and not confirm(ui, f"Remove {name}?", False, f"deletes {cli.called(folder)}"):
         ui.print("Nothing removed.", mark="info")
         return
     shutil.rmtree(folder)

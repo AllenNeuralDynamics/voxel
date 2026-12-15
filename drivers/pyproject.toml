@@ -9,7 +9,7 @@ authors = [
 requires-python = ">=3.13"
 dependencies = [
     "vxl-core",
-    "vxlib",
+    "vxlib[cli]",
     "numpy>=2.3.4",
     "pyserial>=3.5",
     "pydantic>=2.11.9",
@@ -18,7 +18,8 @@ dependencies = [
 ]
 
 [project.scripts]
-vxl-calibrate-mpds = "vxl_drivers.modulators.mpds.cli:main"
+vxl-calibrate-lbx = "vxl_drivers.lasers.oxxius.calibrate:app.run"
+vxl-calibrate-mpds = "vxl_drivers.modulators.mpds.calibrate:app.run"
 
 [project.optional-dependencies]
 # Optomechanics drivers

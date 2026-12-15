@@ -20,7 +20,7 @@ import typer
 from rich.padding import Padding
 from rich_toolkit import RichToolkit
 from vxl_core.machine import load_voxel_env, voxel_home
-from vxlib.kit import GRAY, Command, CommandError, grid, toolkit
+from vxlib.cli import GRAY, Command, CommandError, grid, toolkit
 
 from vxl.cli import computer
 from vxl.cli.instrument import check_instrument, instrument_folder, instrument_names
@@ -28,7 +28,7 @@ from vxl.cli.lab import ask_lab
 from vxl.cli.logging import configure_logging
 from vxl.settings import LabSettings, NodeSettings, VoxelSettings, station_dir
 from vxl.web.station import BUILT_APP, DEFAULT_PORT, StationService
-from vxlib import kit
+from vxlib import cli
 
 app = typer.Typer(add_completion=False)  # vxl itself has the completion options
 
@@ -229,9 +229,9 @@ class Start:
             rows.add_row("Instruments", self._instruments())
         if (lab := await asyncio.to_thread(self._lab_row)) is not None:  # a slow lab must not hold up the station
             rows.add_row("Lab", lab)
-        rows.add_row("Folder", kit.called(voxel_home()))
+        rows.add_row("Folder", cli.called(voxel_home()))
         if station is not None:
-            rows.add_row("Data", kit.called(self._settings.machine.store))
+            rows.add_row("Data", cli.called(self._settings.machine.store))
         self._ui.print("Running", mark="done")
         self._ui.print(Padding(rows, (0, 0, 0, 2)))
         self._ui.print_line()

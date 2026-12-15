@@ -5,11 +5,11 @@ from pathlib import Path
 from typing import Annotated
 
 import typer
-from vxlib.kit import Command, CommandError, NoInput, interactive, toolkit
+from vxlib.cli import Command, CommandError, NoInput, interactive, toolkit
 
 from vxl.cli.console import try_devices
 from vxl.cli.instrument import complete_name, instrument_folder, instrument_names, pick_instrument
-from vxlib import kit
+from vxlib import cli
 
 app = typer.Typer(add_completion=False)  # vxl itself has the completion options
 
@@ -52,7 +52,7 @@ def rig_of(name: str) -> Path:
     """The rig file NAME means: a path, or an instrument's rig.yaml."""
     if "/" in name or "." in name:
         if not (path := Path(name).expanduser()).is_file():
-            raise CommandError(f"No file {kit.called(path)}")
+            raise CommandError(f"No file {cli.called(path)}")
         return path
     if name not in instrument_names():
         raise CommandError(f"No instrument '{name}'", "Run vxl instrument to see them")
