@@ -9,7 +9,8 @@ from rigup.device.handle import Adapter, PropView
 from .base import ZLimits, ZStage
 
 _FLOAT_ADAPTER = TypeAdapter(float)
-_POLL_INTERVAL_S = 0.05
+_POLL_INTERVAL_S = 0.05  # waiting for a normal move to end
+_REFERENCE_POLL_INTERVAL_S = 0.5  # a reference move takes seconds: no need to ask twenty times a second
 
 
 class ZStageHandle(DeviceHandle[ZStage]):
@@ -35,7 +36,7 @@ class ZStageHandle(DeviceHandle[ZStage]):
         try:
             async with asyncio.timeout(timeout_s):
                 while not await self.read_is_referenced():  # noqa: ASYNC110 - the stage offers only a read to poll
-                    await asyncio.sleep(_POLL_INTERVAL_S)
+                    await asyncio.sleep(_REFERENCE_POLL_INTERVAL_S)
         except TimeoutError as error:
             raise TimeoutError(f"Z is still not referenced after {timeout_s:g} s") from error
 
