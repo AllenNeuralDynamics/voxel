@@ -19,12 +19,14 @@ from .pi_model import PiZStageConfig
 UM_PER_MM = 1000.0
 _VENDOR_LOGGER = "PIlogger"  # pipython's logger: at DEBUG it logs every command and reply, twice per read (read + ERR?)
 _SERVO_SETTLE_S = 0.5  # pause after the servo is switched on; from the example script
-# Controller parameter IDs (SPA), kept the same as Miki's example script, which has run on this stage.
-# The C-414 manual lists other IDs: 0x07030300 reference velocity, 0x07000900 on-target tolerance (half-width).
-# Writing a parameter needs command level 1 on this controller (error 60), so for now neither the on-target tolerance
-# (see ``_start_up``) nor the reference speed (see ``start_reference_move``) is written.
-_REFERENCE_VELOCITY_PARAM = 0x49
-_ON_TARGET_TOLERANCE_PARAM = 0x07
+# Controller parameter IDs (SPA), from the C-414 manual. Miki's example script uses 0x49 and 0x07, which this
+# controller does not know (error 54).
+_REFERENCE_VELOCITY_PARAM = 0x07030300  # Velocity For Reference Move
+_ON_TARGET_TOLERANCE_PARAM = 0x07000900  # On Target Tolerance (half-width of the band)
+# SPA needs command level 1 on this controller (error 60 at level 0). The password is PI's usual one for level 1.
+_ADVANCED_LEVEL = 1
+_ADVANCED_LEVEL_PASSWORD = "advanced"  # noqa: S105 (PI's published password for level 1, not a secret)
+_BASIC_LEVEL = 0
 
 
 class PiZStage(ZStage):
@@ -46,7 +48,9 @@ class PiZStage(ZStage):
         qPOS(axis)                    the position
         qONT(axis)                    is the axis on target? False while it is still moving
         HLT(axis, noraise=True)       stop the axis smoothly; noraise: do not raise "error 10, stopped by command"
+        CCL(level, password)          set the command level (a parameter write needs level 1)
         SPA(axis, id, value)          write a controller parameter (on-target tolerance, reference speed)
+        qSPA(axis, id)                read a controller parameter back
     """
 
     def __init__(
@@ -94,10 +98,8 @@ class PiZStage(ZStage):
         if not self._read(self._dev.qSVO):  # servo off: the stage is not under position control
             self._dev.SVO(self._axis, True)
             time.sleep(_SERVO_SETTLE_S)
-        # TEST ONLY: writing the tolerance needs command level 1 (error 60). Until that is settled the controller keeps
-        # its stored on-target band, which may be narrower than the stage's hover: widen it in PI's software, or a
-        # move never reports its end. Restore this line (and its test) with the proper fix.
-        # self._dev.SPA(self._axis, _ON_TARGET_TOLERANCE_PARAM, self._config.on_target_tolerance_mm)
+        # The band must be wider than the stage's hover (a few nm), or a move never reports its end.
+        self._write_parameter(_ON_TARGET_TOLERANCE_PARAM, self._config.on_target_tolerance_mm)
         self._start_at_speed(self._initial_velocity_mm_s)
 
     def _start_at_speed(self, velocity_mm_s: float) -> None:
@@ -111,10 +113,22 @@ class PiZStage(ZStage):
 
     def start_reference_move(self) -> None:
         self.log.warning("Z axis %s: starting the reference move; the stage moves to its reference mark", self._axis)
-        # TEST ONLY: writing the reference speed needs command level 1 (error 60). Until that is settled the reference
-        # move runs at the speed stored in the controller. Restore this line (and its test) with the proper fix.
-        # self._dev.SPA(self._axis, _REFERENCE_VELOCITY_PARAM, self._config.reference_velocity_mm_s)
+        # The speed is written and checked before the move, so the stage never runs at an unknown speed.
+        self._write_parameter(_REFERENCE_VELOCITY_PARAM, self._config.reference_velocity_mm_s)
         self._dev.FRF(self._axis)  # starts the move and returns at once; the caller polls read_is_referenced
+
+    def _write_parameter(self, parameter: int, value: float) -> None:
+        """Write a controller parameter: raise the command level for the write, always drop it, then read it back."""
+        self._dev.CCL(_ADVANCED_LEVEL, _ADVANCED_LEVEL_PASSWORD)
+        try:
+            self._dev.SPA(self._axis, parameter, value)
+        finally:
+            self._dev.CCL(_BASIC_LEVEL, "")  # the level is not left raised, even if the write failed
+        stored = self._dev.qSPA(self._axis, parameter)[self._axis][parameter]  # a read needs no higher level
+        if not math.isclose(stored, value, rel_tol=1e-6):
+            raise RuntimeError(
+                f"the controller did not take parameter {parameter:#x}: wrote {value:g}, it holds {stored:g}"
+            )
 
     @staticmethod
     def _import_library() -> ModuleType:

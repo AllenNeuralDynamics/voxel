@@ -31,12 +31,16 @@ class FakeGCSDevice:
     reference_succeeds: ClassVar[bool] = True  # False: FRF leaves the axis unreferenced
     wait_times_out: ClassVar[bool] = False  # True: pitools.waitontarget gives up
     max_velocity_mm_s: ClassVar[float] = 10.0  # the controller clamps a faster VEL to this
+    ignores_writes: ClassVar[bool] = False  # True: SPA is accepted but the controller keeps its old value
 
     def __init__(self, controller: str) -> None:
         self.controller = controller
         self.calls: list[tuple] = []
         self.position_mm = 7.0
         self.velocity_mm_s = self.max_velocity_mm_s  # the controller starts at its maximum
+        self.command_level = 0
+        # What the controller holds for the two parameters the driver writes; SPA replaces them.
+        self.parameters: dict[int, float] = {0x07000900: 0.0001, 0x07030300: 0.2}
         self._polls_left = 0
 
     def ConnectUSB(self, serialnum: str) -> None:  # noqa: N802 (pipython's name)
@@ -59,8 +63,21 @@ class FakeGCSDevice:
         self.calls.append(("FRF", axes))
         self.referenced = self.reference_succeeds
 
+    def CCL(self, level: int, password: str) -> None:  # noqa: N802
+        self.calls.append(("CCL", level, password))
+        if level >= 1 and password != "advanced":  # noqa: S105 (PI's published password for level 1)
+            raise RuntimeError("wrong password for the command level")
+        self.command_level = level
+
     def SPA(self, axes: str, params: int, values: float) -> None:  # noqa: N802
         self.calls.append(("SPA", axes, params, values))
+        if self.command_level < 1:  # the C-414 protects its parameters
+            raise RuntimeError("protected param: current command level (CCL) too low (60)")
+        if not self.ignores_writes:
+            self.parameters[params] = values
+
+    def qSPA(self, axes: str, params: int) -> dict[str, dict[int, float]]:  # noqa: N802
+        return {axes: {params: self.parameters[params]}}  # as pipython: {axis: {parameter: value}}
 
     def HLT(self, axes: str, *, noraise: bool = False) -> None:  # noqa: N802
         self.calls.append(("HLT", axes, noraise))
@@ -285,8 +302,12 @@ def test_reference_sets_the_reference_speed_then_starts_the_move_and_returns_at_
     stage = _stage()
     stage.start_reference_move()
     calls = _after_startup(devices[0])
-    # TEST ONLY: no SPA for the reference speed (error 60); put ("SPA", AXIS, 0x49, 0.5) back with the driver line.
-    assert calls == [("FRF", AXIS)]  # no waiting here: the caller polls is_referenced
+    assert calls == [
+        ("CCL", 1, "advanced"),  # SPA needs command level 1; the level is raised only for the write
+        ("SPA", AXIS, 0x07030300, 0.5),
+        ("CCL", 0, ""),
+        ("FRF", AXIS),
+    ]  # no waiting here: the caller polls is_referenced
     assert stage.read_is_referenced() is False
 
 
@@ -301,9 +322,51 @@ def test_the_stage_is_referenced_once_the_reference_move_has_ended(
     assert _moves(devices[0]) == [("MOV", AXIS, 5.0)]
 
 
-def test_the_on_target_tolerance_is_written_at_startup(devices: list[FakeGCSDevice]):
+def test_the_on_target_tolerance_is_written_at_startup_with_the_level_raised_only_for_the_write(
+    devices: list[FakeGCSDevice],
+):
     _stage(on_target_tolerance_mm=0.0002)
-    # TEST ONLY: no SPA for the tolerance (error 60); put ("SPA", AXIS, 0x07, 0.0002) back with the driver line.
+    writes = [call for call in devices[0].calls if call[0] in {"CCL", "SPA"}]
+    assert writes == [("CCL", 1, "advanced"), ("SPA", AXIS, 0x07000900, 0.0002), ("CCL", 0, "")]
+    assert devices[0].command_level == 0  # not left raised
+
+
+def test_the_level_drops_again_when_the_write_fails(devices: list[FakeGCSDevice], monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(FakeGCSDevice, "SPA", lambda *_args: (_ for _ in ()).throw(RuntimeError("write refused")))
+    with pytest.raises(RuntimeError, match="write refused"):
+        _stage()
+    assert devices[0].calls[-2:] == [("CCL", 0, ""), ("CloseConnection",)]  # the level drops before the close
+
+
+def test_a_value_the_controller_did_not_take_is_an_error_and_closes_the_connection(
+    devices: list[FakeGCSDevice], monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(FakeGCSDevice, "ignores_writes", True)
+    with pytest.raises(RuntimeError, match=r"did not take parameter 0x7000900"):
+        _stage()
+    assert _calls(devices[0], "CloseConnection") == [("CloseConnection",)]
+
+
+def test_the_reference_move_does_not_start_when_the_speed_was_not_taken(
+    devices: list[FakeGCSDevice], monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(FakeGCSDevice, "referenced", False)
+    stage = _stage()
+    monkeypatch.setattr(devices[0], "ignores_writes", True)
+    with pytest.raises(RuntimeError, match=r"did not take parameter 0x7030300"):
+        stage.start_reference_move()
+    assert _calls(devices[0], "FRF") == []  # the stage never runs at an unknown speed
+
+
+def test_a_wrong_password_stops_the_start_without_writing(
+    devices: list[FakeGCSDevice], monkeypatch: pytest.MonkeyPatch
+):
+    def refuse(*_args: object) -> None:
+        raise RuntimeError("wrong password for the command level")
+
+    monkeypatch.setattr(FakeGCSDevice, "CCL", refuse)
+    with pytest.raises(RuntimeError, match="wrong password"):
+        _stage()
     assert _calls(devices[0], "SPA") == []
 
 
