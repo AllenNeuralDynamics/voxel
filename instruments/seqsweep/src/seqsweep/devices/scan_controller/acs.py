@@ -292,6 +292,10 @@ class AcsController(ScanController):
         return XYPosition(x=home_x_mm, y=home_y_mm)
 
     @property
+    def home_tolerance_mm(self) -> float:
+        return self._config.home_tolerance_mm
+
+    @property
     def is_running(self) -> bool:
         sp = self._sp
         with self._lock:  # short: a few vendor reads, so abort() is never kept waiting

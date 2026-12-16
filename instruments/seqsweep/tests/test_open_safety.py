@@ -52,8 +52,16 @@ def test_the_rig_is_refused_when_xy_is_not_at_home_and_z_is_not_touched(
 
 def test_a_small_offset_from_home_is_within_the_tolerance(referenced: list[str], monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(SimulatedScanController, "position_mm", property(lambda _self: XYPosition(x=0.05, y=-0.05)))
-    _open(z_init={"referenced": False})  # the tolerance in the test config is 0.1 mm
+    _open(z_init={"referenced": False})  # the simulated controller's tolerance is 0.1 mm
     assert referenced == ["reference"]
+
+
+def test_the_tolerance_is_the_one_of_the_xy_controller(referenced: list[str], monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(SimulatedScanController, "position_mm", property(lambda _self: XYPosition(x=0.05, y=0.0)))
+    seqsweep = SeqSweep(make_config(make_rig(acs_init={"home_tolerance_mm": 0.01})))  # tighter than the offset
+    with pytest.raises(RuntimeError, match=r"not at home.*tolerance 0\.01 mm"):
+        asyncio.run(seqsweep.open())
+    assert referenced == []
 
 
 def test_a_z_that_does_not_end_up_referenced_fails_the_open(monkeypatch: pytest.MonkeyPatch):

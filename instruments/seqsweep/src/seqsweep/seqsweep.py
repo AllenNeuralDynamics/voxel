@@ -56,7 +56,7 @@ class SeqSweep:
         if await scan_controller.is_running.get():
             raise RuntimeError("the XY stage is still moving; stop it at home before opening the rig")
         home, position = await scan_controller.home_mm.get(), await scan_controller.position_mm.get()
-        tolerance_mm = self.config.default.home_tolerance_mm
+        tolerance_mm = await scan_controller.home_tolerance_mm.get()
         if abs(position.x - home.x) > tolerance_mm or abs(position.y - home.y) > tolerance_mm:
             # TODO (next PR): when XY is not at home, do not fail. Retract Z with a relative move, home XY, then
             #   reference Z and continue with the acquisition. For now the rig refuses to open.

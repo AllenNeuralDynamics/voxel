@@ -62,6 +62,7 @@ rig:
         move_velocity_mm_s: 50  # positioning moves, not scans
         motion_timeout_s: 60
         home_mm: [0.0, 0.0]  # reached by the home buffer, so it may lie outside limits_mm
+        home_tolerance_mm: 0.1  # XY counts as home when each axis is this close to home_mm; Z is referenced there
         limits_mm:
           x: [20, 290]
           y: [20, 290]
@@ -98,4 +99,3 @@ default:
     3: 109.75   
   scan_safe_range_mm: [125.0, 178.75]  # the imaged range of "Stage buffer_112026.txt"
   max_line_rate_hz: 470000 # camera limit; keep in step with the camera .cpp config
-  home_tolerance_mm: 0.1  # XY must be this close to home_mm when the rig opens; Z is referenced there
