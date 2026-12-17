@@ -19,7 +19,7 @@ class SeqSweep:
     def __init__(self, config: SeqSweepInstrumentConfig) -> None:
         self.log = logging.getLogger("seqsweep")
         self.config = config
-        self._hal = HAL(self.config.hal, name=self.config.name)
+        self._hal = HAL(self.config.rig, name=self.config.name)
         self._status = "idle"
         self._error: str | None = None
         self._derived: DerivedScan | None = None
