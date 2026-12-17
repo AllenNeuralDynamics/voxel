@@ -165,6 +165,23 @@ class SeqSweep:
         """Block until both axes have settled."""
         await self._hal.scan_controller.await_movement()
 
+    async def z_move_abs(self, z_um: float, velocity_mm_s: float | None = None) -> None:
+        """Move Z to an absolute position in um; returns once the move has started.
+
+        ``velocity_mm_s`` None: the current speed; a given one replaces it. Raises ``ValueError`` outside the Z limits.
+        """
+        self._check_stage_free()
+        await self._hal.z_stage.move_abs(z_um, velocity_mm_s)
+
+    async def z_velocity(self) -> float:
+        """The Z speed in mm/s, read from the stage now."""
+        return await self._hal.z_stage.read_velocity()
+
+    async def z_set_velocity(self, velocity_mm_s: float) -> float:
+        """Set the Z speed of the following moves in mm/s; returns the speed the stage took (it may clamp it)."""
+        self._check_stage_free()
+        return await self._hal.z_stage.set_velocity(velocity_mm_s)
+
     async def stage_position(self) -> dict[str, float]:
         """The (X, Y) feedback position in mm, as ``{'x': ..., 'y': ...}``; cheap to poll."""
         return (await self._hal.scan_controller.position_mm.get()).model_dump()
