@@ -77,9 +77,10 @@ class PiZStage(ZStage):
         self._axis = self._config.axis
         self._closed = False
         self._pi = self._import_library()
-        logging.getLogger(_VENDOR_LOGGER).setLevel(logging.INFO)  # the position streams would flood the log
+        logging.getLogger(_VENDOR_LOGGER).setLevel(logging.DEBUG)  # TEMPORARY: debugging the reference move; set back to INFO, do not commit
         self._dev = self._pi.GCSDevice(self._config.controller)
         self._dev.ConnectUSB(serialnum=self._config.serial)
+        
         try:
             self._start_up()
         except Exception:
