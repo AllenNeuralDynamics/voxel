@@ -261,6 +261,7 @@ class SeqSweep:
             derived.line_count,
         )
 
+    # TODO: move to its own module, with derive_scan and _pass_config; it only reads the config, so it can be a function
     def _check_job(self, job: ScanJob, z_limits: ZLimits) -> None:
         """Raise ``ValueError`` if the job uses an unsupported pattern, names an unknown chamber, runs its strips
         into the next chamber, leaves the safe scan range or the Z stage limits, or exceeds the margin or line rate
