@@ -72,12 +72,12 @@ rig:
         serial: "0424005247"
         axis: "1"
         controller: C-414
-        reference_velocity_mm_s: 1.0
+        reference_velocity_mm_s: 1.0  # the reference move only, same as Miki's script
         on_target_tolerance_mm: 0.0005
         limits_um: [3000, 7000]  # [safe minimum, travel maximum]; 0 is toward the sample
         park_um: 7000  # retracted
         settle_s: 0.0  # wait after a move before imaging;
-        initial_velocity_mm_s: 1.0
+        initial_velocity_mm_s: 10.0  # the regular moves (strip to strip, park); the reference move has its own speed
         motion_timeout_s: 20  # a move or the reference takes about 10 s at most; a stuck stage is stopped after this
   scan_controller: acs
   z_stage: z
