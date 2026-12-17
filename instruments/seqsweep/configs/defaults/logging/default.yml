@@ -56,4 +56,4 @@ logging:
         'acs.DeviceController':
             level: INFO
         'z.DeviceController':
-            level: DEBUG  # TEMPORARY: debugging the reference move; set back to INFO, do not commit
+            level: INFO
