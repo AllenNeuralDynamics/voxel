@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import time
 from typing import Any
 
 from seqsweep.devices.z_stage.base import ZLimits
@@ -72,12 +73,14 @@ class SeqSweep:
             self.log.info("Z is already referenced")
             return
         self.log.warning("Z is not referenced; XY is at home, referencing Z")
+        started = time.monotonic()
         try:
             await z_stage.start_reference_move()
             await z_stage.await_referenced()
         except BaseException:
             await asyncio.shield(z_stage.abort())  # stop a reference move that did not end
             raise
+        self.log.info("Z referenced in %.1f s", time.monotonic() - started)
 
     async def close(self) -> None:
         """Park Z, home XY, then close the rig; each step is attempted even if an earlier one failed."""

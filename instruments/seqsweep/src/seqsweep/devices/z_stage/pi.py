@@ -77,10 +77,12 @@ class PiZStage(ZStage):
         self._axis = self._config.axis
         self._closed = False
         self._pi = self._import_library()
-        logging.getLogger(_VENDOR_LOGGER).setLevel(logging.DEBUG)  # TEMPORARY: debugging the reference move; set back to INFO, do not commit
+        logging.getLogger(_VENDOR_LOGGER).setLevel(
+            logging.DEBUG
+        )  # TEMPORARY: debugging the reference move; set back to INFO, do not commit
         self._dev = self._pi.GCSDevice(self._config.controller)
         self._dev.ConnectUSB(serialnum=self._config.serial)
-        
+
         try:
             self._start_up()
         except Exception:
@@ -176,6 +178,7 @@ class PiZStage(ZStage):
         # A halt makes the controller answer "error 10, stopped by command"; pipython raises it unless told not to.
         # Any other error still raises.
         self._dev.HLT(self._axis, noraise=True)
+        self.log.debug("Abort command issued to the Z stage")
 
     def dispose(self) -> None:
         """Close the connection. The stage stays where it is, servo on; ``SeqSweep.close()`` parks Z before this."""
