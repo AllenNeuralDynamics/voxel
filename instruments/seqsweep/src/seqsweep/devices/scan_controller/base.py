@@ -115,6 +115,12 @@ class ScanController(Device, ABC, kind="scan_controller"):
     def position_mm(self) -> XYPosition:
         """Current (X, Y) feedback position."""
 
+    @query(label="Read At Home", desc="Whether both axes are within the home tolerance of home")
+    def read_is_home(self) -> bool:
+        """True when X and Y are each within ``home_tolerance_mm`` of ``home_mm``; read on each call."""
+        home, position, tolerance_mm = self.home_mm, self.position_mm, self.home_tolerance_mm
+        return abs(position.x - home.x) <= tolerance_mm and abs(position.y - home.y) <= tolerance_mm
+
     @query(label="Read Status", desc="Per-axis motor state and faults")
     @abstractmethod
     def read_status(self) -> StageStatus:

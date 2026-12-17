@@ -3,7 +3,6 @@ import logging
 import time
 from typing import Any
 
-from seqsweep.devices.scan_controller.base import XYPosition
 from seqsweep.devices.z_stage.base import ZLimits
 from seqsweep.hal import HAL
 from seqsweep.job_model import DerivedScan, ScanDirection, ScanJob, ScanPassConfig, ScanTraversal, strip_direction
@@ -64,25 +63,19 @@ class SeqSweep:
         referenced = await z_stage.read_is_referenced()
         try:
             if referenced:
+                self.log.debug("Z is referenced; parking Z first, then home XY")
                 await self._park_z()
                 await self._home_xy()  # homing from home is harmless, so there is no check first
             else:
                 # TODO (next step): when XY is away from home, retract Z with a relative move and home XY first, then
                 #   reference. That needs the relative move tried on the rig; until then _reference_z refuses.
+                self.log.debug("Z is not referenced.")
                 await self._reference_z()  # checks that XY is at home, right before Z moves toward the sample
                 await self._park_z()
         except BaseException:
             await asyncio.shield(z_stage.abort())  # stop a move that did not end
             await asyncio.shield(scan_controller.abort())
             raise
-
-    async def _xy_home_state(self) -> tuple[bool, XYPosition, XYPosition, float]:
-        """Whether XY is within the controller's tolerance of home, with the position, home and tolerance."""
-        scan_controller = self._hal.scan_controller
-        home, position = await scan_controller.home_mm.get(), await scan_controller.position_mm.get()
-        tolerance_mm = await scan_controller.home_tolerance_mm.get()
-        at_home = abs(position.x - home.x) <= tolerance_mm and abs(position.y - home.y) <= tolerance_mm
-        return at_home, position, home, tolerance_mm
 
     async def _home_xy(self) -> None:
         await self._hal.scan_controller.go_home()
@@ -91,16 +84,18 @@ class SeqSweep:
     async def _park_z(self) -> None:
         await self._hal.z_stage.park()
         await self._hal.z_stage.await_movement()
+        self.log.debug("Z parked")
 
     async def _reference_z(self) -> None:
         """Reference Z. The move goes toward the sample, so it is refused unless XY is at home right now."""
         z_stage = self._hal.z_stage
-        at_home, position, home, tolerance_mm = await self._xy_home_state()
-        if not at_home:
+        scan_controller = self._hal.scan_controller
+        if not await scan_controller.read_is_home():
+            position, home = await scan_controller.position_mm.get(), await scan_controller.home_mm.get()
             raise RuntimeError(
                 f"the XY stage is not at home: it is at ({position.x:.3f}, {position.y:.3f}) mm, home is "
-                f"({home.x:.3f}, {home.y:.3f}) mm (tolerance {tolerance_mm:g} mm), so Z "
-                "cannot be referenced. Home it with the sample clear, then open the rig"
+                f"({home.x:.3f}, {home.y:.3f}) mm, so Z cannot be referenced. Home it with the sample clear, "
+                "then open the rig"
             )
         self.log.warning("Z is not referenced; XY is at home, referencing Z")
         started = time.monotonic()

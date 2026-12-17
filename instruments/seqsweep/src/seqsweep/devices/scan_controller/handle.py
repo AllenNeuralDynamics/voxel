@@ -63,6 +63,10 @@ class ScanControllerHandle(DeviceHandle[ScanController]):
             if axis.fault or axis.motor_error:
                 raise RuntimeError(f"Axis {name} fault {axis.fault}, motor error {axis.motor_error}")
 
+    async def read_is_home(self) -> bool:
+        """Whether both axes are within the home tolerance of home, read from the controller now."""
+        return TypeAdapter(bool).validate_python(await self.call("read_is_home"))
+
     async def read_status(self) -> StageStatus:
         """Per-axis motor state and faults."""
         return StageStatus.model_validate(await self.call("read_status"))
