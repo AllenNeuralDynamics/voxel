@@ -48,6 +48,7 @@ rig:
       init:
         move_velocity_mm_s: 50  # positioning moves, not scans
         time_scale: 1.0
+        home_tolerance_mm: 0.1  # XY counts as home when each axis is this close to home_mm; Z is referenced there
     z:
       target: seqsweep.devices.z_stage.simulated.SimulatedZStage
       init:

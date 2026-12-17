@@ -83,6 +83,11 @@ class ZStage(Device, ABC, kind="z_stage"):
         if not self._limits.min_um <= z_um <= self._limits.max_um:
             raise ValueError(f"Z {z_um:g} um is outside the limits [{self._limits.min_um:g}, {self._limits.max_um:g}]")
 
+    def _check_referenced(self) -> None:
+        """Raise ``RuntimeError`` while unreferenced; subclasses call it before every move."""
+        if not self.read_is_referenced():
+            raise RuntimeError("Z is not referenced: reference it first (with the XY stage at home)")
+
     @staticmethod
     def _check_velocity(velocity_mm_s: float | None) -> None:
         """Raise ``ValueError`` if a given speed is not positive and finite; subclasses call it before every move."""
@@ -99,6 +104,20 @@ class ZStage(Device, ABC, kind="z_stage"):
     @abstractmethod
     def read_is_moving(self) -> bool:
         """True until the stage is on target. Read on each call, not streamed."""
+
+    @query(label="Read Referenced", desc="Whether the stage knows its absolute position; moves need it")
+    @abstractmethod
+    def read_is_referenced(self) -> bool:
+        """True once the stage has been referenced; an unreferenced stage refuses every move. Read on each call."""
+
+    @action(label="Start Reference Move", desc="Start the move to the reference mark; only with XY at home")
+    @abstractmethod
+    def start_reference_move(self) -> None:
+        """Start the reference move and return at once; poll ``read_is_referenced``.
+
+        The stage moves to its reference mark, which may be toward the sample. Nothing here checks that the XY stage is
+        clear: only ``SeqSweep.open()`` calls this, after checking that XY is at home.
+        """
 
     @query(label="Read Speed", desc="Speed of the moves that give none, in mm/s")
     @abstractmethod

@@ -1,7 +1,7 @@
 """PI Z stage driver for the BARSeq rig (PI C-414, USB), through the vendor ``pipython`` library.
 
 PI works in mm and mm/s; this driver takes and gives um, so every position is converted here. Implemented so far:
-connect, startup (axis check, reference check, servo, speed, on-target tolerance), move, position, abort, close.
+connect, startup (axis check, servo, speed, on-target tolerance), referencing, move, position, abort, close.
 
 The startup follows the example script ``examples/basler_zstack.py``, which has run on this stage.
 """
@@ -21,6 +21,7 @@ _VENDOR_LOGGER = "PIlogger"  # pipython's logger: at DEBUG it logs every command
 _SERVO_SETTLE_S = 0.5  # pause after the servo is switched on; from the example script
 # Controller parameter IDs (SPA), from the C-414 manual. Miki's example script uses 0x49 and 0x07, which this
 # controller does not know (error 54).
+_REFERENCE_VELOCITY_PARAM = 0x07030300  # Velocity For Reference Move
 _ON_TARGET_TOLERANCE_PARAM = 0x07000900  # On Target Tolerance (half-width of the band)
 # SPA needs command level 1 on this controller (error 60 at level 0). The password is PI's usual one for level 1.
 _ADVANCED_LEVEL = 1
@@ -39,7 +40,7 @@ class PiZStage(ZStage):
         ConnectUSB(serialnum)         open the controller with this USB serial number
         CloseConnection()             close it
         axes                          the controller's axis names
-        qFRF(axis)                    is the axis referenced?
+        qFRF(axis) / FRF(axis)        is the axis referenced? / start the reference move to its reference mark
         qSVO(axis) / SVO(axis, on)    is the servo (closed-loop control) on? / switch it
         VEL({axis: speed})            set the speed of the next moves; it stays until set again
         qVEL(axis)                    the speed the controller holds
@@ -48,7 +49,7 @@ class PiZStage(ZStage):
         qONT(axis)                    is the axis on target? False while it is still moving
         HLT(axis, noraise=True)       stop the axis smoothly; noraise: do not raise "error 10, stopped by command"
         CCL(level, password)          set the command level (a parameter write needs level 1)
-        SPA(axis, id, value)          write a controller parameter (the on-target tolerance)
+        SPA(axis, id, value)          write a controller parameter (on-target tolerance, reference speed)
         qSPA(axis, id)                read a controller parameter back
     """
 
@@ -86,21 +87,14 @@ class PiZStage(ZStage):
             raise
 
     def _start_up(self) -> None:
-        """Check the axis, refuse it if it is not referenced, switch the servo on and set the speed and tolerance.
+        """Check the axis and switch the servo on; the stage does not move, referenced or not.
 
-        The stage does not move. An unreferenced axis is refused before anything is switched: referencing moves the
-        stage to its reference mark, which may be toward the sample.
+        Referencing moves the stage to its reference mark, so it is a separate action, ``start_reference_move``, that
+        ``SeqSweep.open()`` starts once the XY stage is at home.
         """
         axes = self._dev.axes  # the axis names the controller reports
         if self._axis not in axes:
             raise ValueError(f"axis {self._axis!r} is not on the controller (it has {', '.join(axes)})")
-        if not self._read(self._dev.qFRF):  # True once the controller knows where the stage is
-            # TODO (next PR): reference the axis from here, only with the XY stage at home: the reference move goes
-            #   to the reference mark, which may be toward the sample. For now the stage is referenced beforehand.
-            raise RuntimeError(
-                f"Z axis {self._axis!r} is not referenced. Reference it first, with the sample clear (for example "
-                "in PI's software), then open the rig"
-            )
         if not self._read(self._dev.qSVO):  # servo off: the stage is not under position control
             self._dev.SVO(self._axis, True)
             time.sleep(_SERVO_SETTLE_S)
@@ -113,6 +107,15 @@ class PiZStage(ZStage):
         actual = self.set_velocity(velocity_mm_s)
         if not math.isclose(actual, velocity_mm_s, rel_tol=1e-6):
             raise RuntimeError(f"the controller did not accept the speed {velocity_mm_s:g} mm/s: it reports {actual:g}")
+
+    def read_is_referenced(self) -> bool:
+        return self._read(self._dev.qFRF)  # True once the controller knows where the stage is
+
+    def start_reference_move(self) -> None:
+        self.log.warning("Z axis %s: starting the reference move; the stage moves to its reference mark", self._axis)
+        # The speed is written and checked before the move, so the stage never runs at an unknown speed.
+        self._write_parameter(_REFERENCE_VELOCITY_PARAM, self._config.reference_velocity_mm_s)
+        self._dev.FRF(self._axis)  # starts the move and returns at once; the caller polls read_is_referenced
 
     def _write_parameter(self, parameter: int, value: float) -> None:
         """Write a controller parameter: raise the command level for the write, always drop it, then read it back."""
@@ -159,6 +162,7 @@ class PiZStage(ZStage):
         return self.read_velocity()  # what the controller took
 
     def move_abs(self, z_um: float, velocity_mm_s: float | None = None) -> None:
+        self._check_referenced()
         self._check_in_limits(z_um)
         self._check_velocity(velocity_mm_s)
         if velocity_mm_s is not None:

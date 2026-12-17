@@ -1,4 +1,4 @@
-"""The PI Z stage config: what the config must give."""
+"""The PI Z stage config: what the config must give, and the safe default for referencing."""
 
 import pytest
 from pydantic import ValidationError
@@ -8,6 +8,7 @@ VALID = {
     "serial": "0424005247",
     "axis": "1",
     "controller": "C-414",
+    "reference_velocity_mm_s": 0.5,
     "on_target_tolerance_mm": 0.0005,
 }
 
@@ -17,7 +18,16 @@ def test_a_valid_config_is_accepted():
     assert (config.serial, config.axis, config.controller) == ("0424005247", "1", "C-414")
 
 
-@pytest.mark.parametrize("missing", ["serial", "axis", "controller", "on_target_tolerance_mm"])
+def test_referencing_is_not_a_config_setting():
+    with pytest.raises(ValidationError, match="reference_on_open"):
+        PiZStageConfig.model_validate(
+            {**VALID, "reference_on_open": True}
+        )  # the orchestrator decides when to reference
+
+
+@pytest.mark.parametrize(
+    "missing", ["serial", "axis", "controller", "reference_velocity_mm_s", "on_target_tolerance_mm"]
+)
 def test_every_connection_setting_is_required(missing: str):
     settings = {key: value for key, value in VALID.items() if key != missing}
     with pytest.raises(ValidationError, match=missing):
@@ -41,7 +51,8 @@ def test_the_config_cannot_be_changed_after_it_is_built():
         config.axis = "2"  # type: ignore[misc]
 
 
+@pytest.mark.parametrize("field", ["reference_velocity_mm_s", "on_target_tolerance_mm"])
 @pytest.mark.parametrize("value", [0.0, -1.0, float("inf"), float("nan")])
-def test_the_tolerance_must_be_positive_and_finite(value: float):
-    with pytest.raises(ValidationError, match="on_target_tolerance_mm"):
-        PiZStageConfig.model_validate({**VALID, "on_target_tolerance_mm": value})
+def test_the_speed_and_tolerance_must_be_positive_and_finite(field: str, value: float):
+    with pytest.raises(ValidationError, match=field):
+        PiZStageConfig.model_validate({**VALID, field: value})

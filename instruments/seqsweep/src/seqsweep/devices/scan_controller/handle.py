@@ -22,6 +22,8 @@ class ScanControllerHandle(DeviceHandle[ScanController]):
         super().__init__(adapter)
         self.is_running: PropView[bool] = self.props.view("is_running", TypeAdapter(bool).validate_python)
         self.position_mm: PropView[XYPosition] = self.props.view("position_mm", XYPosition.model_validate)
+        self.home_mm: PropView[XYPosition] = self.props.view("home_mm", XYPosition.model_validate)
+        self.home_tolerance_mm: PropView[float] = self.props.view("home_tolerance_mm", _FLOAT_ADAPTER.validate_python)
         self.move_velocity_mm_s: PropView[float] = self.props.view("move_velocity_mm_s", _FLOAT_ADAPTER.validate_python)
         self.motion_timeout_s: PropView[float] = self.props.view("motion_timeout_s", _FLOAT_ADAPTER.validate_python)
 

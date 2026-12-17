@@ -34,6 +34,12 @@ class SeqSweep:
         """Open the rig. Raises ``StartupError`` if a device fails to build or fills the wrong role."""
         await self._hal.open()
         self._closing = None  # a reopened rig can be closed again
+        try:
+            await self._check_xy_at_home()
+            await self._reference_z_if_needed()
+        except BaseException:
+            await asyncio.shield(self._hal.close())  # a rig that is not safe to use is not left open
+            raise
         self.log.info("Rig open with devices: %s", sorted(self._hal.devices))
         defaults = self.config.default
         optics = defaults.optics
@@ -43,6 +49,35 @@ class SeqSweep:
             optics.tdi_image_width_um,
             defaults.chamber_edge_margin_mm,
         )
+
+    async def _check_xy_at_home(self) -> None:
+        """Fail unless the XY stage is at home: referencing Z moves it to its reference mark, toward the sample."""
+        scan_controller = self._hal.scan_controller
+        if await scan_controller.is_running.get():
+            raise RuntimeError("the XY stage is still moving; stop it at home before opening the rig")
+        home, position = await scan_controller.home_mm.get(), await scan_controller.position_mm.get()
+        tolerance_mm = await scan_controller.home_tolerance_mm.get()
+        if abs(position.x - home.x) > tolerance_mm or abs(position.y - home.y) > tolerance_mm:
+            # TODO (next PR): when XY is not at home, do not fail. Retract Z with a relative move, home XY, then
+            #   reference Z and continue with the acquisition. For now the rig refuses to open.
+            raise RuntimeError(
+                f"the XY stage is not at home: it is at ({position.x:.3f}, {position.y:.3f}) mm, home is "
+                f"({home.x:.3f}, {home.y:.3f}) mm (tolerance {tolerance_mm:g} mm). Home it with the sample clear, "
+                "then open the rig"
+            )
+
+    async def _reference_z_if_needed(self) -> None:
+        z_stage = self._hal.z_stage
+        if await z_stage.read_is_referenced():
+            self.log.info("Z is already referenced")
+            return
+        self.log.warning("Z is not referenced; XY is at home, referencing Z")
+        try:
+            await z_stage.start_reference_move()
+            await z_stage.await_referenced()
+        except BaseException:
+            await asyncio.shield(z_stage.abort())  # stop a reference move that did not end
+            raise
 
     async def close(self) -> None:
         """Park Z, home XY, then close the rig; each step is attempted even if an earlier one failed."""
