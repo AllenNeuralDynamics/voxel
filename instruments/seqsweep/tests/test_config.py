@@ -178,3 +178,20 @@ def test_every_named_call_is_a_method_of_seqsweep(name: str):
     named = yaml.safe_load(path.read_text(encoding="utf-8"))["router_server_api"]["named_calls"]
     for call in named.values():
         assert callable(getattr(SeqSweep, call["attr_name"], None)), call["attr_name"]
+
+
+XY_CALLS = {"xy_move_abs", "xy_move_rel", "xy_go_home", "xy_await_movement", "xy_position", "xy_status"}
+
+
+@pytest.mark.parametrize("name", ["seqsweep", "seqsweep_simulated"])
+def test_shipped_defaults_name_the_xy_calls_with_the_xy_prefix(name: str):
+    path = CONFIGS / name / "default.yml"
+    named = yaml.safe_load(path.read_text(encoding="utf-8"))["router_server_api"]["named_calls"]
+    calls = {call["attr_name"] for call in named.values()}
+    assert calls >= XY_CALLS
+    assert not {call for call in calls if call.startswith("stage_")}  # the old names are gone
+
+
+def test_seqsweep_has_the_xy_calls_and_not_the_old_names():
+    assert all(callable(getattr(SeqSweep, call, None)) for call in XY_CALLS)
+    assert not [name for name in dir(SeqSweep) if name.startswith("stage_")]
