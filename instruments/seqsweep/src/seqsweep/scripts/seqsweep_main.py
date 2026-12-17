@@ -18,10 +18,10 @@ from seqsweep.seqsweep_config_model import SeqSweepSystemConfig
 class ZMQServer(RouterServer):
     def __init__(
         self,
-        rpc_port: str = "5555",
-        broadcast_port: str = "5556",
-        config: dict | None = None,
-        instances: dict | None = None,
+        rpc_port: int,
+        broadcast_port: int,
+        config: dict,
+        instances: dict,
     ):
         super().__init__(
             rpc_port=rpc_port,
@@ -31,10 +31,7 @@ class ZMQServer(RouterServer):
         )
 
         self.log = logging.getLogger(self.__class__.__name__)
-        self.config = config or {}
-
-        if instances is None:
-            raise ValueError("instances dictionary must be provided to ZMQServer")
+        self.config = config
 
         if "seqsweep" in instances:
             self.seqsweep: SeqSweepRpc = instances["seqsweep"]

@@ -10,6 +10,7 @@ from vxlib.issues import Problems
 
 from seqsweep.config import SeqSweepConfig
 from seqsweep.devices.scan_controller.handle import ScanControllerHandle
+from seqsweep.devices.z_stage.handle import ZStageHandle
 from vxl.station.errors import StartupError
 
 from .codes import HalIssueCode
@@ -25,6 +26,7 @@ class HAL:
         self._rig = Rig(config, name)
 
         self.scan_controllers: dict[str, ScanControllerHandle] = {}
+        self.z_stages: dict[str, ZStageHandle] = {}
         self._device_interfaces: dict[str, DeviceInterface] = {}
 
     @property
@@ -50,6 +52,12 @@ class HAL:
             raise RuntimeError("HAL is not open — scan controller is unavailable")
         return handle
 
+    @property
+    def z_stage(self) -> ZStageHandle:
+        if (handle := self.z_stages.get(self._config.z_stage)) is None:
+            raise RuntimeError("HAL is not open — Z stage is unavailable")
+        return handle
+
     async def open(self) -> None:
         try:
             await self._rig.open()
@@ -68,6 +76,7 @@ class HAL:
     async def close(self) -> None:
         self._device_interfaces = {}
         self.scan_controllers.clear()
+        self.z_stages.clear()
         await self._rig.close()
 
     async def _inspect_and_classify_devices(self) -> tuple[Problems, set[str]]:
@@ -98,6 +107,8 @@ class HAL:
             match interface.kind:
                 case "scan_controller":
                     self.scan_controllers[uid] = ScanControllerHandle.wrap(handle)
+                case "z_stage":
+                    self.z_stages[uid] = ZStageHandle.wrap(handle)
                 case _:
                     logger.debug("Uncategorized device '%s' of kind '%s'", uid, interface.kind)
         return problems, unavailable
@@ -106,6 +117,7 @@ class HAL:
         """Return all role conflicts detectable from the built device inventory."""
         problems = Problems()
         problems += self._scan_controller_problems(unavailable)
+        problems += self._z_stage_problems(unavailable)
         return problems
 
     def _scan_controller_problems(self, unavailable: set[str]) -> Problems:
@@ -117,5 +129,17 @@ class HAL:
                 f"Scan controller '{uid}' is not a scan_controller device.",
                 "hal",
                 "scan_controller",
+            )
+        return problems
+
+    def _z_stage_problems(self, unavailable: set[str]) -> Problems:
+        problems = Problems()
+        uid = self._config.z_stage
+        if uid not in self.z_stages and uid not in unavailable:
+            problems.add(
+                HalIssueCode.NOT_Z_STAGE,
+                f"Z stage '{uid}' is not a z_stage device.",
+                "hal",
+                "z_stage",
             )
         return problems

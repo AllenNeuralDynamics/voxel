@@ -25,8 +25,8 @@ class LoggingConfig(BaseModel):
 
 
 class RouterServerPortConfig(BaseModel):
-    rpc_port: int = 5555
-    broadcast_port: int = 5556
+    rpc_port: int
+    broadcast_port: int
 
 
 class OpticsConfig(FrozenModel):
@@ -95,6 +95,6 @@ class SeqSweepInstrumentConfig(BaseModel):
 class SeqSweepSystemConfig(SeqSweepInstrumentConfig, validate_assignment=True):
     """The ``seqsweep`` ficus namespace: the instrument config plus the one_liner server and logging."""
 
-    router_server_kwargs: RouterServerPortConfig = Field(default_factory=RouterServerPortConfig)
+    router_server_kwargs: RouterServerPortConfig
     router_server_api: RouterServerConfig
     logging: LoggingConfig

@@ -10,3 +10,7 @@ class ConfigIssueCode(IssueCode):
         "rig.scan_controller.device_missing",
         "`scan_controller` names a device that the rig does not have.",
     )
+    Z_STAGE_MISSING = (
+        "rig.z_stage.device_missing",
+        "`z_stage` names a device that the rig does not have.",
+    )
