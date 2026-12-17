@@ -59,11 +59,10 @@ class SeqSweep:
         refuses unless XY is at home) and parked.
         """
         scan_controller, z_stage = self._hal.scan_controller, self._hal.z_stage
-        if await scan_controller.is_running.get():
-            raise RuntimeError("the XY stage is still moving; stop it at home before opening the rig")
-        referenced = await z_stage.read_is_referenced()
-        await self._log_start_case(referenced)
-        try:
+        try:  # the checks are inside too: a stage that is already moving must be stopped if the start fails
+            await self._check_xy_not_moving()
+            referenced = await z_stage.read_is_referenced()
+            await self._log_start_case(referenced)
             if referenced:
                 self.log.debug("Z is referenced; parking Z first, then home XY")
                 await self._park_z()
@@ -76,9 +75,14 @@ class SeqSweep:
                 await self._reference_z()  # checks that XY is at home, right before Z moves toward the sample
                 await self._park_z()
         except BaseException:
-            await asyncio.shield(z_stage.abort())  # stop a move that did not end
-            await asyncio.shield(scan_controller.abort())
+            # Both stages, each attempted on its own and bounded by abort_timeout_s; a failing or hung abort is
+            # logged and never replaces the failure that stopped the start.
+            await asyncio.shield(self._abort_motion())
             raise
+
+    async def _check_xy_not_moving(self) -> None:
+        if await self._hal.scan_controller.is_running.get():
+            raise RuntimeError("the XY stage is still moving; stop it at home before opening the rig")
 
     async def _log_start_case(self, referenced: bool) -> None:
         """Log what state the rig is in before anything moves: Z referenced or not, XY at home or away."""

@@ -2,6 +2,8 @@
 
 import asyncio
 import logging
+import threading
+import time
 
 import pytest
 from rigup.device.handle import PropView
@@ -229,3 +231,92 @@ def test_the_open_logs_which_start_case_it_is_in_before_it_moves(
     first_move = next(i for i, message in enumerate(messages) if message.startswith("After "))
     assert case < first_move  # logged before anything moves
     assert f"XY at ({xy[0]:.3f}, {xy[1]:.3f}) mm, home (0.000, 0.000) mm" in messages[case]
+
+
+# ---- a failed start stops both stages, whatever fails and however the abort goes -----------------------------------
+
+
+@pytest.fixture
+def aborts(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Each abort the rig receives, in order."""
+    calls: list[str] = []
+    z_abort, xy_abort = SimulatedZStage.abort, SimulatedScanController.abort
+
+    def recording_z(self: SimulatedZStage) -> None:
+        calls.append("z")
+        z_abort(self)
+
+    def recording_xy(self: SimulatedScanController) -> None:
+        calls.append("xy")
+        xy_abort(self)
+
+    monkeypatch.setattr(SimulatedZStage, "abort", recording_z)
+    monkeypatch.setattr(SimulatedScanController, "abort", recording_xy)
+    return calls
+
+
+def test_both_stages_are_aborted_when_xy_is_still_moving_at_the_start(
+    aborts: list[str], monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(SimulatedScanController, "is_running", property(lambda _self: True))
+    with pytest.raises(RuntimeError, match="still moving"):
+        _open()
+    assert sorted(aborts) == ["xy", "z"]
+
+
+def test_both_stages_are_aborted_when_the_first_reference_query_fails(
+    aborts: list[str], monkeypatch: pytest.MonkeyPatch
+):
+    def no_answer(_self: SimulatedZStage) -> bool:
+        raise RuntimeError("no answer")
+
+    monkeypatch.setattr(SimulatedZStage, "read_is_referenced", no_answer)
+    with pytest.raises(RuntimeError, match="no answer"):
+        _open()
+    assert sorted(aborts) == ["xy", "z"]
+
+
+def test_a_z_abort_that_fails_does_not_skip_xy_or_hide_the_start_failure(
+    aborts: list[str], monkeypatch: pytest.MonkeyPatch
+):
+    def park_fails(_self: SimulatedZStage) -> None:
+        raise RuntimeError("park failed")
+
+    def abort_fails(_self: SimulatedZStage) -> None:
+        aborts.append("z")
+        raise RuntimeError("z abort failed")
+
+    monkeypatch.setattr(SimulatedZStage, "park", park_fails)
+    monkeypatch.setattr(SimulatedZStage, "abort", abort_fails)
+    with pytest.raises(RuntimeError, match="park failed"):  # the start failure, not the abort failure
+        _open()
+    assert "xy" in aborts
+
+
+def test_a_z_abort_that_hangs_does_not_block_the_xy_abort(monkeypatch: pytest.MonkeyPatch):
+    release = threading.Event()
+    xy_aborted_at: list[float] = []
+    xy_abort = SimulatedScanController.abort
+
+    def park_fails(_self: SimulatedZStage) -> None:
+        raise RuntimeError("park failed")
+
+    def abort_hangs(_self: SimulatedZStage) -> None:
+        release.wait(2)
+
+    def timed_xy_abort(self: SimulatedScanController) -> None:
+        xy_aborted_at.append(time.monotonic())
+        xy_abort(self)
+
+    monkeypatch.setattr(SimulatedZStage, "park", park_fails)
+    monkeypatch.setattr(SimulatedZStage, "abort", abort_hangs)
+    monkeypatch.setattr(SimulatedScanController, "abort", timed_xy_abort)
+    seqsweep = SeqSweep(make_config(make_rig(abort_timeout_s=0.2)))
+    started = time.monotonic()
+    try:
+        with pytest.raises(RuntimeError, match="park failed"):  # the start failure survives the hung abort
+            asyncio.run(seqsweep.open())
+        assert xy_aborted_at
+        assert xy_aborted_at[0] - started < 1.0  # XY was not held up by the hung Z abort
+    finally:
+        release.set()
