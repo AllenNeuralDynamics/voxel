@@ -25,10 +25,10 @@ def test_failed_start_raises_the_original_error_and_still_closes(monkeypatch: py
     sp = MagicMock()
     sp.OpenCommSimulator.return_value = 1
     sp.Enable.side_effect = RuntimeError("enable failed")  # the start breaks after the connection is open
-    sp.RunBuffer.side_effect = RuntimeError("buffer not loaded")  # so close() also fails: the LCI-off buffer is empty
+    sp.RunBuffer.side_effect = RuntimeError("buffer not loaded")  # so dispose() also fails: the LCI-off buffer is empty
     monkeypatch.setattr(AcsController, "_import_library", staticmethod(lambda: sp))
 
-    with pytest.raises(RuntimeError, match="enable failed"):  # not the ExceptionGroup from close()
+    with pytest.raises(RuntimeError, match="enable failed"):  # not the ExceptionGroup from dispose()
         AcsController("acs", move_velocity_mm_s=50, motion_timeout_s=1, **CONFIG)
 
     assert sp.Disable.call_count == 2  # both axes switched off

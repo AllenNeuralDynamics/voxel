@@ -9,7 +9,7 @@ from seqsweep.rpc.seqsweep_rpc import SeqSweepRpc
 from seqsweep.seqsweep import SeqSweep
 from seqsweep.seqsweep_config_model import OpticsConfig, SeqSweepInstrumentConfig, SeqSweepInstrumentDefaults
 
-from vxl.hal.errors import HALStartupError
+from vxl.station.errors import StartupError
 
 ACS_TARGET = "seqsweep.devices.scan_controller.simulated.SimulatedScanController"
 ACS_INIT = {"move_velocity_mm_s": 50, "motion_timeout_s": 60}
@@ -17,6 +17,8 @@ DEFAULTS = SeqSweepInstrumentDefaults(
     scan_axis="x",
     optics=OpticsConfig(tdi_pixel_um=5.0, magnification=20.0, tdi_image_width_px=4352),
     chamber_edge_margin_mm=10,
+    scan_safe_range_mm=(125.0, 178.75),
+    max_line_rate_hz=470000,
     chambers_step_mm={1: 200.25, 2: 155.0, 3: 109.75},
 )
 
@@ -59,16 +61,17 @@ def test_hal_scan_controller_requires_open():
 
 
 def test_hal_open_fails_when_role_points_at_wrong_type(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr(SimulatedScanController, "__DEVICE_TYPE__", "camera")
-    with pytest.raises(HALStartupError, match=r"hal\.scan_controller\.not_scan_controller") as exc_info:
+    monkeypatch.setattr(SimulatedScanController, "_Device__kind", "camera")  # what the device says it is
+    with pytest.raises(StartupError, match="is not a scan_controller device") as exc_info:
         asyncio.run(HAL(_topology()).open())
-    (violation,) = exc_info.value.violations
-    assert violation.loc == ("hal", "scan_controller")
+    (problem,) = exc_info.value.problems
+    assert problem.code == "hal.scan_controller.not_scan_controller"
+    assert problem.loc == ("hal", "scan_controller")
 
 
 def test_hal_open_skips_role_check_for_unavailable_device():
     hal = HAL(_topology())
-    assert hal._compatibility_violations({"acs"}) == []
+    assert hal._compatibility_problems({"acs"}) == []
 
 
 def test_seqsweep_open_succeeds_with_simulated_scan_controller():
@@ -84,8 +87,8 @@ def test_seqsweep_open_succeeds_with_simulated_scan_controller():
 
 
 def test_seqsweep_open_fails_when_role_points_at_wrong_type(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr(SimulatedScanController, "__DEVICE_TYPE__", "camera")
-    with pytest.raises(HALStartupError, match=r"hal\.scan_controller\.not_scan_controller"):
+    monkeypatch.setattr(SimulatedScanController, "_Device__kind", "camera")  # what the device says it is
+    with pytest.raises(StartupError, match="is not a scan_controller device"):
         asyncio.run(SeqSweep(_config(_topology())).open())
 
 
@@ -104,8 +107,8 @@ def test_rpc_serves_sync_methods_with_the_core_signature():
 
 
 def test_rpc_open_failure_stops_the_loop_thread(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr(SimulatedScanController, "__DEVICE_TYPE__", "camera")
+    monkeypatch.setattr(SimulatedScanController, "_Device__kind", "camera")  # what the device says it is
     rpc = SeqSweepRpc(SeqSweep(_config(_topology())))
-    with pytest.raises(HALStartupError, match=r"hal\.scan_controller\.not_scan_controller"):
+    with pytest.raises(StartupError, match="is not a scan_controller device"):
         rpc.open()
     assert not rpc._loop.running

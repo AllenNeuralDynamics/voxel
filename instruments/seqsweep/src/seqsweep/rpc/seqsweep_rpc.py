@@ -34,7 +34,7 @@ class SeqSweepRpc:
         return call
 
     def open(self) -> None:
-        """Open the rig. Raises ``HALStartupError`` if a device fails to build or fills the wrong role."""
+        """Open the rig. Raises ``StartupError`` if a device fails to build or fills the wrong role."""
         try:
             self._loop.run(self._seqsweep.open())
         except BaseException:

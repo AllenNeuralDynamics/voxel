@@ -29,7 +29,7 @@ class SeqSweep:
     # ==================== Lifecycle ====================
 
     async def open(self) -> None:
-        """Open the rig. Raises ``HALStartupError`` if a device fails to build or fills the wrong role."""
+        """Open the rig. Raises ``StartupError`` if a device fails to build or fills the wrong role."""
         await self._hal.open()
         self.log.info("Rig open with devices: %s", sorted(self._hal.devices))
         defaults = self.config.default

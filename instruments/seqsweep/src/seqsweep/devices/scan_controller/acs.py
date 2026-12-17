@@ -15,8 +15,8 @@ from pathlib import Path
 from typing import Literal
 
 from pydantic import BaseModel
+from rigup.interface import query
 
-from rigup import describe
 from seqsweep.job_model import DerivedScan, ScanDirection, ScanPassConfig
 
 from .acs_model import AcsControllerConfig, HomeParameters, ScanParameters, StripParameters
@@ -44,8 +44,8 @@ class AcsController(ScanController):
     The keyword arguments after ``motion_timeout_s`` are the ``AcsControllerConfig`` fields.
     """
 
-    def __init__(self, uid: str, *, move_velocity_mm_s: float, motion_timeout_s: float, **config: object) -> None:
-        super().__init__(uid, move_velocity_mm_s=move_velocity_mm_s, motion_timeout_s=motion_timeout_s)
+    def __init__(self, device_id: str, *, move_velocity_mm_s: float, motion_timeout_s: float, **config: object) -> None:
+        super().__init__(device_id, move_velocity_mm_s=move_velocity_mm_s, motion_timeout_s=motion_timeout_s)
         self._config = AcsControllerConfig.model_validate(config)
         self._lock = threading.RLock()  # one vendor handle: serialize calls and multi-call sequences
         self._sp = self._import_library()
@@ -59,7 +59,7 @@ class AcsController(ScanController):
             self._load_lci_off()
         except Exception:
             try:
-                self.close()
+                self.dispose()
             except Exception:
                 self.log.exception("ACS close after failed start also failed")
             raise
@@ -99,7 +99,7 @@ class AcsController(ScanController):
                 raise ConnectionError(f"Could not connect to the ACS controller ({target}), error {error}")
         self.log.info("Connected to ACS controller (%s)", target)
 
-    # -- stop: abort() and close() share _stop() --------------------------------------------------------------
+    # -- stop: abort() and dispose() share _stop() --------------------------------------------------------------
 
     def _stop(self) -> None:
         """Stop both buffers, switch the laser and pulses off and halt both axes. The caller holds the lock.
@@ -122,11 +122,10 @@ class AcsController(ScanController):
         if errors:
             raise ExceptionGroup("ACS stop failed", errors)
 
-    @describe(label="Abort", desc="Stop the pass and close every gate; safe when idle")
     def abort(self) -> None:
         sp = self._sp
         with self._lock:
-            if self._hc == -1:  # already closed: close() has stopped everything
+            if self._hc == -1:  # already closed: dispose() has stopped everything
                 return
             try:
                 self._stop()
@@ -134,7 +133,7 @@ class AcsController(ScanController):
                 for axis in self._axes:
                     sp.SetVelocity(self._hc, axis, self._move_velocity_mm_s, sp.SYNCHRONOUS, True)
 
-    def close(self) -> None:
+    def dispose(self) -> None:
         """Shut down in order: laser off, XY home, axes off, close the connection.
 
         If the home move fails or times out, fall back to the hard stop (``_stop``).
@@ -164,7 +163,7 @@ class AcsController(ScanController):
     def _wait_idle(self) -> None:
         """Wait until every buffer has ended and both axes have stopped. The caller holds the lock."""
         deadline = time.monotonic() + self._motion_timeout_s
-        while self.is_running:  # RLock: safe to read while close() holds the lock
+        while self.is_running:  # RLock: safe to read while dispose() holds the lock
             if time.monotonic() > deadline:
                 raise TimeoutError(f"the stage did not reach home within {self._motion_timeout_s} s")
             time.sleep(0.05)
@@ -250,7 +249,7 @@ class AcsController(ScanController):
         )
 
     def _load_lci_off(self) -> None:
-        """Load and compile the LCI-off program; abort() and close() run it after they stop the scan buffer."""
+        """Load and compile the LCI-off program; abort() and dispose() run it after they stop the scan buffer."""
         sp = self._sp
         with self._lock:
             sp.LoadBuffer(
@@ -281,14 +280,12 @@ class AcsController(ScanController):
     # -- status -----------------------------------------------------------------------------------------------
 
     @property
-    @describe(label="Position", desc="Feedback position in mm", units="mm", stream=True)
     def position_mm(self) -> XYPosition:
         with self._lock:
             x, y = (self._sp.GetFPosition(self._hc, axis, self._sp.SYNCHRONOUS, True) for axis in self._axes)
         return XYPosition(x=x, y=y)
 
     @property
-    @describe(label="Running", desc="Whether a pass, the home move or any axis motion is in progress", stream=True)
     def is_running(self) -> bool:
         sp = self._sp
         with self._lock:  # short: a few vendor reads, so abort() is never kept waiting
@@ -299,7 +296,6 @@ class AcsController(ScanController):
             moving = any(sp.GetMotorState(self._hc, axis, sp.SYNCHRONOUS, True) & MST_MOVE for axis in self._axes)
         return program_running or moving
 
-    @describe(label="Read Status", desc="Per-axis motor state and faults")
     def read_status(self) -> StageStatus:
         """Motor state and faults of the X and Y axes."""
         sp = self._sp
@@ -319,7 +315,6 @@ class AcsController(ScanController):
 
     # -- motion -----------------------------------------------------------------------------------------------
 
-    @describe(label="Move To", desc="Move to an absolute (X, Y) position in mm; returns once the move has started")
     def move_abs(self, x_mm: float, y_mm: float, velocity_mm_s: float | None = None) -> None:
         """Start the move; ``velocity_mm_s`` None keeps the current axis velocity (the positioning speed)."""
         if velocity_mm_s is not None and velocity_mm_s <= 0:
@@ -333,15 +328,11 @@ class AcsController(ScanController):
                     self._sp.SetVelocity(self._hc, axis, velocity_mm_s, self._sp.SYNCHRONOUS, True)
             self._sp.ToPointM(self._hc, 0, [axis_x, axis_y, -1], [x_mm, y_mm], self._sp.SYNCHRONOUS, True)
 
-    @describe(label="Move By", desc="Move by a relative (X, Y) step in mm; returns once the move has started")
     def move_rel(self, dx_mm: float, dy_mm: float) -> None:
         # Target from the feedback position, so the limit check sees the real destination.
         position = self.position_mm
         self.move_abs(position.x + dx_mm, position.y + dy_mm)
 
-    @describe(
-        label="Go Home", desc="Start the home buffer to home_mm (not limited by limits_mm); returns once it has started"
-    )
     def go_home(self) -> None:
         with self._lock:
             self._sp.RunBuffer(self._hc, self._config.home_buffer, None, self._sp.SYNCHRONOUS, True)
@@ -353,7 +344,6 @@ class AcsController(ScanController):
 
     # -- scan pass --------------------------------------------------------------------------------------------
 
-    @describe(label="Configure Scan", desc="Load pass geometry and gating")
     def configure(self, config: ScanPassConfig, derived: DerivedScan) -> None:
         low, high = self._config.limits_mm[derived.scan_axis]
         # The move's two ends, with the margin; otherwise the buffer STOPs without an error and skips the strip
@@ -377,7 +367,6 @@ class AcsController(ScanController):
         )
         self._pass = (config, derived)
 
-    @describe(label="Run Pass", desc="Start one strip pass in the given direction")
     def run(self, direction: ScanDirection) -> None:
         """Start the pass and return; ``is_running`` reports when it ends."""
         if self._pass is None:
@@ -392,7 +381,6 @@ class AcsController(ScanController):
         with self._lock:
             self._sp.RunBuffer(self._hc, self._config.scan_buffer, None, self._sp.SYNCHRONOUS, True)
 
-    @property
-    @describe(label="Line pulses", desc="Line pulses fired in the last pass")
-    def pulse_count(self) -> int:
+    @query(label="Read Line Pulses", desc="Line pulses fired in the last pass; compare with the expected line count")
+    def read_pulse_count(self) -> int:
         return int(self._read("pulse_count"))
