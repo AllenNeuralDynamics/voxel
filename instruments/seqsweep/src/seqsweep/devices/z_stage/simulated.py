@@ -58,5 +58,12 @@ class SimulatedZStage(ZStage):
             self._velocity_mm_s = velocity_mm_s
         self._z_um = z_um
 
+    def move_rel(self, dz_um: float, velocity_mm_s: float | None = None) -> None:
+        self._check_relative(dz_um)
+        self._check_velocity(velocity_mm_s)
+        if velocity_mm_s is not None:
+            self._velocity_mm_s = velocity_mm_s
+        self._z_um += dz_um
+
     def abort(self) -> None:
         pass

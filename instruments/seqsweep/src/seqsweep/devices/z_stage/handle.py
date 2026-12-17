@@ -60,6 +60,10 @@ class ZStageHandle(DeviceHandle[ZStage]):
         """Start a move to an absolute Z in um; ``velocity_mm_s`` None: the current speed; a given one replaces it."""
         await self.call("move_abs", z_um, velocity_mm_s)
 
+    async def move_rel(self, dz_um: float, velocity_mm_s: float | None = None) -> None:
+        """Start a move by a relative step in um (+ is away from the sample); allowed while unreferenced."""
+        await self.call("move_rel", dz_um, velocity_mm_s)
+
     async def park(self) -> None:
         """Start the move to the park position."""
         await self.call("park")

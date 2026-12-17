@@ -4,6 +4,7 @@ import asyncio
 import logging
 
 import pytest
+from rigup.device.handle import PropView
 from seqsweep.devices.scan_controller.base import XYPosition
 from seqsweep.devices.scan_controller.simulated import SimulatedScanController
 from seqsweep.devices.z_stage.simulated import SimulatedZStage
@@ -142,8 +143,61 @@ def test_an_unreferenced_z_is_referenced_then_parked_when_xy_is_at_home(
     assert motion == ["z reference", "z park"]
 
 
-def test_an_unreferenced_z_with_xy_away_from_home_still_refuses_to_open(motion: list[str]):
-    # TODO (next step): retract Z with a relative move, home XY, then reference; until then the rig refuses.
-    with pytest.raises(RuntimeError, match="not at home"):
-        _open(z_init={"referenced": False})
-    assert motion == []  # nothing moved
+def test_an_unreferenced_z_with_xy_away_is_retracted_then_xy_homes_then_z_is_referenced_and_parked(
+    motion: list[str], monkeypatch: pytest.MonkeyPatch
+):
+    move_rel = SimulatedZStage.move_rel
+
+    def recording_move_rel(self: SimulatedZStage, dz_um: float, velocity_mm_s: float | None = None) -> None:
+        motion.append(f"z retract {dz_um:g}")
+        move_rel(self, dz_um, velocity_mm_s)
+
+    monkeypatch.setattr(SimulatedZStage, "move_rel", recording_move_rel)
+    _open(z_init={"referenced": False})
+    # the retract is the whole travel (7000 um, up to limits_um's maximum), away from the sample
+    assert motion == ["z retract 7000", "xy home", "z reference", "z park"]
+
+
+def _position_logs(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return [r.getMessage() for r in caplog.records if r.getMessage().startswith("After ")]
+
+
+@pytest.mark.usefixtures("motion")
+def test_the_open_logs_where_z_and_xy_are_after_each_step(caplog: pytest.LogCaptureFixture):
+    caplog.set_level(logging.INFO, logger="seqsweep")
+    _open(z_init={"referenced": False})  # XY away: retract, home, reference, park
+    steps = [message.split(":")[0] for message in _position_logs(caplog)]
+    assert steps == ["After retracting Z", "After homing XY", "After referencing Z", "After parking Z"]
+    assert "Z=" in _position_logs(caplog)[0]
+    assert "um" in _position_logs(caplog)[0]
+    assert "XY=(" in _position_logs(caplog)[0]
+
+
+@pytest.mark.usefixtures("motion")
+def test_a_referenced_open_logs_the_park_and_the_home(caplog: pytest.LogCaptureFixture):
+    caplog.set_level(logging.INFO, logger="seqsweep")
+    _open()
+    steps = [message.split(":")[0] for message in _position_logs(caplog)]
+    assert steps == ["After parking Z", "After homing XY"]
+
+
+def test_a_position_that_cannot_be_read_is_logged_and_does_not_raise(
+    caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+):
+    async def run() -> None:
+        seqsweep = SeqSweep(make_config(make_rig()))
+        await seqsweep._hal.open()
+        try:
+
+            async def no_answer(_self):
+                raise RuntimeError("no answer")
+
+            monkeypatch.setattr(PropView, "get", no_answer)
+            await seqsweep._log_position("testing")  # a diagnostic must not stop the open
+        finally:
+            monkeypatch.undo()
+            await seqsweep._hal.close()
+
+    caplog.set_level(logging.INFO, logger="seqsweep")
+    asyncio.run(run())
+    assert any("could not read the position (no answer)" in r.getMessage() for r in caplog.records)

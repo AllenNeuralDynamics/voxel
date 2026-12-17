@@ -45,6 +45,7 @@ class PiZStage(ZStage):
         VEL({axis: speed})            set the speed of the next moves; it stays until set again
         qVEL(axis)                    the speed the controller holds
         MOV(axis, position)           start a move to an absolute position; returns at once
+        MVR(axis, step)               start a move by a step from where the stage is; returns at once
         qPOS(axis)                    the position
         qONT(axis)                    is the axis on target? False while it is still moving
         HLT(axis, noraise=True)       stop the axis smoothly; noraise: do not raise "error 10, stopped by command"
@@ -171,6 +172,13 @@ class PiZStage(ZStage):
         if velocity_mm_s is not None:
             self.set_velocity(velocity_mm_s)
         self._dev.MOV(self._axis, z_um / UM_PER_MM)  # absolute position in mm; the caller waits for read_is_moving
+
+    def move_rel(self, dz_um: float, velocity_mm_s: float | None = None) -> None:
+        self._check_relative(dz_um)
+        self._check_velocity(velocity_mm_s)
+        if velocity_mm_s is not None:
+            self.set_velocity(velocity_mm_s)
+        self._dev.MVR(self._axis, dz_um / UM_PER_MM)  # a step in mm; the caller waits for read_is_moving
 
     def abort(self) -> None:
         if self._closed:  # the connection is closed: there is nothing to halt

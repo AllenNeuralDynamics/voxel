@@ -88,6 +88,17 @@ class ZStage(Device, ABC, kind="z_stage"):
         if not self.read_is_referenced():
             raise RuntimeError("Z is not referenced: reference it first (with the XY stage at home)")
 
+    def _check_relative(self, dz_um: float) -> None:
+        """Raise ``ValueError`` for a relative step that is not a number or is longer than the travel.
+
+        A referenced stage also has to end inside ``limits_um``. An unreferenced stage does not know where it is, so
+        no limit can be checked: the length bound is all that stops a step.
+        """
+        if not math.isfinite(dz_um) or abs(dz_um) > self._limits.max_um:
+            raise ValueError(f"a relative move must be a number no longer than the travel {self._limits.max_um:g} um")
+        if self.read_is_referenced():
+            self._check_in_limits(self.position_um + dz_um)
+
     @staticmethod
     def _check_velocity(velocity_mm_s: float | None) -> None:
         """Raise ``ValueError`` if a given speed is not positive and finite; subclasses call it before every move."""
@@ -139,6 +150,16 @@ class ZStage(Device, ABC, kind="z_stage"):
 
         A given speed is the same as ``set_velocity`` before the move: it stays the current speed afterwards.
         Raises ``ValueError`` outside ``limits_um`` or for a speed that is not positive.
+        """
+
+    @action(label="Move By", desc="Move by a relative Z step in um (+ is away from the sample); returns at once")
+    @abstractmethod
+    def move_rel(self, dz_um: float, velocity_mm_s: float | None = None) -> None:
+        """Start a move by ``dz_um`` from where the stage is, at ``velocity_mm_s`` (``None``: the current speed).
+
+        Allowed while the stage is not referenced, which is how it is retracted without knowing its position: then only
+        the length of the step is checked. A referenced stage must also end inside ``limits_um``.
+        Raises ``ValueError`` for a step that is too long, a speed that is not positive, or a target outside the limits.
         """
 
     @action(label="Park", desc="Move to the park position; returns once the move has started")

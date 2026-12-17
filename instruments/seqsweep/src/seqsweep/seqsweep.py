@@ -54,8 +54,9 @@ class SeqSweep:
         """Bring the rig to its start position, XY at home and Z parked, whatever it was doing when switched on.
 
         A referenced Z is parked first, so XY never travels with Z near the sample, then XY is sent home. An
-        unreferenced Z cannot be parked by position: it is referenced (which moves it to its reference mark, toward
-        the sample), so XY must already be at home, and Z is parked afterwards.
+        unreferenced Z cannot be parked by position: if XY is away from home it is retracted by a relative step and XY
+        is sent home. Then Z is referenced (which moves it to its reference mark, toward the sample; ``_reference_z``
+        refuses unless XY is at home) and parked.
         """
         scan_controller, z_stage = self._hal.scan_controller, self._hal.z_stage
         if await scan_controller.is_running.get():
@@ -67,9 +68,10 @@ class SeqSweep:
                 await self._park_z()
                 await self._home_xy()  # homing from home is harmless, so there is no check first
             else:
-                # TODO (next step): when XY is away from home, retract Z with a relative move and home XY first, then
-                #   reference. That needs the relative move tried on the rig; until then _reference_z refuses.
-                self.log.debug("Z is not referenced.")
+                if not await scan_controller.read_is_home():
+                    # The position is unknown, so Z cannot be parked: retract it by a relative step, then XY can home.
+                    await self._retract_z()
+                    await self._home_xy()
                 await self._reference_z()  # checks that XY is at home, right before Z moves toward the sample
                 await self._park_z()
         except BaseException:
@@ -77,14 +79,33 @@ class SeqSweep:
             await asyncio.shield(scan_controller.abort())
             raise
 
+    async def _log_position(self, after: str) -> None:
+        """Log where Z and XY are, for bring-up. A read that fails is logged, not raised: it must not stop the open."""
+        try:
+            z_um = await self._hal.z_stage.position_um.get()
+            xy = await self._hal.scan_controller.position_mm.get()
+        except Exception as error:  # a diagnostic must never stop the open
+            self.log.warning("After %s: could not read the position (%s)", after, error)
+            return
+        self.log.info("After %s: Z=%.1f um, XY=(%.3f, %.3f) mm", after, z_um, xy.x, xy.y)
+
     async def _home_xy(self) -> None:
         await self._hal.scan_controller.go_home()
         await self._hal.scan_controller.await_movement()
+        await self._log_position("homing XY")
+
+    async def _retract_z(self) -> None:
+        """Move Z away from the sample by the whole travel. The stage stops at its end: no position is needed."""
+        z_stage = self._hal.z_stage
+        self.log.warning("Z is not referenced; retracting it by a relative move before XY travels")
+        await z_stage.move_rel((await z_stage.limits_um.get()).max_um)
+        await z_stage.await_movement()
+        await self._log_position("retracting Z")
 
     async def _park_z(self) -> None:
         await self._hal.z_stage.park()
         await self._hal.z_stage.await_movement()
-        self.log.debug("Z parked")
+        await self._log_position("parking Z")
 
     async def _reference_z(self) -> None:
         """Reference Z. The move goes toward the sample, so it is refused unless XY is at home right now."""
@@ -102,6 +123,7 @@ class SeqSweep:
         await z_stage.start_reference_move()
         await z_stage.await_referenced()
         self.log.info("Z referenced in %.1f s", time.monotonic() - started)
+        await self._log_position("referencing Z")
 
     async def close(self) -> None:
         """Park Z, home XY, then close the rig; each step is attempted even if an earlier one failed."""

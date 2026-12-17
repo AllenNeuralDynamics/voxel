@@ -94,6 +94,11 @@ class FakeGCSDevice:
         self.position_mm = values
         self._polls_left = 2
 
+    def MVR(self, axes: str, values: float) -> None:  # noqa: N802
+        self.calls.append(("MVR", axes, values))
+        self.position_mm += values
+        self._polls_left = 2
+
     def qPOS(self, axes: str) -> dict[str, float]:  # noqa: N802
         return {axes: self.position_mm}  # keyed by the argument, as pipython does
 
@@ -155,7 +160,7 @@ def _after_startup(device: FakeGCSDevice) -> list[tuple]:
 
 
 def _moves(device: FakeGCSDevice) -> list[tuple]:
-    return [call for call in _after_startup(device) if call[0] in {"VEL", "MOV"}]
+    return [call for call in _after_startup(device) if call[0] in {"VEL", "MOV", "MVR"}]
 
 
 def _calls(device: FakeGCSDevice, name: str) -> list[tuple]:
@@ -186,6 +191,42 @@ def test_move_abs_sends_the_target_in_mm(devices: list[FakeGCSDevice]):
     stage = _stage()
     stage.move_abs(5000.0)
     assert _moves(devices[0]) == [("MOV", AXIS, 5.0)]  # no speed given: the stage keeps its current speed
+
+
+def test_move_rel_sends_the_step_in_mm(devices: list[FakeGCSDevice]):
+    stage = _stage()
+    stage.move_rel(-1500.0)  # the stage starts parked at 7000 um, so this stays inside the limits
+    assert _moves(devices[0]) == [("MVR", AXIS, -1.5)]
+
+
+def test_move_rel_with_a_speed_sets_it_before_the_move(devices: list[FakeGCSDevice]):
+    stage = _stage()
+    stage.move_rel(-1000.0, velocity_mm_s=0.5)
+    assert _moves(devices[0]) == [("VEL", {AXIS: 0.5}), ("MVR", AXIS, -1.0)]
+
+
+def test_move_rel_is_allowed_while_the_axis_is_not_referenced(
+    devices: list[FakeGCSDevice], monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(FakeGCSDevice, "referenced", False)  # the position is unknown, so no limit can be checked
+    stage = _stage()
+    stage.move_rel(2000.0)
+    assert _moves(devices[0]) == [("MVR", AXIS, 2.0)]
+
+
+def test_move_rel_past_the_limits_is_refused_when_the_position_is_known(devices: list[FakeGCSDevice]):
+    stage = _stage()  # parked at 7000 um, the far end of the travel
+    with pytest.raises(ValueError, match="outside the limits"):
+        stage.move_rel(1000.0)
+    assert _moves(devices[0]) == []
+
+
+@pytest.mark.parametrize("dz_um", [7000.1, -7000.1, INF, NAN])
+def test_move_rel_longer_than_the_travel_or_not_a_number_is_refused(devices: list[FakeGCSDevice], dz_um: float):
+    stage = _stage()
+    with pytest.raises(ValueError, match="relative move"):
+        stage.move_rel(dz_um)
+    assert _moves(devices[0]) == []
 
 
 def test_move_abs_with_a_speed_sets_it_before_the_move(devices: list[FakeGCSDevice]):
