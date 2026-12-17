@@ -47,7 +47,7 @@ rig:
     acs:
       target: seqsweep.devices.scan_controller.acs.AcsController
       init:
-        communication_option: simulator  # ethernet_tcp | simulator (SPiiPlus stand-alone simulator; address and port unused)
+        communication_option: ethernet_tcp  # ethernet_tcp | simulator (SPiiPlus simulator)
         address: 10.0.0.100
         port: 701
         axis_x: 0
@@ -56,22 +56,27 @@ rig:
         home_buffer: 4
         lci_off_buffer: 5
         d_buffer: 10  # buffers 0-9 are program buffers, the D-Buffer follows
-        line_pulse_width_ms: 0.001  # ms
+        line_pulse_width_ms: 0.001
         scan_accel: 6000  # mm/s²
         scan_decel: 6000  # mm/s²
         move_velocity_mm_s: 50  # positioning moves, not scans
-        motion_timeout_s: 60  # give up waiting for a motor to enable or a move to end; the longest move is ~270 mm, about 5 s
+        motion_timeout_s: 60
         home_mm: [0.0, 0.0]  # reached by the home buffer, so it may lie outside limits_mm
         limits_mm:
           x: [20, 290]
           y: [20, 290]
-    z:  # simulated, like the ACS simulator above; the PI C-414 replaces it later
-      target: seqsweep.devices.z_stage.simulated.SimulatedZStage
+    z:
+      target: seqsweep.devices.z_stage.pi.PiZStage
       init:
+        serial: "0424005247"
+        axis: "1"
+        controller: C-414
+        on_target_tolerance_mm: 0.0005
         limits_um: [3000, 7000]  # [safe minimum, travel maximum]; 0 is toward the sample
         park_um: 7000  # retracted
-        settle_s: 0.0  # wait after a move before imaging; tune on the real stage
-        motion_timeout_s: 60  # give up waiting for a move to end; the travel is 7 mm, so a move takes seconds
+        settle_s: 0.0  # wait after a move before imaging;
+        initial_velocity_mm_s: 1.0
+        motion_timeout_s: 120
   scan_controller: acs
   z_stage: z
   # TODO: nodes (WS2/WS3 cameras over tcp://), cameras, lasers roles

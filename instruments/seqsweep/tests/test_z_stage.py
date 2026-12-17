@@ -11,7 +11,14 @@ NAN = float("nan")
 
 
 def _stage(**overrides: object) -> SimulatedZStage:
-    settings = {"limits_um": LIMITS, "park_um": PARK, "settle_s": 0.0, "motion_timeout_s": 60.0, **overrides}
+    settings = {
+        "limits_um": LIMITS,
+        "park_um": PARK,
+        "settle_s": 0.0,
+        "motion_timeout_s": 60.0,
+        "initial_velocity_mm_s": 1.0,
+        **overrides,
+    }
     return SimulatedZStage("z", **settings)  # type: ignore[arg-type]
 
 
@@ -31,7 +38,7 @@ def test_stage_exposes_its_settings():
 def test_stage_starts_parked_and_not_moving():
     stage = _stage()
     assert stage.position_um == PARK
-    assert stage.is_moving is False
+    assert stage.read_is_moving() is False
 
 
 def test_move_abs_goes_to_the_target():
@@ -95,6 +102,9 @@ def test_abort_is_safe_when_idle():
         ({"motion_timeout_s": INF}, "motion_timeout_s must be positive and finite"),
         ({"motion_timeout_s": -INF}, "motion_timeout_s must be positive and finite"),
         ({"motion_timeout_s": NAN}, "motion_timeout_s must be positive and finite"),  # a deadline that cannot expire
+        ({"initial_velocity_mm_s": 0.0}, "velocity_mm_s must be positive"),
+        ({"initial_velocity_mm_s": INF}, "velocity_mm_s must be positive and finite"),
+        ({"initial_velocity_mm_s": NAN}, "velocity_mm_s must be positive and finite"),
     ],
 )
 def test_unusable_settings_are_refused_at_construction(overrides: dict[str, object], message: str):
@@ -102,9 +112,44 @@ def test_unusable_settings_are_refused_at_construction(overrides: dict[str, obje
         _stage(**overrides)
 
 
-@pytest.mark.parametrize("name", ["settle_s", "motion_timeout_s"])
+@pytest.mark.parametrize("name", ["settle_s", "motion_timeout_s", "initial_velocity_mm_s"])
 def test_settle_time_and_timeout_have_no_default(name: str):
-    settings = {"limits_um": LIMITS, "park_um": PARK, "settle_s": 0.0, "motion_timeout_s": 60.0}
+    settings = {
+        "limits_um": LIMITS,
+        "park_um": PARK,
+        "settle_s": 0.0,
+        "motion_timeout_s": 60.0,
+        "initial_velocity_mm_s": 1.0,
+    }
     del settings[name]
     with pytest.raises(TypeError, match=name):
         SimulatedZStage("z", **settings)  # type: ignore[arg-type]
+
+
+def test_the_stage_starts_at_the_configured_speed():
+    assert _stage(initial_velocity_mm_s=0.7).read_velocity() == 0.7
+
+
+def test_the_speed_can_be_changed_and_stays_until_changed_again():
+    stage = _stage()
+    stage.set_velocity(2.5)
+    stage.move_abs(5000.0)  # no speed given: the current one
+    assert stage.read_velocity() == 2.5
+
+
+def test_a_move_with_a_speed_changes_the_current_speed():
+    stage = _stage()
+    stage.move_abs(5000.0, velocity_mm_s=0.4)
+    assert stage.read_velocity() == 0.4
+
+
+@pytest.mark.parametrize("velocity", [0.0, -1.0, INF, NAN])
+def test_an_unusable_speed_is_refused_and_the_speed_stays(velocity: float):
+    stage = _stage(initial_velocity_mm_s=1.0)
+    with pytest.raises(ValueError, match="velocity_mm_s must be positive"):
+        stage.set_velocity(velocity)
+    assert stage.read_velocity() == 1.0
+
+
+def test_set_velocity_returns_the_speed_the_stage_took():
+    assert _stage().set_velocity(2.5) == 2.5

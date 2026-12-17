@@ -12,7 +12,7 @@ from abc import ABC, abstractmethod
 
 from pydantic import BaseModel
 from rigup.device import Device
-from rigup.interface import action, fact, failsafe, stream
+from rigup.interface import action, fact, failsafe, query, stream
 
 
 class ZLimits(BaseModel, frozen=True):
@@ -37,6 +37,7 @@ class ZStage(Device, ABC, kind="z_stage"):
         park_um: float,
         settle_s: float,
         motion_timeout_s: float,
+        initial_velocity_mm_s: float,
     ) -> None:
         super().__init__(device_id)
         low_um, high_um = limits_um
@@ -50,6 +51,7 @@ class ZStage(Device, ABC, kind="z_stage"):
             raise ValueError("settle_s must not be negative and must be finite")
         if not 0 < motion_timeout_s < math.inf:  # a NaN or infinite timeout would never expire on a stuck stage
             raise ValueError("motion_timeout_s must be positive and finite")
+        self._check_velocity(initial_velocity_mm_s)  # the speed the stage starts at; a subclass applies it
         self.log = logging.getLogger(__name__ + "." + self.__class__.__name__)
         self._limits = ZLimits(min_um=low_um, max_um=high_um)
         self._park_um = park_um
@@ -89,21 +91,34 @@ class ZStage(Device, ABC, kind="z_stage"):
 
     @property
     @abstractmethod
-    @stream("fast", label="Position", desc="Feedback position", units="um")
+    @stream("normal", label="Position", desc="Feedback position", units="um")
     def position_um(self) -> float:
         """Current Z feedback position."""
 
-    @property
+    @query(label="Read Moving", desc="Whether the stage is still travelling to its target")
     @abstractmethod
-    @stream("fast", label="Moving", desc="Whether the stage is still travelling to its target")
-    def is_moving(self) -> bool:
-        """True until the stage is on target."""
+    def read_is_moving(self) -> bool:
+        """True until the stage is on target. Read on each call, not streamed."""
+
+    @query(label="Read Speed", desc="Speed of the moves that give none, in mm/s")
+    @abstractmethod
+    def read_velocity(self) -> float:
+        """The stage's current speed, read on each call: it stays in force until it is changed."""
+
+    @action(label="Set Speed", desc="Set the speed of the following moves, in mm/s; returns the speed the stage took")
+    @abstractmethod
+    def set_velocity(self, velocity_mm_s: float) -> float:
+        """Change the current speed and return the speed the stage took (a controller may clamp it).
+
+        Raises ``ValueError`` for a speed that is not positive and finite.
+        """
 
     @action(label="Move To", desc="Move to an absolute Z in um; returns once the move has started")
     @abstractmethod
     def move_abs(self, z_um: float, velocity_mm_s: float | None = None) -> None:
-        """Start the move at ``velocity_mm_s`` (``None``: the stage's current speed).
+        """Start the move at ``velocity_mm_s`` (``None``: the current speed).
 
+        A given speed is the same as ``set_velocity`` before the move: it stays the current speed afterwards.
         Raises ``ValueError`` outside ``limits_um`` or for a speed that is not positive.
         """
 

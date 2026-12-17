@@ -12,6 +12,7 @@ dependencies = [
     "numpy>=2.3.4",
     "pydantic>=2.11.9",
     "pyyaml>=6.0",
+    "pipython",  # PI Z stage; on Windows it also needs PI's GCS DLL, from PI's software installer
     "coloredlogs",
     "one-liner @ git+https://github.com/AllenNeuralDynamics/one-liner.git@main",
     "ficus @ git+https://github.com/AllenNeuralDynamics/ficus.git",

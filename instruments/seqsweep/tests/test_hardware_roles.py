@@ -138,7 +138,7 @@ def test_z_stage_handle_moves_waits_and_parks():
             await z.move_abs(5000, velocity_mm_s=1.0)
             await z.await_movement()
             assert await z.position_um.get() == 5000
-            assert not await z.is_moving.get()
+            assert not await z.read_is_moving()
             with pytest.raises(Exception, match="outside the limits"):  # a move outside limits_um is refused
                 await z.move_abs(1000)
             assert await z.position_um.get() == 5000
@@ -182,7 +182,7 @@ def test_z_stage_await_movement_waits_for_the_settle_time():
 
 
 def test_z_stage_await_movement_times_out_when_the_move_does_not_end(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr(SimulatedZStage, "is_moving", property(lambda _self: True))
+    monkeypatch.setattr(SimulatedZStage, "read_is_moving", lambda _self: True)
 
     async def run() -> None:
         hal = HAL(make_rig())
@@ -203,7 +203,7 @@ def test_z_stage_await_movement_times_out_even_when_the_status_read_hangs(monkey
         release.wait(5)  # a stage that does not answer
         return True
 
-    monkeypatch.setattr(SimulatedZStage, "is_moving", property(hanging_is_moving))
+    monkeypatch.setattr(SimulatedZStage, "read_is_moving", hanging_is_moving)
 
     async def run() -> float:
         hal = HAL(make_rig())
