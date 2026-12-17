@@ -173,6 +173,11 @@ class SeqSweep:
         self._check_stage_free()
         await self._hal.z_stage.move_abs(z_um, velocity_mm_s)
 
+    async def z_park(self) -> None:
+        """Move Z to its park position (retracted); returns once the move has started."""
+        self._check_stage_free()
+        await self._hal.z_stage.park()
+
     async def z_velocity(self) -> float:
         """The Z speed in mm/s, read from the stage now."""
         return await self._hal.z_stage.read_velocity()
