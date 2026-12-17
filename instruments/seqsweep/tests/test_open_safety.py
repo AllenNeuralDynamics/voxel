@@ -201,3 +201,31 @@ def test_a_position_that_cannot_be_read_is_logged_and_does_not_raise(
     caplog.set_level(logging.INFO, logger="seqsweep")
     asyncio.run(run())
     assert any("could not read the position (no answer)" in r.getMessage() for r in caplog.records)
+
+
+@pytest.mark.parametrize(
+    ("referenced", "xy", "expected"),
+    [
+        (True, (0.0, 0.0), "Start case: Z referenced, XY at home"),
+        (True, (50.0, 20.0), "Start case: Z referenced, XY away from home"),
+        (False, (0.0, 0.0), "Start case: Z not referenced, XY at home"),
+        (False, (50.0, 20.0), "Start case: Z not referenced, XY away from home"),
+    ],
+)
+def test_the_open_logs_which_start_case_it_is_in_before_it_moves(
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    referenced: bool,
+    xy: tuple[float, float],
+    expected: str,
+):
+    position = {"x": xy[0], "y": xy[1]}
+    monkeypatch.setattr(SimulatedScanController, "position_mm", property(lambda _self: XYPosition(**position)))
+    monkeypatch.setattr(SimulatedScanController, "go_home", lambda _self: position.update(x=0.0, y=0.0))
+    caplog.set_level(logging.INFO, logger="seqsweep")
+    _open(z_init={"referenced": referenced})
+    messages = [r.getMessage() for r in caplog.records]
+    case = next(i for i, message in enumerate(messages) if message.startswith(expected))
+    first_move = next(i for i, message in enumerate(messages) if message.startswith("After "))
+    assert case < first_move  # logged before anything moves
+    assert f"XY at ({xy[0]:.3f}, {xy[1]:.3f}) mm, home (0.000, 0.000) mm" in messages[case]

@@ -62,6 +62,7 @@ class SeqSweep:
         if await scan_controller.is_running.get():
             raise RuntimeError("the XY stage is still moving; stop it at home before opening the rig")
         referenced = await z_stage.read_is_referenced()
+        await self._log_start_case(referenced)
         try:
             if referenced:
                 self.log.debug("Z is referenced; parking Z first, then home XY")
@@ -78,6 +79,25 @@ class SeqSweep:
             await asyncio.shield(z_stage.abort())  # stop a move that did not end
             await asyncio.shield(scan_controller.abort())
             raise
+
+    async def _log_start_case(self, referenced: bool) -> None:
+        """Log what state the rig is in before anything moves: Z referenced or not, XY at home or away."""
+        scan_controller = self._hal.scan_controller
+        try:
+            at_home = await scan_controller.read_is_home()
+            position, home = await scan_controller.position_mm.get(), await scan_controller.home_mm.get()
+        except Exception as error:  # a diagnostic must never stop the open
+            self.log.warning("Start case: could not read where XY is (%s)", error)
+            return
+        self.log.info(
+            "Start case: Z %s, XY %s (XY at (%.3f, %.3f) mm, home (%.3f, %.3f) mm)",
+            "referenced" if referenced else "not referenced",
+            "at home" if at_home else "away from home",
+            position.x,
+            position.y,
+            home.x,
+            home.y,
+        )
 
     async def _log_position(self, after: str) -> None:
         """Log where Z and XY are, for bring-up. A read that fails is logged, not raised: it must not stop the open."""
