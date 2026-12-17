@@ -15,6 +15,18 @@ router_server_api:
     seqsweep_reset:
       obj_name: "seqsweep"
       attr_name: "reset"
+    seqsweep_z_move_abs:
+      obj_name: "seqsweep"
+      attr_name: "z_move_abs"
+    seqsweep_z_park:
+      obj_name: "seqsweep"
+      attr_name: "z_park"
+    seqsweep_z_velocity:
+      obj_name: "seqsweep"
+      attr_name: "z_velocity"
+    seqsweep_z_set_velocity:
+      obj_name: "seqsweep"
+      attr_name: "z_set_velocity"
     seqsweep_get_job:
       obj_name: "seqsweep"
       attr_name: "get_job"

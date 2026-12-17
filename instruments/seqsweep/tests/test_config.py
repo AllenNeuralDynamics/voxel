@@ -5,6 +5,7 @@ import yaml
 from pydantic import ValidationError
 from seqsweep.codes import ConfigIssueCode
 from seqsweep.config import SeqSweepConfig
+from seqsweep.seqsweep import SeqSweep
 from seqsweep.seqsweep_config_model import SeqSweepSystemConfig
 
 from .support import make_rig
@@ -148,3 +149,19 @@ def test_the_abort_timeout_is_a_rig_setting_that_defaults_to_five_seconds_and_ca
 def test_the_abort_timeout_must_be_positive_and_finite(value: float):
     with pytest.raises(ValidationError, match="abort_timeout_s"):
         make_rig(abort_timeout_s=value)
+
+
+@pytest.mark.parametrize("name", ["seqsweep", "seqsweep_simulated"])
+def test_shipped_defaults_name_the_z_calls_a_gui_can_make(name: str):
+    path = CONFIGS / name / "default.yml"
+    named = yaml.safe_load(path.read_text(encoding="utf-8"))["router_server_api"]["named_calls"]
+    calls = {call["attr_name"] for call in named.values()}
+    assert {"z_move_abs", "z_park", "z_velocity", "z_set_velocity"} <= calls
+
+
+@pytest.mark.parametrize("name", ["seqsweep", "seqsweep_simulated"])
+def test_every_named_call_is_a_method_of_seqsweep(name: str):
+    path = CONFIGS / name / "default.yml"
+    named = yaml.safe_load(path.read_text(encoding="utf-8"))["router_server_api"]["named_calls"]
+    for call in named.values():
+        assert callable(getattr(SeqSweep, call["attr_name"], None)), call["attr_name"]
