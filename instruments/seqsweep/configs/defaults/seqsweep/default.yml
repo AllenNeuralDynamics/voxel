@@ -78,7 +78,7 @@ rig:
         park_um: 7000  # retracted
         settle_s: 0.0  # wait after a move before imaging;
         initial_velocity_mm_s: 1.0
-        motion_timeout_s: 120
+        motion_timeout_s: 20  # a move or the reference takes about 10 s at most; a stuck stage is stopped after this
   scan_controller: acs
   z_stage: z
   # TODO: nodes (WS2/WS3 cameras over tcp://), cameras, lasers roles

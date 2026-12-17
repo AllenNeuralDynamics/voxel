@@ -1,6 +1,7 @@
 """Opening SeqSweep: Z is referenced only with the XY stage at home, otherwise the rig refuses to open."""
 
 import asyncio
+import logging
 
 import pytest
 from seqsweep.devices.scan_controller.base import XYPosition
@@ -69,3 +70,20 @@ def test_a_z_that_does_not_end_up_referenced_fails_the_open(monkeypatch: pytest.
     seqsweep = SeqSweep(make_config(make_rig(z_init={"referenced": False, "motion_timeout_s": 0.2})))
     with pytest.raises(TimeoutError, match="not referenced"):
         asyncio.run(seqsweep.open())
+
+
+def test_the_log_says_when_z_is_referenced(caplog: pytest.LogCaptureFixture):
+    caplog.set_level(logging.INFO, logger="seqsweep")
+    _open(z_init={"referenced": False})
+    assert any(r.getMessage().startswith("Z referenced in ") for r in caplog.records)
+
+
+def test_the_log_does_not_claim_a_reference_that_failed(
+    caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(SimulatedZStage, "start_reference_move", lambda _self: None)  # the reference move never ends
+    caplog.set_level(logging.INFO, logger="seqsweep")
+    seqsweep = SeqSweep(make_config(make_rig(z_init={"referenced": False, "motion_timeout_s": 0.2})))
+    with pytest.raises(TimeoutError):
+        asyncio.run(seqsweep.open())
+    assert not any("Z referenced in" in r.getMessage() for r in caplog.records)
