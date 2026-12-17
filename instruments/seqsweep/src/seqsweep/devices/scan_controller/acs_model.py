@@ -50,12 +50,6 @@ class AcsControllerConfig(FrozenModel):
     home_mm: tuple[float, float] = Field(
         description="Home position (X, Y); reached by the home buffer, so it may lie outside limits_mm"
     )
-    home_tolerance_mm: float = Field(
-        gt=0,
-        allow_inf_nan=False,
-        description="How far each axis may be from home_mm and still count as at home: Z is referenced with XY at "
-        "home, and the reference move must not reach the sample",
-    )
     limits_mm: dict[Literal["x", "y"], tuple[float, float]] = Field(description="Reachable range per axis")
 
     @model_validator(mode="after")

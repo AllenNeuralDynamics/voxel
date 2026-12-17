@@ -4,7 +4,6 @@ from unittest.mock import MagicMock
 
 import pytest
 from seqsweep.devices.scan_controller.acs import AcsController
-from seqsweep.devices.scan_controller.acs_model import AcsControllerConfig
 
 CONFIG = {
     "communication_option": "simulator",
@@ -18,7 +17,6 @@ CONFIG = {
     "scan_accel": 100.0,
     "scan_decel": 100.0,
     "home_mm": (0.0, 0.0),
-    "home_tolerance_mm": 0.1,
     "limits_mm": {"x": (0.0, 200.0), "y": (0.0, 200.0)},
 }
 
@@ -54,25 +52,3 @@ def test_dispose_stops_and_switches_off_but_does_not_home(monkeypatch: pytest.Mo
     assert run_buffers == [CONFIG["lci_off_buffer"]]  # laser off only: the home buffer is not run
     assert sp.Disable.call_count == 2
     sp.CloseComm.assert_called_once()
-
-
-def test_the_controller_reports_home_and_how_close_counts_as_home(monkeypatch: pytest.MonkeyPatch):
-    sp = MagicMock()
-    sp.OpenCommSimulator.return_value = 1
-    sp.UploadBuffer.return_value = ""
-    sp.GetProgramError.return_value = 0
-    monkeypatch.setattr(AcsController, "_import_library", staticmethod(lambda: sp))
-    acs = AcsController("acs", move_velocity_mm_s=50, motion_timeout_s=1, **{**CONFIG, "home_tolerance_mm": 0.25})
-    assert acs.home_tolerance_mm == 0.25
-
-
-@pytest.mark.parametrize("bad", [0, -0.1, float("inf"), float("nan")])
-def test_the_home_tolerance_must_be_positive_and_finite(bad: float):
-    with pytest.raises(ValueError, match="home_tolerance_mm"):
-        AcsControllerConfig.model_validate({**CONFIG, "home_tolerance_mm": bad})
-
-
-def test_the_home_tolerance_is_required():
-    settings = {name: value for name, value in CONFIG.items() if name != "home_tolerance_mm"}
-    with pytest.raises(ValueError, match="home_tolerance_mm"):
-        AcsControllerConfig.model_validate(settings)

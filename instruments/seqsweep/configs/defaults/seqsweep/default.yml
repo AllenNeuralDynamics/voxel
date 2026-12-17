@@ -62,7 +62,6 @@ rig:
         move_velocity_mm_s: 50  # positioning moves, not scans
         motion_timeout_s: 60
         home_mm: [0.0, 0.0]  # reached by the home buffer, so it may lie outside limits_mm
-        home_tolerance_mm: 0.1  # XY counts as home when each axis is this close to home_mm; Z is referenced there
         limits_mm:
           x: [20, 290]
           y: [20, 290]
@@ -72,7 +71,6 @@ rig:
         serial: "0424005247"
         axis: "1"
         controller: C-414
-        reference_velocity_mm_s: 1.0
         on_target_tolerance_mm: 0.0005
         limits_um: [3000, 7000]  # [safe minimum, travel maximum]; 0 is toward the sample
         park_um: 7000  # retracted

@@ -1,4 +1,4 @@
-"""Config of the PI Z stage: how to reach the controller and how to reference it."""
+"""Config of the PI Z stage: how to reach the controller."""
 
 from pydantic import Field
 from vxlib.schema import FrozenModel
@@ -14,12 +14,6 @@ class PiZStageConfig(FrozenModel):
     serial: str = Field(min_length=1, description="USB serial number of the controller")
     axis: str = Field(min_length=1, description="Controller axis name of the Z stage")
     controller: str = Field(min_length=1, description="PI controller model, as pipython names it (e.g. C-414)")
-    reference_velocity_mm_s: float = Field(
-        gt=0,
-        allow_inf_nan=False,
-        description="Speed of the reference move, set before it starts. Required: a reference speed of 0 on the "
-        "controller makes reference moves impossible",
-    )
     on_target_tolerance_mm: float = Field(
         gt=0,
         allow_inf_nan=False,

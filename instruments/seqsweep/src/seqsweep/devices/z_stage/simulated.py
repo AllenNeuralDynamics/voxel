@@ -15,7 +15,6 @@ class SimulatedZStage(ZStage):
         settle_s: float,
         motion_timeout_s: float,
         initial_velocity_mm_s: float,
-        referenced: bool = True,
     ) -> None:
         super().__init__(
             device_id,
@@ -26,7 +25,6 @@ class SimulatedZStage(ZStage):
             initial_velocity_mm_s=initial_velocity_mm_s,
         )
         self._velocity_mm_s = initial_velocity_mm_s
-        self._referenced = referenced
         self._z_um = park_um  # the real stage is parked when the rig is switched on
 
     @property
@@ -39,19 +37,12 @@ class SimulatedZStage(ZStage):
     def read_velocity(self) -> float:
         return self._velocity_mm_s
 
-    def read_is_referenced(self) -> bool:
-        return self._referenced
-
-    def start_reference_move(self) -> None:
-        self._referenced = True
-
     def set_velocity(self, velocity_mm_s: float) -> float:
         self._check_velocity(velocity_mm_s)
         self._velocity_mm_s = velocity_mm_s
         return velocity_mm_s
 
     def move_abs(self, z_um: float, velocity_mm_s: float | None = None) -> None:
-        self._check_referenced()
         self._check_in_limits(z_um)
         self._check_velocity(velocity_mm_s)
         if velocity_mm_s is not None:

@@ -151,22 +151,5 @@ def test_an_unusable_speed_is_refused_and_the_speed_stays(velocity: float):
     assert stage.read_velocity() == 1.0
 
 
-def test_the_stage_starts_referenced():
-    assert _stage().read_is_referenced() is True
-
-
-def test_an_unreferenced_stage_refuses_every_move_until_it_is_referenced():
-    stage = _stage(referenced=False)
-    assert stage.read_is_referenced() is False
-    with pytest.raises(RuntimeError, match="not referenced"):
-        stage.move_abs(5000.0)
-    with pytest.raises(RuntimeError, match="not referenced"):
-        stage.park()
-    stage.start_reference_move()
-    assert stage.read_is_referenced() is True
-    stage.move_abs(5000.0)
-    assert stage.position_um == 5000.0
-
-
 def test_set_velocity_returns_the_speed_the_stage_took():
     assert _stage().set_velocity(2.5) == 2.5
