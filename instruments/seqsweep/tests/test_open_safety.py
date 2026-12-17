@@ -1,4 +1,4 @@
-"""Opening SeqSweep: Z is referenced only with the XY stage at home, otherwise the rig refuses to open."""
+"""Opening SeqSweep: the rig starts at XY home with Z parked, whatever the stages were doing when it was switched on."""
 
 import asyncio
 import logging
@@ -59,7 +59,9 @@ def test_a_small_offset_from_home_is_within_the_tolerance(referenced: list[str],
 
 def test_the_tolerance_is_the_one_of_the_xy_controller(referenced: list[str], monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(SimulatedScanController, "position_mm", property(lambda _self: XYPosition(x=0.05, y=0.0)))
-    seqsweep = SeqSweep(make_config(make_rig(acs_init={"home_tolerance_mm": 0.01})))  # tighter than the offset
+    seqsweep = SeqSweep(
+        make_config(make_rig(z_init={"referenced": False}, acs_init={"home_tolerance_mm": 0.01}))  # tighter than offset
+    )
     with pytest.raises(RuntimeError, match=r"not at home.*tolerance 0\.01 mm"):
         asyncio.run(seqsweep.open())
     assert referenced == []
@@ -87,3 +89,61 @@ def test_the_log_does_not_claim_a_reference_that_failed(
     with pytest.raises(TimeoutError):
         asyncio.run(seqsweep.open())
     assert not any("Z referenced in" in r.getMessage() for r in caplog.records)
+
+
+# ---- the start position: Z parked, XY home ----------------------------------------------------------------------
+
+
+@pytest.fixture
+def motion(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """The order of the moves the open makes. XY starts away from home; go_home brings it back."""
+    events: list[str] = []
+    xy = {"x": 50.0, "y": 20.0}
+    monkeypatch.setattr(SimulatedScanController, "position_mm", property(lambda _self: XYPosition(**xy)))
+
+    def go_home(_self: SimulatedScanController) -> None:
+        events.append("xy home")
+        xy.update(x=0.0, y=0.0)
+
+    monkeypatch.setattr(SimulatedScanController, "go_home", go_home)
+    park, reference = SimulatedZStage.park, SimulatedZStage.start_reference_move
+
+    def recording_park(self: SimulatedZStage) -> None:
+        events.append("z park")
+        park(self)
+
+    def recording_reference(self: SimulatedZStage) -> None:
+        events.append("z reference")
+        reference(self)
+
+    monkeypatch.setattr(SimulatedZStage, "park", recording_park)
+    monkeypatch.setattr(SimulatedZStage, "start_reference_move", recording_reference)
+    return events
+
+
+def test_a_referenced_z_is_parked_before_xy_goes_home(motion: list[str]):
+    _open()  # Z referenced, XY away from home
+    assert motion == ["z park", "xy home"]
+
+
+def test_a_referenced_z_is_parked_and_xy_homed_even_when_xy_is_already_home(
+    motion: list[str], monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(SimulatedScanController, "position_mm", property(lambda _self: XYPosition(x=0.0, y=0.0)))
+    _open()  # the same two steps every time: no check whether XY needs them
+    assert motion == ["z park", "xy home"]
+
+
+def test_an_unreferenced_z_is_referenced_then_parked_when_xy_is_at_home(
+    motion: list[str], monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(SimulatedScanController, "position_mm", property(lambda _self: XYPosition(x=0.0, y=0.0)))
+    _open(z_init={"referenced": False})
+    assert motion == ["z reference", "z park"]
+
+
+def test_an_unreferenced_z_with_xy_away_from_home_still_refuses_to_open(motion: list[str]):
+    # TODO (next step): retract Z with a relative move, home XY, then reference; until then the rig refuses.
+    with pytest.raises(RuntimeError, match="not at home"):
+        _open(z_init={"referenced": False})
+    assert motion == []  # nothing moved
