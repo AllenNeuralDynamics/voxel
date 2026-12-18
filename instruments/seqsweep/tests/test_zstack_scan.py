@@ -335,7 +335,7 @@ def test_new_work_is_refused_while_close_is_shutting_down(monkeypatch: pytest.Mo
             with pytest.raises(RuntimeError, match="busy"):
                 await seqsweep.start_acquisition(JOB)
             with pytest.raises(RuntimeError, match="busy"):
-                await seqsweep.stage_move_abs(150.0, 200.0)
+                await seqsweep.xy_move_abs(150.0, 200.0)
         finally:
             park_may_finish.set()
             await closing

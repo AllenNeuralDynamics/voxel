@@ -206,7 +206,7 @@ class SeqSweep:
         # Launch in the background
         self._scan_task = asyncio.create_task(self._run_passes(scan_job, self._derived))
 
-    # ==================== Stage test API ====================
+    # ==================== XY and Z test API ====================
 
     def _check_stage_free(self) -> None:
         # TODO: the RuntimeError currently propagates to the RPC client and breaks it.
@@ -214,22 +214,22 @@ class SeqSweep:
         if self._scan_task is not None and not self._scan_task.done():
             raise RuntimeError("the stage cannot be moved while busy: a scan or a shutdown is in progress")
 
-    async def stage_move_abs(self, x_mm: float, y_mm: float) -> None:
+    async def xy_move_abs(self, x_mm: float, y_mm: float) -> None:
         """Move the stage to an absolute (X, Y) position in mm; returns once the move has started."""
         self._check_stage_free()
         await self._hal.scan_controller.move_abs(x_mm, y_mm)
 
-    async def stage_move_rel(self, dx_mm: float, dy_mm: float) -> None:
+    async def xy_move_rel(self, dx_mm: float, dy_mm: float) -> None:
         """Move the stage by a relative (X, Y) step in mm; returns once the move has started."""
         self._check_stage_free()
         await self._hal.scan_controller.move_rel(dx_mm, dy_mm)
 
-    async def stage_go_home(self) -> None:
+    async def xy_go_home(self) -> None:
         """Move the stage to its home position (home_mm); returns once the move has started."""
         self._check_stage_free()
         await self._hal.scan_controller.go_home()
 
-    async def stage_await_movement(self) -> None:
+    async def xy_await_movement(self) -> None:
         """Block until both axes have settled."""
         await self._hal.scan_controller.await_movement()
 
@@ -255,11 +255,11 @@ class SeqSweep:
         self._check_stage_free()
         return await self._hal.z_stage.set_velocity(velocity_mm_s)
 
-    async def stage_position(self) -> dict[str, float]:
+    async def xy_position(self) -> dict[str, float]:
         """The (X, Y) feedback position in mm, as ``{'x': ..., 'y': ...}``; cheap to poll."""
         return (await self._hal.scan_controller.position_mm.get()).model_dump()
 
-    async def stage_status(self) -> dict[str, dict[str, bool | int]]:
+    async def xy_status(self) -> dict[str, dict[str, bool | int]]:
         """Per-axis motor state and faults: ``{'x': {...}, 'y': {...}}``."""
         return (await self._hal.scan_controller.read_status()).model_dump()
 

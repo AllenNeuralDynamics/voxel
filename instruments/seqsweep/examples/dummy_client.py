@@ -11,7 +11,7 @@ import yaml
 from one_liner.client import RouterClient  # type: ignore[import-untyped]
 
 STEP_MM = 1.0
-STAGE_TEST_START_MM = (155.0, 155.0)  # inside limits_mm, where move_rel is allowed
+XY_TEST_START_MM = (155.0, 155.0)  # inside limits_mm, where move_rel is allowed
 POLL_S = 2.0
 Z_TEST_POSITION_UM = 5000.0  # inside limits_um [3000, 7000]
 Z_TEST_SPEED_MM_S = 5.0
@@ -24,21 +24,21 @@ def call(client: RouterClient, name: str, **kwargs: Any) -> Any:
 
 
 def move(client: RouterClient, name: str, label: str, **kwargs: float) -> None:
-    """Call a stage move, wait for it to end and print where the stage is."""
+    """Call an XY move, wait for it to end and print where the XY stage is."""
     call(client, name, **kwargs)
-    call(client, "stage_await_movement")
-    position = call(client, "stage_position")
+    call(client, "xy_await_movement")
+    position = call(client, "xy_position")
     print(f"  {label}: " + ", ".join(f"{axis}={value:.3f} mm" for axis, value in position.items()))
 
 
-def test_stage(client: RouterClient) -> None:
-    """Exercise the stage API: go home, move_abs, move_rel, go home."""
-    print("\n--- Stage test ---")
-    move(client, "stage_go_home", "home")
+def test_xy(client: RouterClient) -> None:
+    """Exercise the XY API: go home, move_abs, move_rel, go home."""
+    print("\n--- XY test ---")
+    move(client, "xy_go_home", "home")
     # Home (0, 0) is outside limits_mm, so move_rel from there would be rejected: step inside the limits first
-    move(client, "stage_move_abs", "move_abs", x_mm=STAGE_TEST_START_MM[0], y_mm=STAGE_TEST_START_MM[1])
-    move(client, "stage_move_rel", f"move_rel +{STEP_MM} mm", dx_mm=STEP_MM, dy_mm=STEP_MM)
-    move(client, "stage_go_home", "home")
+    move(client, "xy_move_abs", "move_abs", x_mm=XY_TEST_START_MM[0], y_mm=XY_TEST_START_MM[1])
+    move(client, "xy_move_rel", f"move_rel +{STEP_MM} mm", dx_mm=STEP_MM, dy_mm=STEP_MM)
+    move(client, "xy_go_home", "home")
 
 
 def test_z(client: RouterClient) -> None:
@@ -69,7 +69,7 @@ def main() -> None:
     with yaml_path.open() as f:
         job = yaml.safe_load(f)
 
-    test_stage(client)
+    test_xy(client)
     test_z(client)
 
     print("\n--- Run ---")
@@ -78,7 +78,7 @@ def main() -> None:
     print(f"  {call(client, 'check_job_status')}")
     print(f"  job {final_status}")
 
-    move(client, "stage_go_home", "home")
+    move(client, "xy_go_home", "home")
 
 
 if __name__ == "__main__":
