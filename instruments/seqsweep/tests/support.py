@@ -29,9 +29,12 @@ def make_rig(
     acs_init: dict | None = None,
     z_init: dict | None = None,
     abort_timeout_s: float | None = None,
+    startup_timeout_s: float | None = None,
 ) -> SeqSweepConfig:
-    """The rig; ``abort_timeout_s`` is left to its default unless given."""
+    """The rig; the timeouts are left to their defaults unless given."""
     extra = {} if abort_timeout_s is None else {"abort_timeout_s": abort_timeout_s}
+    if startup_timeout_s is not None:
+        extra["startup_timeout_s"] = startup_timeout_s
     return SeqSweepConfig(
         devices={
             "acs": {"target": ACS_TARGET, "init": {**ACS_INIT, **(acs_init or {})}},

@@ -151,6 +151,19 @@ def test_the_abort_timeout_must_be_positive_and_finite(value: float):
         make_rig(abort_timeout_s=value)
 
 
+def test_the_startup_timeout_is_set_in_the_shipped_default_and_can_be_changed():
+    default = yaml.safe_load((CONFIGS / "seqsweep" / "default.yml").read_text(encoding="utf-8"))
+    assert default["rig"]["startup_timeout_s"] == 120
+    assert make_rig().startup_timeout_s == 120.0
+    assert make_rig(startup_timeout_s=2.5).startup_timeout_s == 2.5
+
+
+@pytest.mark.parametrize("value", [0, -1.0, float("inf"), float("nan")])
+def test_the_startup_timeout_must_be_positive_and_finite(value: float):
+    with pytest.raises(ValidationError, match="startup_timeout_s"):
+        make_rig(startup_timeout_s=value)
+
+
 @pytest.mark.parametrize("name", ["seqsweep", "seqsweep_simulated"])
 def test_shipped_defaults_name_the_z_calls_a_gui_can_make(name: str):
     path = CONFIGS / name / "default.yml"

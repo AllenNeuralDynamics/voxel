@@ -27,6 +27,16 @@ class SeqSweepConfig(RigConfig, frozen=True):
         allow_inf_nan=False,
         description="Longest to wait for the scan controller and the Z stage to abort; an abort moves nothing",
     )
+    startup_timeout_s: float = Field(
+        default=120.0,
+        gt=0,
+        allow_inf_nan=False,
+        description=(
+            "Longest the whole start may take (retract, home, reference, park), including the device calls "
+            "themselves; a start that takes longer fails the open and stops both stages. Keep it above the sum of "
+            "the devices' motion_timeout_s for the longest path, so a device's own timeout answers first"
+        ),
+    )
     # TODO: roles for the cameras and lasers, once each is a device.
     # TODO: stage (x, y, z -> device), as in Voxel's InstrumentConfig. Needs the ACS split into axis devices, or a
     #       HAL that accepts a combined scan controller (ask Walter).

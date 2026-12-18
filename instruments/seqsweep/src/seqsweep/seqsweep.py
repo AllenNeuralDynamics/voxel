@@ -59,25 +59,34 @@ class SeqSweep:
         refuses unless XY is at home) and parked.
         """
         scan_controller, z_stage = self._hal.scan_controller, self._hal.z_stage
+        limit = asyncio.timeout(self.config.rig.startup_timeout_s)
         try:  # the checks are inside too: a stage that is already moving must be stopped if the start fails
-            await self._check_xy_not_moving()
-            referenced = await z_stage.read_is_referenced()
-            await self._log_start_case(referenced)
-            if referenced:
-                self.log.debug("Z is referenced; parking Z first, then home XY")
-                await self._park_z()
-                await self._home_xy()  # homing from home is harmless, so there is no check first
-            else:
-                if not await scan_controller.read_is_home():
-                    # The position is unknown, so Z cannot be parked: retract it by a relative step, then XY can home.
-                    await self._retract_z()
-                    await self._home_xy()
-                await self._reference_z()  # checks that XY is at home, right before Z moves toward the sample
-                await self._park_z()
-        except BaseException:
+            # The devices time their own waits, but a call that never returns would hang the open before it reaches
+            # the abort below, so the whole start has a limit too.
+            async with limit:
+                await self._check_xy_not_moving()
+                referenced = await z_stage.read_is_referenced()
+                await self._log_start_case(referenced)
+                if referenced:
+                    self.log.debug("Z is referenced; parking Z first, then home XY")
+                    await self._park_z()
+                    await self._home_xy()  # homing from home is harmless, so there is no check first
+                else:
+                    if not await scan_controller.read_is_home():
+                        # The position is unknown, so Z cannot be parked: retract it by a relative step, then XY
+                        # can home.
+                        await self._retract_z()
+                        await self._home_xy()
+                    await self._reference_z()  # checks that XY is at home, right before Z moves toward the sample
+                    await self._park_z()
+        except BaseException as error:
             # Both stages, each attempted on its own and bounded by abort_timeout_s; a failing or hung abort is
             # logged and never replaces the failure that stopped the start.
             await asyncio.shield(self._abort_motion())
+            if isinstance(error, TimeoutError) and limit.expired():  # not a device's own timeout, which says more
+                raise TimeoutError(
+                    f"the startup did not finish within {self.config.rig.startup_timeout_s:g} s"
+                ) from error
             raise
 
     async def _check_xy_not_moving(self) -> None:
@@ -88,8 +97,9 @@ class SeqSweep:
         """Log what state the rig is in before anything moves: Z referenced or not, XY at home or away."""
         scan_controller = self._hal.scan_controller
         try:
-            at_home = await scan_controller.read_is_home()
-            position, home = await scan_controller.position_mm.get(), await scan_controller.home_mm.get()
+            async with asyncio.timeout(self.config.rig.abort_timeout_s):  # a read, like an abort, moves nothing
+                at_home = await scan_controller.read_is_home()
+                position, home = await scan_controller.position_mm.get(), await scan_controller.home_mm.get()
         except Exception as error:  # a diagnostic must never stop the open
             self.log.warning("Start case: could not read where XY is (%s)", error)
             return
@@ -106,8 +116,9 @@ class SeqSweep:
     async def _log_position(self, after: str) -> None:
         """Log where Z and XY are, for bring-up. A read that fails is logged, not raised: it must not stop the open."""
         try:
-            z_um = await self._hal.z_stage.position_um.get()
-            xy = await self._hal.scan_controller.position_mm.get()
+            async with asyncio.timeout(self.config.rig.abort_timeout_s):
+                z_um = await self._hal.z_stage.position_um.get()
+                xy = await self._hal.scan_controller.position_mm.get()
         except Exception as error:  # a diagnostic must never stop the open
             self.log.warning("After %s: could not read the position (%s)", after, error)
             return

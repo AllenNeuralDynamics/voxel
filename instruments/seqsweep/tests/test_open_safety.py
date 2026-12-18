@@ -327,3 +327,55 @@ def test_a_z_abort_that_hangs_does_not_block_the_xy_abort(monkeypatch: pytest.Mo
         assert xy_aborted_at[0] - started < 1.0  # XY was not held up by the hung Z abort
     finally:
         release.set()
+
+
+# ---- a start step that never returns fails the open instead of hanging it -------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("device", "method", "reached"),
+    [
+        (SimulatedZStage, "park", ["xy"]),  # a device runs one call at a time: its abort waits behind the stuck call
+        (SimulatedScanController, "go_home", ["z"]),
+    ],
+)
+def test_a_start_step_that_hangs_fails_the_open_and_aborts_the_stages(
+    aborts: list[str], monkeypatch: pytest.MonkeyPatch, device: type, method: str, reached: list[str]
+):
+    release = threading.Event()
+    monkeypatch.setattr(SimulatedScanController, "position_mm", property(lambda _self: XYPosition(x=50.0, y=0.0)))
+    monkeypatch.setattr(device, method, lambda _self: release.wait(3))  # the call never returns in time
+    seqsweep = SeqSweep(make_config(make_rig(startup_timeout_s=0.3, abort_timeout_s=0.3)))
+    try:
+        with pytest.raises(TimeoutError, match=r"did not finish within 0.3 s"):
+            asyncio.run(seqsweep.open())
+        assert sorted(aborts) == reached
+    finally:
+        release.set()
+
+
+def test_a_diagnostic_read_that_hangs_is_logged_and_does_not_fail_the_open(
+    caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+):
+    async def run() -> None:
+        seqsweep = SeqSweep(make_config(make_rig(abort_timeout_s=0.2)))  # reads are limited like the abort
+        await seqsweep._hal.open()
+        try:
+
+            async def never_answers(_self):
+                await asyncio.sleep(30)
+
+            monkeypatch.setattr(PropView, "get", never_answers)
+            started = time.monotonic()
+            await seqsweep._log_start_case(referenced=True)
+            await seqsweep._log_position("testing")
+            assert time.monotonic() - started < 2.0
+        finally:
+            monkeypatch.undo()
+            await seqsweep._hal.close()
+
+    caplog.set_level(logging.INFO, logger="seqsweep")
+    asyncio.run(run())
+    messages = [r.getMessage() for r in caplog.records]
+    assert any("Start case: could not read where XY is" in m for m in messages)
+    assert any("After testing: could not read the position" in m for m in messages)

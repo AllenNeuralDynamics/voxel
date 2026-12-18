@@ -93,6 +93,7 @@ rig:
         motion_timeout_s: 20  # a move or the reference takes about 10 s at most; a stuck stage is stopped after this
   scan_controller: acs
   z_stage: z
+  startup_timeout_s: 120  # the whole start (retract, home, reference, park); the longest path is about a minute
   # TODO: nodes (WS2/WS3 cameras over tcp://), cameras, lasers roles
 
 # default: baseline run settings (SeqSweepInstrumentDefaults). TODO: lasers, passes.
