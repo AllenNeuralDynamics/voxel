@@ -32,7 +32,7 @@ class SeqSweepConfig(RigConfig, frozen=True):
         gt=0,
         allow_inf_nan=False,
         description=(
-            "Longest the whole start may take (retract, home, reference, park), including the device calls "
+            "Longest the whole start may take (home, reference, park), including the device calls "
             "themselves; a start that takes longer fails the open and stops both stages. Keep it above the sum of "
             "the devices' motion_timeout_s for the longest path, so a device's own timeout answers first"
         ),

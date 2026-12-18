@@ -54,11 +54,11 @@ class SeqSweep:
         """Bring the rig to its start position, XY at home and Z parked, whatever it was doing when switched on.
 
         A referenced Z is parked first, so XY never travels with Z near the sample, then XY is sent home. An
-        unreferenced Z cannot be parked by position: if XY is away from home it is retracted by a relative step and XY
-        is sent home. Then Z is referenced (which moves it to its reference mark, toward the sample; ``_reference_z``
+        unreferenced Z cannot be parked by position, and cannot yet be retracted, so the open is refused unless XY is
+        at home. Then Z is referenced (which moves it to its reference mark, toward the sample; ``_reference_z``
         refuses unless XY is at home) and parked.
         """
-        scan_controller, z_stage = self._hal.scan_controller, self._hal.z_stage
+        z_stage = self._hal.z_stage
         limit = asyncio.timeout(self.config.rig.startup_timeout_s)
         try:  # the checks are inside too: a stage that is already moving must be stopped if the start fails
             # The devices time their own waits, but a call that never returns would hang the open before it reaches
@@ -72,12 +72,10 @@ class SeqSweep:
                     await self._park_z()
                     await self._home_xy()  # homing from home is harmless, so there is no check first
                 else:
-                    if not await scan_controller.read_is_home():
-                        # The position is unknown, so Z cannot be parked: retract it by a relative step, then XY
-                        # can home.
-                        await self._retract_z()
-                        await self._home_xy()
-                    await self._reference_z()  # checks that XY is at home, right before Z moves toward the sample
+                    # TODO: when XY is away from home, retract Z by a relative move (z_stage.move_rel), home XY, then
+                    #       reference. The relative move of the whole travel (7 mm) was refused as out of bounds on
+                    #       the rig, so until a step that works is found, _reference_z fails early instead.
+                    await self._reference_z()  # refuses unless XY is at home, right before Z moves toward the sample
                     await self._park_z()
         except BaseException as error:
             # Both stages, each attempted on its own and bounded by abort_timeout_s; a failing or hung abort is
@@ -128,14 +126,6 @@ class SeqSweep:
         await self._hal.scan_controller.go_home()
         await self._hal.scan_controller.await_movement()
         await self._log_position("homing XY")
-
-    async def _retract_z(self) -> None:
-        """Move Z away from the sample by the whole travel. The stage stops at its end: no position is needed."""
-        z_stage = self._hal.z_stage
-        self.log.warning("Z is not referenced; retracting it by a relative move before XY travels")
-        await z_stage.move_rel((await z_stage.limits_um.get()).max_um)
-        await z_stage.await_movement()
-        await self._log_position("retracting Z")
 
     async def _park_z(self) -> None:
         await self._hal.z_stage.park()

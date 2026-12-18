@@ -152,19 +152,12 @@ def test_an_unreferenced_z_is_referenced_then_parked_when_xy_is_at_home(
     assert motion == ["z reference", "z park"]
 
 
-def test_an_unreferenced_z_with_xy_away_is_retracted_then_xy_homes_then_z_is_referenced_and_parked(
-    motion: list[str], monkeypatch: pytest.MonkeyPatch
-):
-    move_rel = SimulatedZStage.move_rel
-
-    def recording_move_rel(self: SimulatedZStage, dz_um: float, velocity_mm_s: float | None = None) -> None:
-        motion.append(f"z retract {dz_um:g}")
-        move_rel(self, dz_um, velocity_mm_s)
-
-    monkeypatch.setattr(SimulatedZStage, "move_rel", recording_move_rel)
-    _open(z_init={"referenced": False})
-    # the retract is the whole travel (7000 um, up to limits_um's maximum), away from the sample
-    assert motion == ["z retract 7000", "xy home", "z reference", "z park"]
+def test_an_unreferenced_z_with_xy_away_is_refused_before_anything_moves(motion: list[str], aborts: list[str]):
+    # TODO: this case will retract Z by a relative move once that works on the rig; until then it fails early.
+    with pytest.raises(RuntimeError, match="not at home"):
+        _open(z_init={"referenced": False})
+    assert motion == []  # no retract, no XY home, no reference
+    assert sorted(aborts) == ["xy", "z"]
 
 
 def _position_logs(caplog: pytest.LogCaptureFixture) -> list[str]:
@@ -172,11 +165,14 @@ def _position_logs(caplog: pytest.LogCaptureFixture) -> list[str]:
 
 
 @pytest.mark.usefixtures("motion")
-def test_the_open_logs_where_z_and_xy_are_after_each_step(caplog: pytest.LogCaptureFixture):
+def test_the_open_logs_where_z_and_xy_are_after_each_step(
+    caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(SimulatedScanController, "position_mm", property(lambda _self: XYPosition(x=0.0, y=0.0)))
     caplog.set_level(logging.INFO, logger="seqsweep")
-    _open(z_init={"referenced": False})  # XY away: retract, home, reference, park
+    _open(z_init={"referenced": False})  # XY at home: reference, park
     steps = [message.split(":")[0] for message in _position_logs(caplog)]
-    assert steps == ["After retracting Z", "After homing XY", "After referencing Z", "After parking Z"]
+    assert steps == ["After referencing Z", "After parking Z"]
     assert "Z=" in _position_logs(caplog)[0]
     assert "um" in _position_logs(caplog)[0]
     assert "XY=(" in _position_logs(caplog)[0]
@@ -232,10 +228,14 @@ def test_the_open_logs_which_start_case_it_is_in_before_it_moves(
     monkeypatch.setattr(SimulatedScanController, "position_mm", property(lambda _self: XYPosition(**position)))
     monkeypatch.setattr(SimulatedScanController, "go_home", lambda _self: position.update(x=0.0, y=0.0))
     caplog.set_level(logging.INFO, logger="seqsweep")
-    _open(z_init={"referenced": referenced})
+    if not referenced and xy != (0.0, 0.0):  # refused (Z cannot be retracted yet), but the case is logged first
+        with pytest.raises(RuntimeError, match="not at home"):
+            _open(z_init={"referenced": referenced})
+    else:
+        _open(z_init={"referenced": referenced})
     messages = [r.getMessage() for r in caplog.records]
     case = next(i for i, message in enumerate(messages) if message.startswith(expected))
-    first_move = next(i for i, message in enumerate(messages) if message.startswith("After "))
+    first_move = next((i for i, message in enumerate(messages) if message.startswith("After ")), len(messages))
     assert case < first_move  # logged before anything moves
     assert f"XY at ({xy[0]:.3f}, {xy[1]:.3f}) mm, home (0.000, 0.000) mm" in messages[case]
 
