@@ -101,7 +101,10 @@ class PiZStage(ZStage):
             self._dev.SVO(self._axis, True)
             time.sleep(_SERVO_SETTLE_S)
         # The band must be wider than the stage's hover (a few nm), or a move never reports its end.
-        self._write_parameter(_ON_TARGET_TOLERANCE_PARAM, self._config.on_target_tolerance_mm)
+        # TODO: double-check this parameter write on the rig. When it was worked on it did not work and the Z stage got
+        #       stuck. Check that _ON_TARGET_TOLERANCE_PARAM (0x07000900) is right for the C-414, that the unit is mm,
+        #       and that the write (it needs command level 1) leaves the stage able to move.
+        # self._write_parameter(_ON_TARGET_TOLERANCE_PARAM, self._config.on_target_tolerance_mm)  # off until checked
         self._start_at_speed(self._initial_velocity_mm_s)
 
     def _start_at_speed(self, velocity_mm_s: float) -> None:

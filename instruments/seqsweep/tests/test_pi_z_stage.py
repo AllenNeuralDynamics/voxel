@@ -363,6 +363,12 @@ def test_the_stage_is_referenced_once_the_reference_move_has_ended(
     assert _moves(devices[0]) == [("MOV", AXIS, 5.0)]
 
 
+ON_TARGET_OFF = pytest.mark.skip(
+    reason="the on-target tolerance write at startup is commented out until checked on the rig (see the TODO in pi.py)"
+)
+
+
+@ON_TARGET_OFF
 def test_the_on_target_tolerance_is_written_at_startup_with_the_level_raised_only_for_the_write(
     devices: list[FakeGCSDevice],
 ):
@@ -372,6 +378,7 @@ def test_the_on_target_tolerance_is_written_at_startup_with_the_level_raised_onl
     assert devices[0].command_level == 0  # not left raised
 
 
+@ON_TARGET_OFF
 def test_the_level_drops_again_when_the_write_fails(devices: list[FakeGCSDevice], monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(FakeGCSDevice, "SPA", lambda *_args: (_ for _ in ()).throw(RuntimeError("write refused")))
     with pytest.raises(RuntimeError, match="write refused"):
@@ -379,6 +386,7 @@ def test_the_level_drops_again_when_the_write_fails(devices: list[FakeGCSDevice]
     assert devices[0].calls[-2:] == [("CCL", 0, ""), ("CloseConnection",)]  # the level drops before the close
 
 
+@ON_TARGET_OFF
 def test_a_value_the_controller_did_not_take_is_an_error_and_closes_the_connection(
     devices: list[FakeGCSDevice], monkeypatch: pytest.MonkeyPatch
 ):
@@ -399,6 +407,7 @@ def test_the_reference_move_does_not_start_when_the_speed_was_not_taken(
     assert _calls(devices[0], "FRF") == []  # the stage never runs at an unknown speed
 
 
+@ON_TARGET_OFF
 def test_a_wrong_password_stops_the_start_without_writing(
     devices: list[FakeGCSDevice], monkeypatch: pytest.MonkeyPatch
 ):
