@@ -31,7 +31,14 @@ def referenced(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 
 def _open(z_init: dict | None = None) -> SeqSweep:
     seqsweep = SeqSweep(make_config(make_rig(z_init=z_init)))
-    asyncio.run(seqsweep.open())
+
+    async def open_then_close_the_rig() -> None:
+        await seqsweep.open()
+        # Close the HAL directly: SeqSweep.close() would park and home again and add moves to the recorded events.
+        # A failed open closes the HAL itself, so only the successful path needs this.
+        await seqsweep._hal.close()
+
+    asyncio.run(open_then_close_the_rig())
     return seqsweep
 
 
