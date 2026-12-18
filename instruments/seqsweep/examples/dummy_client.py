@@ -13,6 +13,9 @@ from one_liner.client import RouterClient  # type: ignore[import-untyped]
 STEP_MM = 1.0
 STAGE_TEST_START_MM = (155.0, 155.0)  # inside limits_mm, where move_rel is allowed
 POLL_S = 2.0
+Z_TEST_POSITION_UM = 5000.0  # inside limits_um [3000, 7000]
+Z_TEST_SPEED_MM_S = 5.0
+Z_MOVE_WAIT_S = 2.0  # longer than a full-travel Z move at that speed
 
 
 def call(client: RouterClient, name: str, **kwargs: Any) -> Any:
@@ -38,6 +41,20 @@ def test_stage(client: RouterClient) -> None:
     move(client, "stage_go_home", "home")
 
 
+def test_z(client: RouterClient) -> None:
+    """Exercise the Z API: read and set the speed, move_abs, park."""
+    print("\n--- Z test ---")
+    print(f"  speed: {call(client, 'z_velocity')} mm/s")
+    taken = call(client, "z_set_velocity", velocity_mm_s=Z_TEST_SPEED_MM_S)
+    print(f"  set speed {Z_TEST_SPEED_MM_S} mm/s: the stage took {taken} mm/s")
+    call(client, "z_move_abs", z_um=Z_TEST_POSITION_UM)
+    time.sleep(Z_MOVE_WAIT_S)  # there is no Z await call yet; the move is short
+    print(f"  move_abs to {Z_TEST_POSITION_UM:g} um")
+    call(client, "z_park")
+    time.sleep(Z_MOVE_WAIT_S)
+    print("  park")
+
+
 def wait_for_job(client: RouterClient) -> str:
     """Poll until the job leaves ``running``; returns its final status."""
     while (status := call(client, "check_job_status"))["status"] == "running":
@@ -53,6 +70,7 @@ def main() -> None:
         job = yaml.safe_load(f)
 
     test_stage(client)
+    test_z(client)
 
     print("\n--- Run ---")
     call(client, "start_acquisition", job=job)

@@ -151,5 +151,49 @@ def test_an_unusable_speed_is_refused_and_the_speed_stays(velocity: float):
     assert stage.read_velocity() == 1.0
 
 
+def test_the_stage_starts_referenced():
+    assert _stage().read_is_referenced() is True
+
+
+def test_an_unreferenced_stage_refuses_every_move_until_it_is_referenced():
+    stage = _stage(referenced=False)
+    assert stage.read_is_referenced() is False
+    with pytest.raises(RuntimeError, match="not referenced"):
+        stage.move_abs(5000.0)
+    with pytest.raises(RuntimeError, match="not referenced"):
+        stage.park()
+    stage.start_reference_move()
+    assert stage.read_is_referenced() is True
+    stage.move_abs(5000.0)
+    assert stage.position_um == 5000.0
+
+
 def test_set_velocity_returns_the_speed_the_stage_took():
     assert _stage().set_velocity(2.5) == 2.5
+
+
+def test_move_rel_steps_from_the_current_position():
+    stage = _stage()  # parked at 7000
+    stage.move_rel(-1500.0)
+    assert stage.position_um == 5500.0
+
+
+def test_move_rel_is_allowed_while_unreferenced_because_the_position_is_unknown():
+    stage = _stage(referenced=False)
+    stage.move_rel(2000.0)  # no limit can be checked without a position
+    assert stage.position_um == PARK + 2000.0
+
+
+def test_move_rel_past_the_limits_is_refused_when_referenced():
+    stage = _stage()
+    with pytest.raises(ValueError, match="outside the limits"):
+        stage.move_rel(1000.0)
+    assert stage.position_um == PARK
+
+
+@pytest.mark.parametrize("dz_um", [7000.1, -7000.1, INF, -INF, NAN])
+def test_move_rel_longer_than_the_travel_or_not_a_number_is_refused(dz_um: float):
+    stage = _stage()
+    with pytest.raises(ValueError, match="relative move"):
+        stage.move_rel(dz_um)
+    assert stage.position_um == PARK

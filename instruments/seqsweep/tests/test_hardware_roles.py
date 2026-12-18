@@ -2,6 +2,7 @@ import asyncio
 import inspect
 import threading
 import time
+from types import SimpleNamespace
 
 import pytest
 from seqsweep.devices.scan_controller.handle import ScanControllerHandle
@@ -179,6 +180,30 @@ def test_z_stage_await_movement_waits_for_the_settle_time():
             await hal.close()
 
     assert asyncio.run(run()) >= 0.3
+
+
+def test_await_referenced_asks_twice_a_second_not_twenty_times(monkeypatch: pytest.MonkeyPatch):
+    answers = iter([False, False, True])  # the reference move ends at the third read
+    monkeypatch.setattr(SimulatedZStage, "read_is_referenced", lambda _self: next(answers))
+    pauses: list[float] = []
+
+    async def record(seconds: float) -> None:
+        pauses.append(seconds)
+
+    monkeypatch.setattr(
+        "seqsweep.devices.z_stage.handle.asyncio", SimpleNamespace(sleep=record, timeout=asyncio.timeout)
+    )
+
+    async def run() -> None:
+        hal = HAL(make_rig())
+        await hal.open()
+        try:
+            await hal.z_stage.await_referenced(timeout_s=5)
+        finally:
+            await hal.close()
+
+    asyncio.run(run())
+    assert pauses == [0.5, 0.5]  # a reference move takes seconds: no need to ask every 50 ms
 
 
 def test_z_stage_await_movement_times_out_when_the_move_does_not_end(monkeypatch: pytest.MonkeyPatch):

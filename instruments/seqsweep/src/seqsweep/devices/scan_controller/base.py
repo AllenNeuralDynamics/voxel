@@ -68,6 +68,18 @@ class ScanController(Device, ABC, kind="scan_controller"):
 
     @property
     @abstractmethod
+    @fact(label="Home position", desc="Where go_home takes the stage", units="mm")
+    def home_mm(self) -> XYPosition:
+        """The home position (X, Y)."""
+
+    @property
+    @abstractmethod
+    @fact(label="Home tolerance", desc="How close each axis must be to home_mm to count as at home", units="mm")
+    def home_tolerance_mm(self) -> float:
+        """How far each axis may be from ``home_mm`` and still count as at home."""
+
+    @property
+    @abstractmethod
     @stream("fast", label="Running", desc="Whether a pass, the home move or any axis motion is in progress")
     def is_running(self) -> bool:
         """True while a pass or the home program runs, or an axis moves."""
@@ -102,6 +114,12 @@ class ScanController(Device, ABC, kind="scan_controller"):
     @stream("fast", label="Position", desc="Feedback position", units="mm")
     def position_mm(self) -> XYPosition:
         """Current (X, Y) feedback position."""
+
+    @query(label="Read At Home", desc="Whether both axes are within the home tolerance of home")
+    def read_is_home(self) -> bool:
+        """True when X and Y are each within ``home_tolerance_mm`` of ``home_mm``; read on each call."""
+        home, position, tolerance_mm = self.home_mm, self.position_mm, self.home_tolerance_mm
+        return abs(position.x - home.x) <= tolerance_mm and abs(position.y - home.y) <= tolerance_mm
 
     @query(label="Read Status", desc="Per-axis motor state and faults")
     @abstractmethod

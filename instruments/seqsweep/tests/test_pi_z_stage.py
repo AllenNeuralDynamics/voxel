@@ -28,6 +28,7 @@ class FakeGCSDevice:
     axes: ClassVar[list[str]] = [AXIS]
     servo_on: ClassVar[bool] = True
     referenced: ClassVar[bool] = True
+    reference_succeeds: ClassVar[bool] = True  # False: FRF leaves the axis unreferenced
     wait_times_out: ClassVar[bool] = False  # True: pitools.waitontarget gives up
     max_velocity_mm_s: ClassVar[float] = 10.0  # the controller clamps a faster VEL to this
     ignores_writes: ClassVar[bool] = False  # True: SPA is accepted but the controller keeps its old value
@@ -58,6 +59,10 @@ class FakeGCSDevice:
     def qFRF(self, axes: str) -> dict[str, bool]:  # noqa: N802
         return {axes: self.referenced}
 
+    def FRF(self, axes: str) -> None:  # noqa: N802
+        self.calls.append(("FRF", axes))
+        self.referenced = self.reference_succeeds
+
     def CCL(self, level: int, password: str) -> None:  # noqa: N802
         self.calls.append(("CCL", level, password))
         if level >= 1 and password != "advanced":  # noqa: S105 (PI's published password for level 1)
@@ -87,6 +92,11 @@ class FakeGCSDevice:
     def MOV(self, axes: str, values: float) -> None:  # noqa: N802
         self.calls.append(("MOV", axes, values))
         self.position_mm = values
+        self._polls_left = 2
+
+    def MVR(self, axes: str, values: float) -> None:  # noqa: N802
+        self.calls.append(("MVR", axes, values))
+        self.position_mm += values
         self._polls_left = 2
 
     def qPOS(self, axes: str) -> dict[str, float]:  # noqa: N802
@@ -131,6 +141,7 @@ def _stage(**overrides: object) -> PiZStage:
         "serial": "0424005247",
         "axis": AXIS,
         "controller": "C-414",
+        "reference_velocity_mm_s": 0.5,
         "on_target_tolerance_mm": 0.0005,
         "limits_um": (3000.0, 7000.0),
         "park_um": 7000.0,
@@ -149,7 +160,7 @@ def _after_startup(device: FakeGCSDevice) -> list[tuple]:
 
 
 def _moves(device: FakeGCSDevice) -> list[tuple]:
-    return [call for call in _after_startup(device) if call[0] in {"VEL", "MOV"}]
+    return [call for call in _after_startup(device) if call[0] in {"VEL", "MOV", "MVR"}]
 
 
 def _calls(device: FakeGCSDevice, name: str) -> list[tuple]:
@@ -180,6 +191,42 @@ def test_move_abs_sends_the_target_in_mm(devices: list[FakeGCSDevice]):
     stage = _stage()
     stage.move_abs(5000.0)
     assert _moves(devices[0]) == [("MOV", AXIS, 5.0)]  # no speed given: the stage keeps its current speed
+
+
+def test_move_rel_sends_the_step_in_mm(devices: list[FakeGCSDevice]):
+    stage = _stage()
+    stage.move_rel(-1500.0)  # the stage starts parked at 7000 um, so this stays inside the limits
+    assert _moves(devices[0]) == [("MVR", AXIS, -1.5)]
+
+
+def test_move_rel_with_a_speed_sets_it_before_the_move(devices: list[FakeGCSDevice]):
+    stage = _stage()
+    stage.move_rel(-1000.0, velocity_mm_s=0.5)
+    assert _moves(devices[0]) == [("VEL", {AXIS: 0.5}), ("MVR", AXIS, -1.0)]
+
+
+def test_move_rel_is_allowed_while_the_axis_is_not_referenced(
+    devices: list[FakeGCSDevice], monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(FakeGCSDevice, "referenced", False)  # the position is unknown, so no limit can be checked
+    stage = _stage()
+    stage.move_rel(2000.0)
+    assert _moves(devices[0]) == [("MVR", AXIS, 2.0)]
+
+
+def test_move_rel_past_the_limits_is_refused_when_the_position_is_known(devices: list[FakeGCSDevice]):
+    stage = _stage()  # parked at 7000 um, the far end of the travel
+    with pytest.raises(ValueError, match="outside the limits"):
+        stage.move_rel(1000.0)
+    assert _moves(devices[0]) == []
+
+
+@pytest.mark.parametrize("dz_um", [7000.1, -7000.1, INF, NAN])
+def test_move_rel_longer_than_the_travel_or_not_a_number_is_refused(devices: list[FakeGCSDevice], dz_um: float):
+    stage = _stage()
+    with pytest.raises(ValueError, match="relative move"):
+        stage.move_rel(dz_um)
+    assert _moves(devices[0]) == []
 
 
 def test_move_abs_with_a_speed_sets_it_before_the_move(devices: list[FakeGCSDevice]):
@@ -236,12 +283,13 @@ def test_park_moves_to_the_park_position(devices: list[FakeGCSDevice]):
     assert _moves(devices[0])[-1] == ("MOV", AXIS, 7.0)
 
 
-# -- startup: the axis, the reference check and the servo -----------------------------------------------------------
+# -- startup: the axis, the servo and referencing ---------------------------------------------------------------------
 
 
 def test_a_referenced_stage_with_the_servo_on_is_left_alone(devices: list[FakeGCSDevice]):
     _stage()
     assert _calls(devices[0], "SVO") == []
+    assert _calls(devices[0], "FRF") == []
     assert _moves(devices[0]) == []  # nothing moves when the stage opens
 
 
@@ -261,20 +309,66 @@ def test_no_time_is_spent_settling_a_servo_that_is_already_on(sleeps: list[float
     assert sleeps == []
 
 
-def test_an_unreferenced_axis_is_refused_before_anything_is_switched(
+def test_an_unreferenced_axis_opens_and_nothing_moves(devices: list[FakeGCSDevice], monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(FakeGCSDevice, "referenced", False)
+    stage = _stage()
+    assert stage.read_is_referenced() is False
+    assert _calls(devices[0], "FRF") == []  # opening never moves the stage to its reference mark
+    assert _moves(devices[0]) == []
+    assert _calls(devices[0], "CloseConnection") == []
+
+
+@pytest.mark.usefixtures("devices")
+def test_a_referenced_axis_reports_it():
+    assert _stage().read_is_referenced() is True
+
+
+def test_a_move_is_refused_while_the_axis_is_not_referenced(
     devices: list[FakeGCSDevice], monkeypatch: pytest.MonkeyPatch
 ):
     monkeypatch.setattr(FakeGCSDevice, "referenced", False)
-    monkeypatch.setattr(FakeGCSDevice, "servo_on", False)
-    with pytest.raises(RuntimeError, match=r"Z axis '1' is not referenced\. Reference it first"):
-        _stage()
-    # TODO (next PR): reference from here, with the XY stage at home. For now the stage is referenced beforehand.
-    assert _calls(devices[0], "SVO") == []  # the servo is not touched, nor is any parameter written
-    assert _calls(devices[0], "SPA") == []
-    assert [call for call in devices[0].calls if call[0] in {"VEL", "MOV"}] == []  # and the stage is not moved
-    assert _calls(devices[0], "CloseConnection") == [("CloseConnection",)]  # a refused start releases the controller
+    stage = _stage()
+    with pytest.raises(RuntimeError, match="not referenced"):
+        stage.move_abs(5000.0)
+    with pytest.raises(RuntimeError, match="not referenced"):
+        stage.park()
+    assert _moves(devices[0]) == []
 
 
+def test_reference_sets_the_reference_speed_then_starts_the_move_and_returns_at_once(
+    devices: list[FakeGCSDevice], monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(FakeGCSDevice, "referenced", False)
+    monkeypatch.setattr(FakeGCSDevice, "reference_succeeds", False)  # the move is still going when reference returns
+    stage = _stage()
+    stage.start_reference_move()
+    calls = _after_startup(devices[0])
+    assert calls == [
+        ("CCL", 1, "advanced"),  # SPA needs command level 1; the level is raised only for the write
+        ("SPA", AXIS, 0x07030300, 0.5),
+        ("CCL", 0, ""),
+        ("FRF", AXIS),
+    ]  # no waiting here: the caller polls is_referenced
+    assert stage.read_is_referenced() is False
+
+
+def test_the_stage_is_referenced_once_the_reference_move_has_ended(
+    devices: list[FakeGCSDevice], monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(FakeGCSDevice, "referenced", False)
+    stage = _stage()
+    stage.start_reference_move()
+    assert stage.read_is_referenced() is True
+    stage.move_abs(5000.0)  # and moves are allowed again
+    assert _moves(devices[0]) == [("MOV", AXIS, 5.0)]
+
+
+ON_TARGET_OFF = pytest.mark.skip(
+    reason="the on-target tolerance write at startup is commented out until checked on the rig (see the TODO in pi.py)"
+)
+
+
+@ON_TARGET_OFF
 def test_the_on_target_tolerance_is_written_at_startup_with_the_level_raised_only_for_the_write(
     devices: list[FakeGCSDevice],
 ):
@@ -284,6 +378,7 @@ def test_the_on_target_tolerance_is_written_at_startup_with_the_level_raised_onl
     assert devices[0].command_level == 0  # not left raised
 
 
+@ON_TARGET_OFF
 def test_the_level_drops_again_when_the_write_fails(devices: list[FakeGCSDevice], monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(FakeGCSDevice, "SPA", lambda *_args: (_ for _ in ()).throw(RuntimeError("write refused")))
     with pytest.raises(RuntimeError, match="write refused"):
@@ -291,6 +386,7 @@ def test_the_level_drops_again_when_the_write_fails(devices: list[FakeGCSDevice]
     assert devices[0].calls[-2:] == [("CCL", 0, ""), ("CloseConnection",)]  # the level drops before the close
 
 
+@ON_TARGET_OFF
 def test_a_value_the_controller_did_not_take_is_an_error_and_closes_the_connection(
     devices: list[FakeGCSDevice], monkeypatch: pytest.MonkeyPatch
 ):
@@ -300,6 +396,18 @@ def test_a_value_the_controller_did_not_take_is_an_error_and_closes_the_connecti
     assert _calls(devices[0], "CloseConnection") == [("CloseConnection",)]
 
 
+def test_the_reference_move_does_not_start_when_the_speed_was_not_taken(
+    devices: list[FakeGCSDevice], monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(FakeGCSDevice, "referenced", False)
+    stage = _stage()
+    monkeypatch.setattr(devices[0], "ignores_writes", True)
+    with pytest.raises(RuntimeError, match=r"did not take parameter 0x7030300"):
+        stage.start_reference_move()
+    assert _calls(devices[0], "FRF") == []  # the stage never runs at an unknown speed
+
+
+@ON_TARGET_OFF
 def test_a_wrong_password_stops_the_start_without_writing(
     devices: list[FakeGCSDevice], monkeypatch: pytest.MonkeyPatch
 ):

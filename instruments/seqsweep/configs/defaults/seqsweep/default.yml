@@ -15,6 +15,18 @@ router_server_api:
     seqsweep_reset:
       obj_name: "seqsweep"
       attr_name: "reset"
+    seqsweep_z_move_abs:
+      obj_name: "seqsweep"
+      attr_name: "z_move_abs"
+    seqsweep_z_park:
+      obj_name: "seqsweep"
+      attr_name: "z_park"
+    seqsweep_z_velocity:
+      obj_name: "seqsweep"
+      attr_name: "z_velocity"
+    seqsweep_z_set_velocity:
+      obj_name: "seqsweep"
+      attr_name: "z_set_velocity"
     seqsweep_get_job:
       obj_name: "seqsweep"
       attr_name: "get_job"
@@ -62,6 +74,7 @@ rig:
         move_velocity_mm_s: 50  # positioning moves, not scans
         motion_timeout_s: 60
         home_mm: [0.0, 0.0]  # reached by the home buffer, so it may lie outside limits_mm
+        home_tolerance_mm: 0.1  # XY counts as home when each axis is this close to home_mm; Z is referenced there
         limits_mm:
           x: [20, 290]
           y: [20, 290]
@@ -71,14 +84,16 @@ rig:
         serial: "0424005247"
         axis: "1"
         controller: C-414
+        reference_velocity_mm_s: 1.0  # the reference move only, same as Miki's script
         on_target_tolerance_mm: 0.0005
         limits_um: [3000, 7000]  # [safe minimum, travel maximum]; 0 is toward the sample
         park_um: 7000  # retracted
         settle_s: 0.0  # wait after a move before imaging;
-        initial_velocity_mm_s: 1.0
-        motion_timeout_s: 120
+        initial_velocity_mm_s: 10.0  # the regular moves (strip to strip, park); the reference move has its own speed
+        motion_timeout_s: 20  # a move or the reference takes about 10 s at most; a stuck stage is stopped after this
   scan_controller: acs
   z_stage: z
+  startup_timeout_s: 120  # the whole start (retract, home, reference, park); the longest path is about a minute
   # TODO: nodes (WS2/WS3 cameras over tcp://), cameras, lasers roles
 
 # default: baseline run settings (SeqSweepInstrumentDefaults). TODO: lasers, passes.

@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import time
 from typing import Any
 
 from seqsweep.devices.z_stage.base import ZLimits
@@ -34,6 +35,11 @@ class SeqSweep:
         """Open the rig. Raises ``StartupError`` if a device fails to build or fills the wrong role."""
         await self._hal.open()
         self._closing = None  # a reopened rig can be closed again
+        try:
+            await self._go_to_start_position()
+        except BaseException:
+            await asyncio.shield(self._hal.close())  # a rig that is not safe to use is not left open
+            raise
         self.log.info("Rig open with devices: %s", sorted(self._hal.devices))
         defaults = self.config.default
         optics = defaults.optics
@@ -43,6 +49,106 @@ class SeqSweep:
             optics.tdi_image_width_um,
             defaults.chamber_edge_margin_mm,
         )
+
+    async def _go_to_start_position(self) -> None:
+        """Bring the rig to its start position, XY at home and Z parked, whatever it was doing when switched on.
+
+        A referenced Z is parked first, so XY never travels with Z near the sample, then XY is sent home. An
+        unreferenced Z cannot be parked by position, and cannot yet be retracted, so the open is refused unless XY is
+        at home. Then Z is referenced (which moves it to its reference mark, toward the sample; ``_reference_z``
+        refuses unless XY is at home) and parked.
+        """
+        z_stage = self._hal.z_stage
+        limit = asyncio.timeout(self.config.rig.startup_timeout_s)
+        try:  # the checks are inside too: a stage that is already moving must be stopped if the start fails
+            # The devices time their own waits, but a call that never returns would hang the open before it reaches
+            # the abort below, so the whole start has a limit too.
+            async with limit:
+                await self._check_xy_not_moving()
+                referenced = await z_stage.read_is_referenced()
+                await self._log_start_case(referenced)
+                if referenced:
+                    self.log.debug("Z is referenced; parking Z first, then home XY")
+                    await self._park_z()
+                    await self._home_xy()  # homing from home is harmless, so there is no check first
+                else:
+                    # TODO: when XY is away from home, retract Z by a relative move (z_stage.move_rel), home XY, then
+                    #       reference. The relative move of the whole travel (7 mm) was refused as out of bounds on
+                    #       the rig, so until a step that works is found, _reference_z fails early instead.
+                    await self._reference_z()  # refuses unless XY is at home, right before Z moves toward the sample
+                    await self._park_z()
+        except BaseException as error:
+            # Both stages, each attempted on its own and bounded by abort_timeout_s; a failing or hung abort is
+            # logged and never replaces the failure that stopped the start.
+            await asyncio.shield(self._abort_motion())
+            if isinstance(error, TimeoutError) and limit.expired():  # not a device's own timeout, which says more
+                raise TimeoutError(
+                    f"the startup did not finish within {self.config.rig.startup_timeout_s:g} s"
+                ) from error
+            raise
+
+    async def _check_xy_not_moving(self) -> None:
+        if await self._hal.scan_controller.is_running.get():
+            raise RuntimeError("the XY stage is still moving; stop it at home before opening the rig")
+
+    async def _log_start_case(self, referenced: bool) -> None:
+        """Log what state the rig is in before anything moves: Z referenced or not, XY at home or away."""
+        scan_controller = self._hal.scan_controller
+        try:
+            async with asyncio.timeout(self.config.rig.abort_timeout_s):  # a read, like an abort, moves nothing
+                at_home = await scan_controller.read_is_home()
+                position, home = await scan_controller.position_mm.get(), await scan_controller.home_mm.get()
+        except Exception as error:  # a diagnostic must never stop the open
+            self.log.warning("Start case: could not read where XY is (%s)", error)
+            return
+        self.log.info(
+            "Start case: Z %s, XY %s (XY at (%.3f, %.3f) mm, home (%.3f, %.3f) mm)",
+            "referenced" if referenced else "not referenced",
+            "at home" if at_home else "away from home",
+            position.x,
+            position.y,
+            home.x,
+            home.y,
+        )
+
+    async def _log_position(self, after: str) -> None:
+        """Log where Z and XY are, for bring-up. A read that fails is logged, not raised: it must not stop the open."""
+        try:
+            async with asyncio.timeout(self.config.rig.abort_timeout_s):
+                z_um = await self._hal.z_stage.position_um.get()
+                xy = await self._hal.scan_controller.position_mm.get()
+        except Exception as error:  # a diagnostic must never stop the open
+            self.log.warning("After %s: could not read the position (%s)", after, error)
+            return
+        self.log.info("After %s: Z=%.1f um, XY=(%.3f, %.3f) mm", after, z_um, xy.x, xy.y)
+
+    async def _home_xy(self) -> None:
+        await self._hal.scan_controller.go_home()
+        await self._hal.scan_controller.await_movement()
+        await self._log_position("homing XY")
+
+    async def _park_z(self) -> None:
+        await self._hal.z_stage.park()
+        await self._hal.z_stage.await_movement()
+        await self._log_position("parking Z")
+
+    async def _reference_z(self) -> None:
+        """Reference Z. The move goes toward the sample, so it is refused unless XY is at home right now."""
+        z_stage = self._hal.z_stage
+        scan_controller = self._hal.scan_controller
+        if not await scan_controller.read_is_home():
+            position, home = await scan_controller.position_mm.get(), await scan_controller.home_mm.get()
+            raise RuntimeError(
+                f"the XY stage is not at home: it is at ({position.x:.3f}, {position.y:.3f}) mm, home is "
+                f"({home.x:.3f}, {home.y:.3f}) mm, so Z cannot be referenced. Home it with the sample clear, "
+                "then open the rig"
+            )
+        self.log.warning("Z is not referenced; XY is at home, referencing Z")
+        started = time.monotonic()
+        await z_stage.start_reference_move()
+        await z_stage.await_referenced()
+        self.log.info("Z referenced in %.1f s", time.monotonic() - started)
+        await self._log_position("referencing Z")
 
     async def close(self) -> None:
         """Park Z, home XY, then close the rig; each step is attempted even if an earlier one failed."""
@@ -127,6 +233,28 @@ class SeqSweep:
         """Block until both axes have settled."""
         await self._hal.scan_controller.await_movement()
 
+    async def z_move_abs(self, z_um: float, velocity_mm_s: float | None = None) -> None:
+        """Move Z to an absolute position in um; returns once the move has started.
+
+        ``velocity_mm_s`` None: the current speed; a given one replaces it. Raises ``ValueError`` outside the Z limits.
+        """
+        self._check_stage_free()
+        await self._hal.z_stage.move_abs(z_um, velocity_mm_s)
+
+    async def z_park(self) -> None:
+        """Move Z to its park position (retracted); returns once the move has started."""
+        self._check_stage_free()
+        await self._hal.z_stage.park()
+
+    async def z_velocity(self) -> float:
+        """The Z speed in mm/s, read from the stage now."""
+        return await self._hal.z_stage.read_velocity()
+
+    async def z_set_velocity(self, velocity_mm_s: float) -> float:
+        """Set the Z speed of the following moves in mm/s; returns the speed the stage took (it may clamp it)."""
+        self._check_stage_free()
+        return await self._hal.z_stage.set_velocity(velocity_mm_s)
+
     async def stage_position(self) -> dict[str, float]:
         """The (X, Y) feedback position in mm, as ``{'x': ..., 'y': ...}``; cheap to poll."""
         return (await self._hal.scan_controller.position_mm.get()).model_dump()
@@ -180,6 +308,7 @@ class SeqSweep:
             derived.line_count,
         )
 
+    # TODO: move to its own module, with derive_scan and _pass_config; it only reads the config, so it can be a function
     def _check_job(self, job: ScanJob, z_limits: ZLimits) -> None:
         """Raise ``ValueError`` if the job uses an unsupported pattern, names an unknown chamber, runs its strips
         into the next chamber, leaves the safe scan range or the Z stage limits, or exceeds the margin or line rate

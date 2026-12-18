@@ -71,6 +71,7 @@ def run_job(job: dict[str, Any], events: list[Event]) -> tuple[dict[str, Any], l
     async def run() -> tuple[dict[str, Any], list[Event]]:
         seqsweep = SeqSweep(make_config(make_rig(acs_init=FAST)))
         await seqsweep.open()
+        events.clear()  # the open parks Z and homes XY; these tests look at what comes after
         try:
             await seqsweep.start_acquisition(job)
             assert seqsweep._scan_task is not None
@@ -131,6 +132,7 @@ def test_two_overlapping_starts_launch_only_one_scan(monkeypatch: pytest.MonkeyP
     async def run() -> tuple[list[object], int]:
         seqsweep = SeqSweep(make_config(make_rig(acs_init=FAST)))
         await seqsweep.open()
+        events.clear()  # the open homes XY; these tests look at what comes after
         try:
             # Both calls pass the running-scan check before either has created its scan
             results = await asyncio.gather(
@@ -202,6 +204,7 @@ def test_close_parks_z_and_then_homes_xy(monkeypatch: pytest.MonkeyPatch):
     async def run() -> None:
         seqsweep = SeqSweep(make_config(make_rig()))
         await seqsweep.open()
+        events.clear()  # the open parks Z and homes XY; these tests look at what comes after
         z_stage = seqsweep._hal.z_stage
         await z_stage.move_abs(5000)
         await z_stage.await_movement()
@@ -218,11 +221,11 @@ def test_close_does_not_move_xy_when_z_cannot_be_parked(monkeypatch: pytest.Monk
     def stuck_move_abs(*_args, **_kwargs):
         raise RuntimeError("Z is stuck")
 
-    monkeypatch.setattr(SimulatedZStage, "move_abs", stuck_move_abs)
-
     async def run() -> None:
         seqsweep = SeqSweep(make_config(make_rig()))
         await seqsweep.open()
+        events.clear()  # the open homed XY; the question is the close
+        monkeypatch.setattr(SimulatedZStage, "move_abs", stuck_move_abs)  # Z gets stuck once the rig is open
         await seqsweep.close()  # must still close the rig
 
     asyncio.run(run())
@@ -248,6 +251,7 @@ def test_closing_during_a_scan_aborts_both_stages_then_parks_z_before_homing_xy(
     async def run() -> None:
         seqsweep = SeqSweep(make_config(make_rig(acs_init={"time_scale": 0.5})))
         await seqsweep.open()
+        events.clear()  # the open parks Z and homes XY; these tests look at what comes after
         await seqsweep.start_acquisition(JOB)
         await asyncio.sleep(0.2)  # inside the first pass
         await seqsweep.close()
@@ -348,6 +352,7 @@ def test_overlapping_closes_share_one_shutdown(monkeypatch: pytest.MonkeyPatch):
     async def run() -> None:
         seqsweep = SeqSweep(make_config(make_rig(acs_init=FAST)))
         await seqsweep.open()
+        events.clear()  # the open parks Z and homes XY; these tests look at what comes after
         await asyncio.gather(seqsweep.close(), seqsweep.close())  # the second must not cancel the first
 
     asyncio.run(run())
@@ -363,6 +368,7 @@ def test_the_rig_can_be_reopened_and_used_after_close(monkeypatch: pytest.Monkey
         await seqsweep.open()
         await seqsweep.close()
         await seqsweep.open()
+        events.clear()  # the open parks Z and homes XY; these tests look at what comes after
         try:
             await seqsweep.start_acquisition(JOB)
             assert seqsweep._scan_task is not None

@@ -22,12 +22,22 @@ class SimulatedScanController(ScanController):
         motion_timeout_s: float = 60.0,
         time_scale: float = 1.0,
         home_mm: tuple[float, float] = (0.0, 0.0),
+        home_tolerance_mm: float = 0.1,
     ) -> None:
         super().__init__(device_id, move_velocity_mm_s=move_velocity_mm_s, motion_timeout_s=motion_timeout_s)
         self._time_scale = time_scale
         self._home_mm = home_mm
+        self._home_tolerance_mm = home_tolerance_mm
         self._x_mm, self._y_mm = home_mm
         self._pass: tuple[ScanPassConfig, DerivedScan] | None = None
+
+    @property
+    def home_mm(self) -> XYPosition:
+        return XYPosition(x=self._home_mm[0], y=self._home_mm[1])
+
+    @property
+    def home_tolerance_mm(self) -> float:
+        return self._home_tolerance_mm
 
     @property
     def is_running(self) -> bool:
