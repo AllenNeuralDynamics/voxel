@@ -30,6 +30,10 @@ class InterfaceError(TypeError):
             super().__init__(f"{owner.__name__} breaks {len(problems)} rules:\n{listed}")
 
 
+def _display_name(name: str) -> str:
+    return name.replace("-", " ").replace("_", " ").title()
+
+
 def _summary(function: Callable[..., Any]) -> str | None:
     doc = inspect.getdoc(function)
     return doc.splitlines()[0].strip() if doc else None

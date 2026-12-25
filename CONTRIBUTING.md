@@ -11,7 +11,7 @@ vp -C web install --frozen-lockfile
 uvx pre-commit install
 ```
 
-For station UI development, run `uv run vxl start` and `vp -C web/station dev` in separate terminals.
+For web app development, run `uv run vxl start` and `vp -C web/app run dev` in separate terminals.
 To build the frontend and Python distributions together, run `uv run scripts/build.py`.
 
 ## Checks and hooks
@@ -25,6 +25,8 @@ workspace checks and tests.
 | Suite | Command |
 | --- | --- |
 | One Python package, e.g. rigup | `uv run pytest rigup/tests` |
+| Instrument library | `uv run pytest tests -m "not hardware"` |
+| Station, Hub, CLI and server | `uv run pytest app/tests` |
 | Python pre-push suite | `uv run pytest -m "not slow and not hardware"` |
 | Full hardware-free Python suite | `uv run pytest -m "not hardware"` |
 | Web workspace | `vp -C web run -r test` |
@@ -74,9 +76,9 @@ The docs server builds these pages at startup.
 | Reference | Source |
 | --- | --- |
 | Package API | Python docstrings, Svelte prop descriptions, and TypeScript JSDoc. [Package draft settings](web/docs/api.json) |
-| CLI | Command help in the [Typer app](src/vxl/cli/main.py). |
+| CLI | Command help in the [Typer app](app/src/vxl_app/cli/main.py). |
 | Configuration fields | Field descriptions on `VoxelSettings`, `SPIMConfig`, and `SPIMState`. Snippets and field order come from the [voxel.yaml example](docs/reference/config-files/voxel.yaml) and [SPIM template](instruments/spim/src/vxl_spim/templates/z-step.yaml). |
-| Problem codes | The `IssueCode` enums in each package’s `codes.py` define the codes and their explanations. [Instrument codes](core/src/vxl_core/instrument/codes.py) |
+| Problem codes | The `IssueCode` enums in each package’s `codes.py` define the codes and their explanations. [Instrument codes](src/vxl/instrument/codes.py) |
 
 For a single package such as rigup, use the `docs:api` task.
 
@@ -85,7 +87,7 @@ vp -C web/docs run docs:api rigup
 ```
 
 To rebuild all references, run `uv run --all-packages --group docs scripts/generate_docs.py`.
-For just the configuration fields or problem codes, run `uv run --package vxl-spim scripts/generate_docs.py config`
+For just the configuration fields or problem codes, run `uv run scripts/generate_docs.py config`
 or use `codes` in place of `config`. The [generator](scripts/generate_docs.py) also accepts `cli`.
 
 </details>

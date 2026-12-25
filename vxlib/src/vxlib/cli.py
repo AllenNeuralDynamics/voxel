@@ -74,7 +74,6 @@ from rich_toolkit.menu import Menu, Option
 from rich_toolkit.progress import Progress
 from rich_toolkit.styles.base import BaseStyle
 from ruamel.yaml import YAML
-from ruamel.yaml.comments import CommentedMap
 from typer.models import CommandFunctionType
 
 from vxlib.issues import describe_chain, error_chain
@@ -595,13 +594,6 @@ def path_text(path: Path | str, note: str = "") -> Text:
     return Text.assemble("  ", (called(path) if isinstance(path, Path) else path, "bold"), (tail, GRAY))
 
 
-def dump(doc: CommentedMap) -> str:
-    """A YAML document as text, its comments kept."""
-    stream = io.StringIO()
-    YAML().dump(doc, stream)
-    return stream.getvalue()
-
-
 def yaml_text(value: Any, inline: bool = False) -> str:
     """A value as YAML, the way vxl shows values: a block, or 1 line ({position: left, target: null}, true, null)."""
     stream = io.StringIO()
@@ -749,17 +741,7 @@ def _port(text: str) -> str:
     return text.strip()
 
 
-def _join_code(text: str) -> str:
-    address, _, secret = text.strip().removeprefix("http://").rpartition("/")
-    host, _, port = address.rpartition(":")
-    if not host or not port.isdigit() or len(secret.replace("-", "")) != 8:  # 8 letters, as invite makes them
-        raise ValueError("Give the code that vxl lab invite printed, such as lab-host:8080/K7QF-2M9X")
-    return text.strip().removeprefix("http://")
-
-
 Name = Annotated[str, AfterValidator(_name)]
-JoinCode = Annotated[str, AfterValidator(_join_code)]
-"""A join code as `vxl lab invite` prints it: the lab's address, then the secret, such as lab-host:8080/K7QF-2M9X."""
 Folder = Annotated[str, AfterValidator(_folder)]
 Port = Annotated[str, AfterValidator(_port)]
 
@@ -855,7 +837,7 @@ def interactive(no_input: bool = False) -> bool:
 
 
 def alone(ctx: typer.Context, flags: dict[str, Any]) -> None:
-    """A group's own flags (vxl setup --station, vxl instrument --json) go with the group alone, not a subcommand."""
+    """A group's own flags (vxl setup --role, vxl instrument --json) go with the group alone, not a subcommand."""
     if ctx.invoked_subcommand and (used := [flag for flag, value in flags.items() if value not in (None, False, [])]):
         raise bad(
             used[0], f"it goes with {ctx.command_path} alone, not with {ctx.command_path} {ctx.invoked_subcommand}"

@@ -8,7 +8,8 @@ from ome_zarr_writer import ScaleLevel, WriterConfig
 from ome_zarr_writer.array import ArrayWriter
 from ome_zarr_writer.array.ts import TSArrayReader
 from ome_zarr_writer.slot import BatchSlot, OutputSetup
-from vxlib.vector import Transform, Vec3D
+from vxlib.imaging import Transform
+from vxlib.vector import Vec3D
 
 
 @pytest.mark.slow

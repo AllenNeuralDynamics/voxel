@@ -5,9 +5,10 @@ from unittest.mock import Mock
 
 import pytest
 from rigup.node import LocalAdapter
-from vxl_core.devices.axes.continuous.linear import LinearAxisHandle
 from vxl_drivers.axes.pi import PIE665Axis, e665
 from vxlib.issues import RemoteError
+
+from vxl.devices.axes.continuous.linear import LinearAxisHandle
 
 
 @pytest.fixture

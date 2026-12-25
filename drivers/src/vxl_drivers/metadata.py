@@ -1,11 +1,11 @@
 """The metadata types of the instruments that these drivers serve. Each is a type of the lab: write its schema file
-with ``python -m vxl_drivers.metadata``, then add it to the lab with ``vxl lab import FILE``."""
+with ``python -m vxl_drivers.metadata``, then add it to the hub with ``vxl hub import FILE``."""
 
 from pathlib import Path
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
-from vxl_core.metadata import ImagingMetadata, save_schema
+from vxlib.domain.metadata import ImagingMetadata, save_schema
 
 AnatomicalDirectionX = Literal["Anterior_to_posterior", "Posterior_to_anterior"]
 AnatomicalDirectionY = Literal["Inferior_to_superior", "Superior_to_inferior"]

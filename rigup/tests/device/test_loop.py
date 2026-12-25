@@ -87,7 +87,10 @@ async def test_a_callback_that_raises_is_logged(
     probe = Probe()
     controller = take(probe)
 
-    probe.call_soon(lambda: 1 / 0)
+    def failing_callback() -> None:
+        raise RuntimeError("Callback failed")
+
+    probe.call_soon(failing_callback)
     await controller.execute("bump", times=1)  # runs after the callback, on the same thread
 
     assert "a callback on device-probe failed" in caplog.text

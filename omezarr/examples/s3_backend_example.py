@@ -14,8 +14,9 @@ from ome_zarr_writer import (
     WriterConfig,
 )
 from ome_zarr_writer.array.ts import TSArrayReader
+from vxlib.imaging import Transform
 from vxlib.s3 import ProfileCredentials
-from vxlib.vector import Transform, Vec3D
+from vxlib.vector import Vec3D
 
 
 def write_volume(storage: Storage) -> None:

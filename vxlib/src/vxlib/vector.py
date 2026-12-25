@@ -1,17 +1,13 @@
 """Vectors use named components in constructors and serialized mappings. Iteration follows array
-order, (y, x) or (z, y, x). Transform maps 3D array indices into physical space."""
+order, (y, x) or (z, y, x)."""
 
 import math
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
-from itertools import product
-from typing import Annotated, Any, Literal, NamedTuple, Self, final
+from typing import Annotated, Any, NamedTuple, Self, final
 
-import numpy as np
-from pydantic import Field, FiniteFloat, GetCoreSchemaHandler
+from pydantic import Field, GetCoreSchemaHandler
 from pydantic_core import CoreSchema, core_schema
-
-from vxlib.schema import FrozenModel
 
 
 def _finite(value: object) -> bool:
@@ -28,7 +24,7 @@ def _schema(parse: Callable[[Any], Any], axes: str, number: CoreSchema) -> CoreS
     shape = core_schema.typed_dict_schema({axis: core_schema.typed_dict_field(number) for axis in axes})
     return core_schema.no_info_plain_validator_function(
         parse,
-        serialization=core_schema.plain_serializer_function_ser_schema(lambda v: v.to_dict()),
+        serialization=core_schema.plain_serializer_function_ser_schema(lambda v: v.to_dict(), return_schema=shape),
         json_schema_input_schema=shape,
     )
 
@@ -336,57 +332,3 @@ class Span(NamedTuple):
     @property
     def middle(self) -> float:
         return (self.a + self.b) / 2
-
-
-class StagePosition(FrozenModel):
-    """Best-known XYZ position in micrometers when a source frame was first observed."""
-
-    x: FiniteFloat
-    y: FiniteFloat
-    z: FiniteFloat
-
-
-@dataclass(frozen=True)
-class Transform:
-    """Map 3D array indices to element centers in physical space.
-
-    ``origin`` is the center of element [0, 0, 0]. Each step vector gives the physical
-    displacement for one index along that array axis. A step can point along any
-    spatial axis or contribute to several, as in a tilted camera frame.
-    """
-
-    origin: Vec3D
-    steps: tuple[Vec3D, Vec3D, Vec3D]
-    shape: tuple[int, int, int]
-
-    @classmethod
-    def grid(cls, shape: tuple[int, int, int], step: Vec3D, origin: Vec3D | None = None) -> Self:
-        """Construct an axis-aligned grid in (z, y, x) array order. Each signed step
-        sets the spacing and direction along its axis.
-        """
-        zero = Vec3D(z=0.0, y=0.0, x=0.0)
-        steps = (Vec3D(z=step.z, y=0.0, x=0.0), Vec3D(z=0.0, y=step.y, x=0.0), Vec3D(z=0.0, y=0.0, x=step.x))
-        return cls(origin if origin is not None else zero, steps, shape)
-
-    def position(self, index: Sequence[float]) -> Vec3D:
-        """Locate an array index in physical space. Fractional indices interpolate between element centers."""
-        position = self.origin
-        for i, step in zip(index, self.steps, strict=True):
-            position = position + step * i
-        return position
-
-    def bounds(self) -> dict[Literal["z", "y", "x"], Span]:
-        """Return axis-aligned physical extents including the half-element margin around the outermost centers."""
-        corners = [self.position(c) for c in product(*((-0.5, size - 0.5) for size in self.shape))]
-        return {
-            axis: Span(min(getattr(c, axis) for c in corners), max(getattr(c, axis) for c in corners))
-            for axis in ("z", "y", "x")
-        }
-
-    @property
-    def matrix(self) -> np.ndarray:
-        """The same as a 4 by 4 affine matrix, the form BigStitcher and OME-Zarr use. Its rows are z, y, x, then
-        [0, 0, 0, 1]; its columns are the 3 steps, then the origin."""
-        matrix = np.eye(4)
-        matrix[:3, :] = np.column_stack([list(v) for v in (*self.steps, self.origin)])
-        return matrix

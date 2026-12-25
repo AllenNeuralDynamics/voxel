@@ -3,11 +3,10 @@
     Voxel
 </h1>
 
-**Control, coordinate, and acquire with light-sheet microscopes.**
+**Build and control light-sheet microscopes with Python.**
 
-Voxel is an application-first microscopy platform built from reusable Python components. It brings local and
-distributed hardware under one control model, coordinates preview and acquisition workflows, streams datasets into
-storage, and records operational history through a web interface.
+Voxel's `vxl` library provides device interfaces, instrument control, live preview and acquisition.
+Use it directly from Python or install `vxl-app[station]` to operate a Station and browse acquisitions through the Hub.
 
 > [!WARNING]
 > Voxel is under active development. APIs and configuration schemas may change before the first stable release.
@@ -38,20 +37,21 @@ checks, Git hooks, and [running the docs locally](CONTRIBUTING.md#work-on-the-do
 
 ## Workspace packages
 
-Voxel is a uv workspace. The root `vxl` distribution provides instrument orchestration and the application
-interfaces; the other distributions have narrower library boundaries.
+Voxel is a uv workspace. The instrument library runs independently of the application.
 
 | Package | Responsibility |
 | --- | --- |
-| [`vxl`](src/vxl/) | Instrument and station runtimes, records, device abstractions, CLI, and the web server |
+| [`vxl`](src/vxl/) | Device interfaces and simulations, instruments, live preview and acquisition |
+| [`vxl-app`](app/) | Station, Hub, web server and the `vxl` command |
 | [`vxl-spim`](instruments/spim/) | SPIM acquisition planning, instrument control, and starter templates |
 | [`rigup`](rigup/) | Typed local and network-transparent device control |
 | [`vxl-drivers`](drivers/) | Implementations for supported cameras, stages, lasers, and related hardware |
 | [`ome-zarr-writer`](omezarr/) | Streaming multiscale OME-Zarr writing |
 | [`vxlib`](vxlib/) | Shared reactive primitives, schemas, and utilities |
-| [`web/station`](web/station/) | The station's SvelteKit app, compiled into `vxl.web` package data |
+| [`web/app`](web/app/) | SvelteKit app for Hub, Station and Live, bundled with `vxl_app.server` |
 | [`web/docs`](web/docs/) | The documentation site, built from [`docs/`](docs/) |
 | [`web/kit`](web/kit/) | Shared Svelte UI kit used by the web apps |
+| [`web/viewer`](web/viewer/) | Shared scene and live image viewers |
 
 The non-published [`bench`](bench/) workspace contains OME-Zarr performance and behavior benchmarks.
 

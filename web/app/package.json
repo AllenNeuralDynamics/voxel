@@ -1,0 +1,44 @@
+{
+  "name": "@voxel/app",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node api.mjs && vp dev",
+    "build": "node api.mjs && vp build",
+    "preview": "vp preview",
+    "prepare": "svelte-kit sync || echo ''",
+    "check": "node api.mjs && svelte-kit sync && svelte-check --tsconfig ./tsconfig.json && vp run lint",
+    "check:watch": "node api.mjs && svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
+    "format": "vp fmt",
+    "lint": "vp run lint:fmt && vp run lint:code",
+    "lint:fmt": "vp fmt --check",
+    "lint:code": "vp lint",
+    "test": "node --test 'tests/**/*.test.ts'",
+    "api": "node api.mjs"
+  },
+  "dependencies": {
+    "@bokuweb/zstd-wasm": "^0.0.27",
+    "@tanstack/svelte-hotkeys": "^0.9.1",
+    "@tanstack/svelte-query": "^6.4.12",
+    "@tanstack/svelte-table": "^9.3.2",
+    "@tanstack/table-core": "9.3.1",
+    "@voxel/kit": "workspace:*",
+    "@voxel/viewer": "workspace:*",
+    "msgpackr": "^1.12.1"
+  },
+  "devDependencies": {
+    "@hey-api/openapi-ts": "0.99.0",
+    "@sveltejs/adapter-static": "^3.0.10",
+    "@sveltejs/kit": "^2.70.3",
+    "@sveltejs/vite-plugin-svelte": "^7.3.1",
+    "@tailwindcss/vite": "^4.3.3",
+    "@types/node": "^26.6.6",
+    "@webgpu/types": "^0.1.74",
+    "svelte": "catalog:",
+    "svelte-check": "^4.7.7",
+    "tailwindcss": "^4.3.3",
+    "typescript": "^5.9.3",
+    "vite": "npm:@voidzero-dev/vite-plus-core@1.4.0"
+  }
+}

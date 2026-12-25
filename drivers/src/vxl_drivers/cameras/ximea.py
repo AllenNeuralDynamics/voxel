@@ -7,7 +7,11 @@ from typing import Any
 
 import numpy as np
 from rigup.interface import action, choice, failsafe, integer, number, stream
-from vxl_core.devices.camera import (
+from vxlib.vector import IVec2D, Vec2D
+from ximea_python import xiapi
+from ximea_python.xidefs import XI_BIT_DEPTH, XI_DOWNSAMPLING_VALUE
+
+from vxl.devices.camera import (
     AreaCamera,
     AreaROI,
     CameraSensor,
@@ -18,9 +22,6 @@ from vxl_core.devices.camera import (
     TriggerMode,
     TriggerPolarity,
 )
-from vxlib.vector import IVec2D, Vec2D
-from ximea_python import xiapi
-from ximea_python.xidefs import XI_BIT_DEPTH, XI_DOWNSAMPLING_VALUE
 
 DEFAULT_PIXEL_SIZE_UM = Vec2D(y=1.0, x=1.0)
 
@@ -61,7 +62,7 @@ class XimeaCamera(AreaCamera):
     def __init__(
         self,
         device_id: str,
-        serial: str,
+        serial: str | int,
         pixel_size_um: Vec2D | Mapping[str, float] = DEFAULT_PIXEL_SIZE_UM,
     ) -> None:
         super().__init__(device_id=device_id)

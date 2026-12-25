@@ -7,7 +7,7 @@ import weakref
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import Any, Self, cast, overload
+from typing import Any, Self, overload
 
 log = logging.getLogger(__name__)
 
@@ -15,8 +15,8 @@ type Dynamic[V] = V | Callable[[Any], V]
 """A limit as a value, or a function of the device evaluated on each read and write."""
 
 
-def _resolve[V](value: Dynamic[V], obj: object) -> V:
-    return cast("Callable[[Any], V]", value)(obj) if callable(value) else cast("V", value)
+def _resolve[V: float | Sequence[Any]](value: Dynamic[V], obj: object) -> V:
+    return value(obj) if callable(value) else value
 
 
 class NumberValue(float):

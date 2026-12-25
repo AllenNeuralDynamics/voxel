@@ -249,9 +249,9 @@
             <tr>
               <td class={[styles.td, styles.code]}>{name}</td>
               {#each MARKS as mark (mark)}
-                <td class={[styles.td, 'w-[16rem]']} data-problem={mark}>{@render control(name, false)}</td>
+                <td class={[styles.td, 'w-3xs']} data-problem={mark}>{@render control(name, false)}</td>
               {/each}
-              <td class={[styles.td, 'w-[16rem]']}>{@render control(name, true)}</td>
+              <td class={[styles.td, 'w-3xs']}>{@render control(name, true)}</td>
             </tr>
           {/each}
         </tbody>

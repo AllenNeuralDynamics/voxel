@@ -8,7 +8,7 @@ This page tells how the instrument core works, for developers who change it.
 ## Purpose
 
 An instrument is a folder of files, the devices those files name, and a scheduler that lets 1 command at a time use
-them. `vxl_core.instrument` holds what every instrument kind shares: reading the folder, opening and checking the devices,
+them. `vxl.instrument` holds what every instrument kind shares: reading the folder, opening and checking the devices,
 the saved state and its undo history, profiles and how they are applied, the read side that screens subscribe to, and
 the problems that refuse an open or a Start. A kind, such as SPIM's `Microscope`, subclasses `Instrument` and adds its
 own config fields, state fields, view fields, operations and long-running work such as preview and acquisition.
@@ -20,26 +20,26 @@ its declared operations into routes and its view into feed topics (see [architec
 
 | Part | Where |
 | --- | --- |
-| `Instrument`, `InstrumentView`, `KeyedTopics`, joined edits (`StateEdit`) | `core/src/vxl_core/instrument/base.py` |
-| `BasicInstrument`: a kind with nothing of its own, used by the core tests | `core/src/vxl_core/instrument/basic.py` |
-| `InstrumentConfig` (`rig.yaml`), `Stage`, the `NotDefault` mark | `core/src/vxl_core/instrument/config.py` |
-| `InstrumentState`, `Profile`, `Task`, the position rules, the update field sets | `core/src/vxl_core/instrument/state.py` |
-| `InstrumentFolder`: reading and creating a folder without hardware | `core/src/vxl_core/instrument/folder.py` |
-| `InstrumentStore`: the saved state, `state.json`, `default.yaml` and its backups | `core/src/vxl_core/instrument/store.py` |
-| `HAL` and `DeviceView`: the open devices, by name and by role | `core/src/vxl_core/instrument/hal.py` |
-| `check_operations`, `InstrumentInterface` | `core/src/vxl_core/instrument/interface.py` |
-| The live image relay and its planes (`LiveRelay`, `LiveView`) | `core/src/vxl_core/instrument/live.py` |
+| `Instrument`, `InstrumentView`, joined edits (`StateEdit`) | `src/vxl/instrument/base.py` |
+| `BasicInstrument`: a kind with nothing of its own, used by the core tests | `src/vxl/instrument/basic.py` |
+| `InstrumentConfig` (`rig.yaml`), `Stage`, the `NotDefault` mark | `src/vxl/instrument/config.py` |
+| `InstrumentState`, `Profile`, `Task`, the position rules, the update field sets | `src/vxl/instrument/state.py` |
+| `InstrumentFolder`: reading and creating a folder without hardware | `src/vxl/instrument/folder.py` |
+| `InstrumentStore`: the saved state, `state.json`, `default.yaml` and its backups | `src/vxl/instrument/store.py` |
+| `HAL` and `DeviceView`: the open devices, by name and by role | `src/vxl/instrument/hal.py` |
+| `check_operations`, `InstrumentInterface` | `src/vxl/instrument/interface.py` |
+| The live image relay and its planes (`LiveRelay`, `LiveView`) | `src/vxl/instrument/live.py` |
 | Operation declarations and the checks on them | `rigup/src/rigup/interface/operations.py` |
 | `ActivityScheduler`, `Activity`, `ActivityInfo` | `rigup/src/rigup/activity.py` |
 | `UndoHistory` | `vxlib/src/vxlib/history.py` |
-| `Level`, `Problem`, `Problems`, `Alert` | `vxlib/src/vxlib/issues.py` |
-| `StartupError`, `RejectedError`, `NotFoundError`, `StaleError` | `core/src/vxl_core/errors.py` |
+| `Level`, `Problem`, `Problems`, `Alert`, `RejectedError`, `NotFoundError`, `StaleError` | `vxlib/src/vxlib/issues.py` |
+| `StartupError` | `src/vxl/errors.py` |
 | The SPIM kind: `Microscope`, `SPIMView`, `AcquisitionInfo` | `instruments/spim/src/vxl_spim/instrument.py` |
 | `SPIMConfig`, `SPIMState`, `Planner` | `instruments/spim/src/vxl_spim/` (`config.py`, `state.py`, `plan.py`) |
 | Starter templates for SPIM | `instruments/spim/src/vxl_spim/templates/` |
 
-Optics, wiring and timelines are in `core/src/vxl_core/optics.py`, `core/src/vxl_core/wiring.py` and
-`core/src/vxl_core/instrument/signals.py`.
+Optics, wiring and timelines are in `src/vxl/optics.py`, `src/vxl/wiring.py` and
+`src/vxl/instrument/signals.py`.
 
 ## How it works
 
@@ -149,7 +149,7 @@ fields are all optional, and an override that keeps the base's declaration and a
 checks `create`, `update` and `delete` against the kind's state model: the resource is a path in the state, a keyed
 operation targets a list whose items have a `Key` field or a map, the key argument has the collection's key type, and
 an update names only fields of the item with the item's types. Keys are identifiers (ASCII letters, digits, `_` and
-`-`), so they never contain a path separator. The web layer checks that no 2 operations make the same route.
+`-`), so they never contain a path separator.
 
 The base declares the operations every kind has in the same form: undo and redo, selecting and applying profiles,
 saving device values to a profile, timelines and tuning knobs, powers, stage moves, the metadata form, and default
@@ -158,6 +158,26 @@ state. A resource whose fields differ by kind is declared by the kind: each kind
 `_update_task`) that records the change as 1 edit. A kind cannot widen a base's `Unpack` fields in an override,
 because a `TypedDict` is open and the type checker refuses it. A kind that extends a base command overrides it,
 repeats the declaration, and calls `super()` inside its own command with the same `requires`.
+
+### Station HTTP API
+
+Send requests through the Voxel server. Under `/api/stations/{station_id}`, list installed instruments with
+`GET /instruments` and inspect one with `GET /instruments/{name}`. Open it with `POST /sessions` and a body
+such as `{"instrument": "demo"}`. Use the returned session ID for every request to that open instrument.
+`DELETE /sessions/{session_id}` closes it. A closed ID returns 404 even after the same instrument reopens.
+
+Under `/sessions/{session_id}/instrument`, GET the root for the current view (including state) or
+`/interface` for operation declarations. Use the declared Python name for each operation.
+
+| Request | Purpose |
+| --- | --- |
+| `GET /queries/stage_position` | Run a query. Pass named arguments in the optional URL-encoded JSON object `args`. |
+| `POST /commands/start_preview` | Run a command. Send named arguments as a JSON object. |
+| `GET /devices/{device_id}` | Read a device view. |
+| `PATCH /devices/{device_id}` | Set properties from a JSON object. |
+
+Devices use the same `/queries/{name}` and `/commands/{name}` paths under `/devices/{device_id}`.
+The server supplies operator arguments from the request. Commands with no result return 204.
 
 ### The store and the default state
 
@@ -215,9 +235,10 @@ alerts, and the tuning knobs of the active profile.
 
 A kind adds a field by subclassing `InstrumentView`, naming that class as the third type parameter, and adding 1
 source in its `_view_sources()`. `SPIMView` adds the preview channels, the plan of each task and the footprints it
-names, the plan fingerprint that Start compares against, and the tile a new task would cover. A mapping field marked
-`Annotated[..., KeyedTopics()]` is sent as 1 feed topic per key, so a change to 1 task's plan sends only that task;
-its keys must be identifiers.
+names, the plan fingerprint that Start compares against, and the tile a new task would cover. The view is a
+`TopicModel` (`vxlib.schema`): each field, each key of a mapping field, and each item of a list of TopicModels is its
+own feed topic, so a change to 1 task's plan sends only that task. The keys must be identifiers. Each subclass says
+`frozen=True` on its class line.
 
 ### Problems and alerts
 

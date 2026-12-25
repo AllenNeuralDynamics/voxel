@@ -7,13 +7,15 @@ from typing import Annotated, Any, Literal, Self
 import numpy as np
 from pydantic import Field, field_validator, model_validator
 from scipy.spatial import ConvexHull as _Hull
-from vxl_core.instrument.config import Stage
-from vxl_core.instrument.state import Task, TaskFields
-from vxl_core.optics import SpecimenAxis
 from vxlib.issues import Problems
 from vxlib.schema import FrozenModel, repeated
 from vxlib.units import Portion
 from vxlib.vector import Span
+
+from vxl.devices.base import DeviceId
+from vxl.instrument.config import Stage
+from vxl.instrument.state import PositionRule, Task, TaskFields
+from vxl.optics import SpecimenAxis
 
 from .codes import SPIMIssueCode
 from .config import SPIMConfig
@@ -279,9 +281,11 @@ class TaskDefaults(FrozenModel):
 
 
 class SPIMTask(Task, TaskDefaults):
-    """An acquisition task stores the fully resolved settings alongside its specimen region."""
+    """A region and its acquisition settings. Each entry in ``positions`` replaces that instrument rule for this
+    task. Omitted devices follow the instrument's current settings."""
 
     region: Region
+    positions: dict[DeviceId, PositionRule] = Field(default_factory=dict)
 
     @classmethod
     def complete(cls, data: Mapping[str, Any], defaults: TaskDefaults) -> Self:
@@ -311,9 +315,11 @@ class SPIMTask(Task, TaskDefaults):
 
 
 class SPIMTaskFields(TaskFields, total=False):
-    """The fields of a :class:`SPIMTask` that an update may change, each one optional."""
+    """The fields of a :class:`SPIMTask` that an update may change. Supply ``positions`` as a whole, or {} to
+    restore all instrument rules."""
 
     overlap: dict[SpecimenAxis, Portion]
     path: TaskPath
     iteration: Iteration
     region: Region
+    positions: dict[DeviceId, PositionRule]

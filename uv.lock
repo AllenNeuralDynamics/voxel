@@ -22,7 +22,7 @@ members = [
     "ome-zarr-writer",
     "rigup",
     "vxl",
-    "vxl-core",
+    "vxl-app",
     "vxl-drivers",
     "vxl-spim",
     "vxlib",
@@ -131,7 +131,7 @@ dependencies = [
     { name = "psutil" },
     { name = "pydantic" },
     { name = "rich" },
-    { name = "vxl-core" },
+    { name = "vxl" },
     { name = "vxlib" },
 ]
 
@@ -153,7 +153,7 @@ requires-dist = [
     { name = "psutil", specifier = ">=5.9" },
     { name = "pydantic", specifier = ">=2.11" },
     { name = "rich", specifier = ">=15" },
-    { name = "vxl-core", editable = "core" },
+    { name = "vxl", editable = "." },
     { name = "vxlib", editable = "vxlib" },
 ]
 
@@ -1842,7 +1842,7 @@ dependencies = [
     { name = "psutil" },
     { name = "pydantic" },
     { name = "tbb", marker = "sys_platform == 'linux'" },
-    { name = "vxlib" },
+    { name = "vxlib", extra = ["numeric"] },
 ]
 
 [package.optional-dependencies]
@@ -1887,7 +1887,7 @@ requires-dist = [
     { name = "tbb", marker = "sys_platform == 'linux'", specifier = ">=2021.0.0" },
     { name = "tensorstore", marker = "extra == 'ts'", specifier = ">=0.1.76" },
     { name = "uvicorn", marker = "extra == 'fastapi'", specifier = ">=0.38.0" },
-    { name = "vxlib", editable = "vxlib" },
+    { name = "vxlib", extras = ["numeric"], editable = "vxlib" },
     { name = "zarr", marker = "extra == 'zarrs'", specifier = ">=3.1.2" },
     { name = "zarrs", marker = "extra == 'zarrs'", specifier = ">=0.2.0" },
 ]
@@ -3128,6 +3128,15 @@ wheels = [
 ]
 
 [[package]]
+name = "types-pyserial"
+version = "3.5.0.20261223"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/8d/30/b8734f05ea0284cc3a58d0b87aef117f984e7ed1d6e5699255dd64dc9b4e/types_pyserial-3.5.0.20261223.tar.gz", hash = "sha256:90fe150419d6cfe41dbee20ca6dd3a3ebacfc8f6da582b2be107c07afb310885", size = 21525, upload-time = "2026-12-23T07:58:26.726Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/16/eb/9c9039de19d4cfb2b4b0027f01c66cb10cc364ff6cc8b96b8eb3bc392950/types_pyserial-3.5.0.20261223-py3-none-any.whl", hash = "sha256:22afbe8752830e24f1a1ee010bc1cea849affcacc2c07bf26772343d63025e54", size = 25391, upload-time = "2026-12-23T07:58:25.821Z" },
+]
+
+[[package]]
 name = "types-s3transfer"
 version = "0.19.3"
 source = { registry = "https://pypi.org/simple" }
@@ -3244,21 +3253,17 @@ version = "0.2.0.dev0"
 source = { editable = "." }
 dependencies = [
     { name = "cloudpathlib", extra = ["s3"] },
-    { name = "fastapi" },
     { name = "msgpack" },
+    { name = "nidaqmx" },
+    { name = "numcodecs" },
     { name = "numpy" },
+    { name = "ome-zarr-writer", extra = ["s3", "ts"] },
+    { name = "opencv-python-headless" },
     { name = "psutil" },
     { name = "pydantic" },
-    { name = "rich" },
-    { name = "rich-toolkit" },
     { name = "rigup" },
-    { name = "ruamel-yaml" },
-    { name = "typer" },
-    { name = "uvicorn" },
-    { name = "uvloop", marker = "sys_platform != 'win32'" },
-    { name = "vxl-core" },
-    { name = "vxlib", extra = ["cli"] },
-    { name = "websockets" },
+    { name = "scipy" },
+    { name = "vxlib", extra = ["numeric"] },
 ]
 
 [package.dev-dependencies]
@@ -3274,6 +3279,8 @@ dev = [
     { name = "scipy-stubs" },
     { name = "types-jsonschema" },
     { name = "types-psutil" },
+    { name = "types-pyserial" },
+    { name = "vxl-app", extra = ["station"] },
 ]
 docs = [
     { name = "griffelib" },
@@ -3282,21 +3289,17 @@ docs = [
 [package.metadata]
 requires-dist = [
     { name = "cloudpathlib", extras = ["s3"], specifier = ">=0.24.0" },
-    { name = "fastapi", specifier = ">=0.121.1" },
     { name = "msgpack", specifier = ">=1.1.0" },
+    { name = "nidaqmx", specifier = ">=1.3.0" },
+    { name = "numcodecs", specifier = ">=0.16.5" },
     { name = "numpy", specifier = ">=2.3.4" },
+    { name = "ome-zarr-writer", extras = ["ts", "s3"], editable = "omezarr" },
+    { name = "opencv-python-headless", specifier = ">=4.11.0.86" },
     { name = "psutil", specifier = ">=5.9" },
     { name = "pydantic", specifier = ">=2.11.9" },
-    { name = "rich", specifier = ">=15.0.0" },
-    { name = "rich-toolkit", specifier = ">=0.20.6" },
     { name = "rigup", editable = "rigup" },
-    { name = "ruamel-yaml", specifier = ">=0.19.1,<0.20" },
-    { name = "typer", specifier = ">=0.29.3" },
-    { name = "uvicorn", specifier = ">=0.38.0" },
-    { name = "uvloop", marker = "sys_platform != 'win32'" },
-    { name = "vxl-core", editable = "core" },
-    { name = "vxlib", extras = ["cli"], editable = "vxlib" },
-    { name = "websockets", specifier = ">=15.0.1" },
+    { name = "scipy", specifier = ">=1.16" },
+    { name = "vxlib", extras = ["numeric"], editable = "vxlib" },
 ]
 
 [package.metadata.requires-dev]
@@ -3312,51 +3315,70 @@ dev = [
     { name = "scipy-stubs", specifier = ">=1.18.1.1" },
     { name = "types-jsonschema", specifier = ">=4.26.0.20261006" },
     { name = "types-psutil", specifier = ">=7.0" },
+    { name = "types-pyserial", specifier = ">=3.5.0.20261223" },
+    { name = "vxl-app", extras = ["station"], editable = "app" },
 ]
 docs = [{ name = "griffelib", specifier = "==2.4.1" }]
 
 [[package]]
-name = "vxl-core"
+name = "vxl-app"
 version = "0.2.0.dev0"
-source = { editable = "core" }
+source = { editable = "app" }
 dependencies = [
-    { name = "cloudpathlib", extra = ["s3"] },
-    { name = "jsonschema" },
     { name = "msgpack" },
-    { name = "nidaqmx" },
-    { name = "numcodecs" },
-    { name = "numpy" },
-    { name = "ome-zarr-writer", extra = ["s3", "ts"] },
-    { name = "opencv-python-headless" },
     { name = "psutil" },
     { name = "pydantic" },
-    { name = "python-dotenv" },
-    { name = "rfc8785" },
+    { name = "rich" },
+    { name = "rich-toolkit" },
+    { name = "typer" },
+    { name = "vxlib", extra = ["cli"] },
+]
+
+[package.optional-dependencies]
+hub = [
+    { name = "fastapi" },
+    { name = "uvicorn" },
+    { name = "uvloop", marker = "sys_platform != 'win32'" },
+    { name = "websockets" },
+]
+nodes = [
     { name = "rigup" },
-    { name = "ruamel-yaml" },
-    { name = "scipy" },
-    { name = "vxlib" },
+    { name = "vxl" },
+    { name = "vxl-drivers" },
+]
+station = [
+    { name = "cloudpathlib", extra = ["s3"] },
+    { name = "fastapi" },
+    { name = "rigup" },
+    { name = "uvicorn" },
+    { name = "uvloop", marker = "sys_platform != 'win32'" },
+    { name = "vxl" },
+    { name = "vxl-drivers" },
+    { name = "vxl-spim" },
+    { name = "websockets" },
 ]
 
 [package.metadata]
 requires-dist = [
-    { name = "cloudpathlib", extras = ["s3"], specifier = ">=0.24.0" },
-    { name = "jsonschema", specifier = ">=4.26.0" },
+    { name = "cloudpathlib", extras = ["s3"], marker = "extra == 'station'", specifier = ">=0.24.0" },
+    { name = "fastapi", marker = "extra == 'hub'", specifier = ">=0.121.1" },
     { name = "msgpack", specifier = ">=1.1.0" },
-    { name = "nidaqmx", specifier = ">=1.3.0" },
-    { name = "numcodecs", specifier = ">=0.16.5" },
-    { name = "numpy", specifier = ">=2.3.4" },
-    { name = "ome-zarr-writer", extras = ["ts", "s3"], editable = "omezarr" },
-    { name = "opencv-python-headless", specifier = ">=4.11.0.86" },
     { name = "psutil", specifier = ">=5.9" },
     { name = "pydantic", specifier = ">=2.11.9" },
-    { name = "python-dotenv", specifier = ">=1.2.2" },
-    { name = "rfc8785", specifier = ">=0.1.4" },
-    { name = "rigup", editable = "rigup" },
-    { name = "ruamel-yaml", specifier = ">=0.19.1,<0.20" },
-    { name = "scipy", specifier = ">=1.16" },
-    { name = "vxlib", editable = "vxlib" },
+    { name = "rich", specifier = ">=15.0.0" },
+    { name = "rich-toolkit", specifier = ">=0.20.6" },
+    { name = "rigup", marker = "extra == 'nodes'", editable = "rigup" },
+    { name = "typer", specifier = ">=0.29.3" },
+    { name = "uvicorn", marker = "extra == 'hub'", specifier = ">=0.38.0" },
+    { name = "uvloop", marker = "sys_platform != 'win32' and extra == 'hub'" },
+    { name = "vxl", marker = "extra == 'nodes'", editable = "." },
+    { name = "vxl-app", extras = ["hub", "nodes"], marker = "extra == 'station'", editable = "app" },
+    { name = "vxl-drivers", marker = "extra == 'nodes'", editable = "drivers" },
+    { name = "vxl-spim", marker = "extra == 'station'", editable = "instruments/spim" },
+    { name = "vxlib", extras = ["cli"], editable = "vxlib" },
+    { name = "websockets", marker = "extra == 'hub'", specifier = ">=15.0.1" },
 ]
+provides-extras = ["hub", "nodes", "station"]
 
 [[package]]
 name = "vxl-drivers"
@@ -3366,10 +3388,9 @@ dependencies = [
     { name = "numpy" },
     { name = "pydantic" },
     { name = "pyserial" },
-    { name = "pyyaml" },
     { name = "rich" },
-    { name = "vxl-core" },
-    { name = "vxlib", extra = ["cli"] },
+    { name = "vxl" },
+    { name = "vxlib", extra = ["cli", "numeric"] },
 ]
 
 [package.optional-dependencies]
@@ -3414,10 +3435,9 @@ requires-dist = [
     { name = "pylablib-lightweight", marker = "extra == 'thorlabs'", specifier = ">=1.4.3" },
     { name = "pyserial", specifier = ">=3.5" },
     { name = "pyvisa", marker = "extra == 'thorlabs-power-meter'", specifier = ">=1.16.2" },
-    { name = "pyyaml", specifier = ">=6.0" },
     { name = "rich", specifier = ">=15.0.0" },
-    { name = "vxl-core", editable = "core" },
-    { name = "vxlib", extras = ["cli"], editable = "vxlib" },
+    { name = "vxl", editable = "." },
+    { name = "vxlib", extras = ["cli", "numeric"], editable = "vxlib" },
     { name = "ximea-python", marker = "extra == 'ximea-camera'", url = "https://github.com/adamkglaser/ximea-python/releases/download/v4.29.10/ximea_python-4.29.10-py3-none-any.whl" },
 ]
 provides-extras = ["thorlabs", "opto-icc", "opto-kummenberg", "pi-piezo", "thorlabs-power-meter", "mpds-calibration", "coherent-laser", "egrabber-camera", "ximea-camera"]
@@ -3428,15 +3448,15 @@ version = "0.2.0.dev0"
 source = { editable = "instruments/spim" }
 dependencies = [
     { name = "ome-zarr-writer" },
-    { name = "vxl-core" },
-    { name = "vxlib" },
+    { name = "vxl" },
+    { name = "vxlib", extra = ["numeric"] },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "ome-zarr-writer", editable = "omezarr" },
-    { name = "vxl-core", editable = "core" },
-    { name = "vxlib", editable = "vxlib" },
+    { name = "vxl", editable = "." },
+    { name = "vxlib", extras = ["numeric"], editable = "vxlib" },
 ]
 
 [[package]]
@@ -3444,28 +3464,36 @@ name = "vxlib"
 version = "0.2.0.dev0"
 source = { editable = "vxlib" }
 dependencies = [
-    { name = "numpy" },
+    { name = "jsonschema" },
     { name = "pydantic" },
+    { name = "python-dotenv" },
+    { name = "rfc8785" },
+    { name = "ruamel-yaml" },
 ]
 
 [package.optional-dependencies]
 cli = [
     { name = "rich" },
     { name = "rich-toolkit" },
-    { name = "ruamel-yaml" },
     { name = "typer" },
+]
+numeric = [
+    { name = "numpy" },
 ]
 
 [package.metadata]
 requires-dist = [
-    { name = "numpy", specifier = ">=2.0" },
-    { name = "pydantic", specifier = ">=2.0" },
+    { name = "jsonschema", specifier = ">=4.26.0" },
+    { name = "numpy", marker = "extra == 'numeric'", specifier = ">=2.0" },
+    { name = "pydantic", specifier = ">=2.11" },
+    { name = "python-dotenv", specifier = ">=1.2.2" },
+    { name = "rfc8785", specifier = ">=0.1.4" },
     { name = "rich", marker = "extra == 'cli'", specifier = ">=15.0.0" },
     { name = "rich-toolkit", marker = "extra == 'cli'", specifier = ">=0.20.6" },
-    { name = "ruamel-yaml", marker = "extra == 'cli'", specifier = ">=0.19.1,<0.20" },
+    { name = "ruamel-yaml", specifier = ">=0.19.1,<0.20" },
     { name = "typer", marker = "extra == 'cli'", specifier = ">=0.29.3" },
 ]
-provides-extras = ["cli"]
+provides-extras = ["cli", "numeric"]
 
 [[package]]
 name = "websockets"

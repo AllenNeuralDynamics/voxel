@@ -7,16 +7,8 @@ import { normalizePath } from 'vite';
 import type { Plugin } from 'vite-plus';
 
 import apiPackages from '../api.json';
-import { prepareMarkdown, renderMarkdown, searchText, type Heading } from './markdown';
-
-/** A written page as search knows it. */
-interface SearchEntry {
-  route: string;
-  title: string;
-  headings: Heading[];
-  text: string;
-  draft: boolean;
-}
+import type { SearchPage, SearchSection } from '../src/lib/search';
+import { prepareMarkdown, renderMarkdown } from './markdown';
 
 const CONTENT = normalizePath(fileURLToPath(new URL('../../../docs', import.meta.url))) + '/';
 const GENERATED = normalizePath(fileURLToPath(new URL('../.generated', import.meta.url))) + '/';
@@ -30,7 +22,11 @@ const REPOSITORY_PAGES = new Map([
 const SEARCH = 'virtual:docs-search';
 const PAGES = 'virtual:docs-pages';
 const LOADERS = 'virtual:docs-loaders';
-const VIRTUAL = [SEARCH, PAGES, LOADERS];
+// Keep full API descriptions out of the search download when their package is hidden.
+const API_SEARCH = new Map(
+  Object.entries(apiPackages).map(([slug, pkg]) => [`${SEARCH}/${slug}`, { slug, draft: pkg.draft }])
+);
+const VIRTUAL = [SEARCH, PAGES, LOADERS, ...API_SEARCH.keys()];
 /** Addresses for the handwritten sidebar. The API sidebar discovers descendants from the generated pages. */
 const ADDRESSES = fileURLToPath(new URL('../src/lib/addresses.d.ts', import.meta.url));
 
@@ -39,7 +35,6 @@ const DRAFT_MARK = '---\nstate: draft\n---\n';
 function generate(target: 'cli' | 'config' | 'codes' | 'api', packages: Iterable<string> = []) {
   // The CLI, configuration and problem code references import the installed app. Griffe reads package source.
   const env = target === 'api' ? ['--isolated', '--only-group', 'docs'] : ['--quiet'];
-  if (target === 'config' || target === 'codes') env.push('--package', 'vxl-spim');
   return spawnSync('uv', ['run', '--frozen', ...env, 'scripts/generate_docs.py', target, ...packages], {
     cwd: REPOSITORY,
     encoding: 'utf8'
@@ -168,23 +163,14 @@ export function docsPages(): Plugin {
     return { href: `${sourceBase}/${name.split('/').map(encodeURIComponent).join('/')}${suffix}` };
   }
 
-  /** What search knows of an API page besides its title and headings: the first sentence of its summary, which is
-   * the docstring's first paragraph. Signatures and the rest of the text stay out, so the index stays small. */
-  function apiSummary(html: string): string {
-    const paragraph = [...html.matchAll(/<p>([\s\S]*?)<\/p>/g)]
-      .map((match) => searchText(match[1] ?? ''))
-      .find((text) => text && !text.startsWith('Bases:'));
-    return paragraph?.split(/(?<=[.!?])\s/)[0] ?? '';
-  }
-
   /** Check the same links Marked renders, including references in tables. */
   function brokenLinks(paths: Map<string, string>): string[] {
     const found: string[] = [];
-    const headings = new Map<string, Set<string>>();
+    const ids = new Map<string, Set<string>>();
     const anchors: { source: string; target: string; route: string; anchor: string }[] = [];
     for (const [here, path] of paths) {
       const source = relative(REPOSITORY, path);
-      const { html } = page(readFileSync(path, 'utf8'), path, false, (target) => {
+      const { html } = page(readFileSync(path, 'utf8'), path, { highlight: false }, (target) => {
         const { href, route, problem } = pageLink(path, target);
         if (problem) found.push(`docs: ${source} links to ${target}: ${problem}`);
         if (route) {
@@ -194,18 +180,23 @@ export function docsPages(): Plugin {
         }
         return href;
       });
-      headings.set(here, new Set([...html.matchAll(/<h[1-6] id="([^"]+)"/g)].map((match) => match[1]!)));
+      ids.set(here, new Set([...html.matchAll(/<[^>]+\sid="([^"]+)"/g)].map((match) => match[1]!)));
     }
     for (const { source, target, route, anchor } of anchors) {
-      if (!headings.get(route)?.has(anchor)) {
-        found.push(`docs: ${source} links to ${target}, but ${route} has no heading #${anchor}`);
+      if (!ids.get(route)?.has(anchor)) {
+        found.push(`docs: ${source} links to ${target}, but ${route} has no anchor #${anchor}`);
       }
     }
     return found;
   }
 
-  function page(source: string, id: string, highlight = true, link = (target: string) => pageLink(id, target).href) {
-    return renderMarkdown(pageBody(source, id), link, { api: id.startsWith(GENERATED + 'api/'), highlight });
+  function page(
+    source: string,
+    id: string,
+    options: { highlight: boolean; sections?: SearchSection[] },
+    link = (target: string) => pageLink(id, target).href
+  ) {
+    return renderMarkdown(pageBody(source, id), link, { api: id.startsWith(GENERATED + 'api/'), ...options });
   }
 
   return {
@@ -273,7 +264,7 @@ export function docsPages(): Plugin {
           pending.add(slug);
           clearTimeout(regenerate);
           regenerate = setTimeout(() => {
-            if (['vxl', 'vxlib', 'rigup', 'vxl-spim'].some((pkg) => pending.has(pkg))) {
+            if (['vxl', 'vxl-app', 'vxlib', 'rigup', 'vxl-spim'].some((pkg) => pending.has(pkg))) {
               for (const target of ['config', 'codes'] as const) {
                 const run = generate(target);
                 if (run.status !== 0) server.config.logger.error(run.error?.message ?? run.stderr);
@@ -298,18 +289,19 @@ export function docsPages(): Plugin {
         clearTimeout(regenerate);
       });
     },
-    /** The search index (each page's route, title, headings, plain text and whether it is a draft), and each page's
-     * title and whether it is a draft (its front matter says `state: draft`). Drafts are built like any page; the
-     * Drafts setting decides whether the sidebar and search show them. */
+    /** Only the lazy search modules need the full text. */
     load(id) {
       const name = VIRTUAL.find((virtual) => id === `\0${virtual}`);
       if (!name) return null;
+      const api = API_SEARCH.get(name);
       const sources = pageSources();
-      for (const file of sources.values()) this.addWatchFile(file);
       const pages: Record<string, { title: string; draft: boolean }> = {};
       const loaders: string[] = [];
-      const search: SearchEntry[] = [];
+      const search: SearchPage[] = [];
       for (const [route, path] of sources) {
+        if (api && !path.startsWith(`${GENERATED}api/${api.slug}/`)) continue;
+        if (name === SEARCH && path.startsWith(GENERATED + 'api/')) continue;
+        this.addWatchFile(path);
         const source = readFileSync(path, 'utf8');
         const draft = REPOSITORY_PAGES.get(path)?.draft ?? source.startsWith(DRAFT_MARK);
         if (name === LOADERS) {
@@ -321,18 +313,22 @@ export function docsPages(): Plugin {
           const title = /^# (.+)$/m.exec(pageBody(source, path))?.[1] ?? '';
           pages[route] = { title, draft };
         } else {
-          const rendered = page(source, path, false);
-          const { title, html, headings } = rendered;
-          const text = path.startsWith(GENERATED + 'api/') ? apiSummary(html) : searchText(html);
-          search.push({ route, title, headings, text, draft });
+          const sections: SearchSection[] = [];
+          const { title } = page(source, path, { highlight: false, sections });
+          search.push({ route, title, sections });
         }
       }
       if (name === LOADERS) return `export default {${loaders.join(',\n')}};`;
-      return `export default ${JSON.stringify(name === PAGES ? pages : search)};`;
+      if (name === PAGES) return `export default ${JSON.stringify(pages)};`;
+      if (api) return `export default ${JSON.stringify(search)};`;
+      const packages = [...API_SEARCH].map(
+        ([module, { draft }]) => `{draft: ${draft}, load: () => import(${JSON.stringify(module)}).then(m => m.default)}`
+      );
+      return `export default ${JSON.stringify(search)}; export const packages = [${packages.join(',\n')}];`;
     },
     transform(source, id) {
       if (!id.endsWith('.md') || (!root(id) && !REPOSITORY_PAGES.has(id))) return null;
-      const rendered = page(source, id);
+      const rendered = page(source, id, { highlight: true });
       return { code: `export default ${JSON.stringify(rendered)};`, map: null };
     }
   };

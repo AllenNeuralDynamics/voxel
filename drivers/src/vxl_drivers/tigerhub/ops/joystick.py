@@ -43,7 +43,7 @@ class JoystickGetMappingOp:
             for a in axes:
                 v = r.kv.get(a)
                 if v is not None:
-                    out[a] = JoystickInput(int(str(v)))
+                    out[a] = JoystickInput(int(v))
             return out
         # fallback text parse
         for tok in (r.text or "").strip().split():

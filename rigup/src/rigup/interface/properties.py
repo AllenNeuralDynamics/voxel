@@ -8,9 +8,7 @@ from dataclasses import dataclass
 from types import UnionType
 from typing import Any, Literal, NamedTuple, Self, Union, cast, get_args, get_origin
 
-from vxlib.fmt import display_name
-
-from ._shared import AttributeInfo, InterfaceError, _summary, declaration_of, declare
+from ._shared import AttributeInfo, InterfaceError, _display_name, _summary, declaration_of, declare
 from .limits import Limited
 
 type Units = str | Callable[[Any], str]
@@ -90,7 +88,7 @@ class PropInfo(AttributeInfo):
         returned = inspect.get_annotations(attr.fget, eval_str=True).get("return", inspect.Parameter.empty)
         return cls(
             name=name,
-            label=declaration.label or display_name(name),
+            label=declaration.label or _display_name(name),
             desc=declaration.desc or _summary(described),
             dtype=_dtype(returned),
             access="rw" if attr.fset else "ro",

@@ -30,3 +30,7 @@ export default defineConfig({
   plugins: [tailwindcss(), kitIcons(), sveltekit()]
 });
 ```
+
+Keep Voxel-specific SVGs in `src/icons/`. Follow `specimen.svg` for the 24 × 24 view box, rounded strokes and
+`currentColor`. Export each icon from `src/icons.ts` using `~icons/voxel/<filename>` without the `.svg` extension.
+Apps import these icons from `@voxel/kit/icons` alongside the Lucide icons.

@@ -30,6 +30,26 @@ def test_the_example_rig_and_plan_have_no_problems(config_data: dict[str, Any]) 
     assert _codes(sweep_x(config_data), task) == []
 
 
+@pytest.mark.parametrize("device", ["fw", "missing"])
+def test_a_task_cannot_claim_a_profile_position_or_an_unconfigured_device(
+    config_data: dict[str, Any], device: str
+) -> None:
+    task = {"id": "brain", "region": _REGION, "profiles": ["gfp"], "positions": {device: "RFP"}}
+    problems = _preset(config_data, task).problems(load(config_data).config)
+    assert [(p.code, p.loc) for p in problems] == [("task.position.unexpected", ("plan", 0, "positions", device))]
+
+
+def test_task_follow_rules_must_use_a_tiled_axis(config_data: dict[str, Any]) -> None:
+    default = config_data["default"]
+    default["positions"] = default["profiles"]["gfp"].pop("positions")
+    rule = {"axis": "z", "order": ["GFP", "RFP"], "at": [100]}
+    task = {"id": "brain", "region": _REGION, "profiles": ["gfp"], "positions": {"fw": rule}}
+    problems = _preset(config_data, task).problems(load(config_data).config)
+    assert [(p.code, p.loc) for p in problems] == [
+        ("positions.follows_scan_axis", ("plan", 0, "positions", "fw", "axis"))
+    ]
+
+
 @pytest.mark.parametrize(
     ("points", "across", "along"),
     [([{"x": 0, "y": 0}, {"x": 1, "y": 1}], ("x", "y"), "z"), ([{"z": 0, "x": 0}, {"z": 1, "x": 1}], ("x", "z"), "y")],

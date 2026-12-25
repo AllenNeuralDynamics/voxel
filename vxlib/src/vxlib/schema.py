@@ -1,12 +1,12 @@
-"""Shared model policies and validation helpers for immutable value schemas."""
+"""Shared model policies and validation helpers for immutable value schemas, and the model a feed sends as topics."""
 
 import re
 import secrets
 from collections.abc import Hashable, Iterable, Mapping
 from functools import partial
-from typing import Annotated, Any
+from typing import Annotated, Any, Self
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, GetJsonSchemaHandler
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, GetJsonSchemaHandler, JsonValue
 from pydantic.json_schema import JsonSchemaValue
 from pydantic_core import CoreSchema, ErrorDetails
 
@@ -31,6 +31,67 @@ class SparseModel(FrozenModel):
     def model_dump_json(self, **kwargs: Any) -> str:
         kwargs.setdefault("exclude_none", True)
         return super().model_dump_json(**kwargs)
+
+
+class StreamCursor(FrozenModel):
+    """A position in an ordered stream. Sequence numbers increase within each stream."""
+
+    stream_id: str = Field(min_length=1)
+    seq: int = Field(ge=0)
+
+    def check_follows(self, earlier: Self) -> None:
+        """Raise :class:`ValueError` unless this cursor comes after ``earlier`` in the same stream."""
+        if self.stream_id != earlier.stream_id:
+            raise ValueError(f"stream {self.stream_id} does not continue stream {earlier.stream_id}")
+        if self.seq <= earlier.seq:
+            raise ValueError(f"message {self.seq} does not come after message {earlier.seq}")
+
+
+class TopicModel(BaseModel, frozen=True):
+    """Frozen model that a feed sends as topics, each a part that a reader can follow alone. The name of a topic is its
+    path in the model: 1 topic for each field, 1 for each key of a mapping field, and 1 for each item of a list of
+    TopicModels, such as ``state.profiles.<id>`` or ``visits.3``. A part that is a TopicModel is split again.
+
+    It is strict and immutable, as :class:`FrozenModel` is. ``frozen`` is a class argument, which a type checker
+    sees, so a subclass may narrow a field's type; each subclass says ``frozen=True`` too."""
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    def model_topics(self) -> dict[str, object]:
+        """Each topic of this model, with the object that it shows. A topic names a field by its alias, as in the
+        model's JSON. A part that is None has no topic. An unchanged part is the same object as before, so 2 results
+        compare fast. Raise :class:`ValueError` for a key that is not an identifier, since it becomes part of a topic
+        name."""
+        topics: dict[str, object] = {}
+        for field, info in type(self).model_fields.items():
+            name, value = info.alias or field, getattr(self, field)
+            if isinstance(value, Mapping):
+                parts = {f"{name}.{check_identifier(key, 'Topic key')}": item for key, item in value.items()}
+            elif isinstance(value, list | tuple) and value and all(isinstance(item, TopicModel) for item in value):
+                parts = {f"{name}.{index}": item for index, item in enumerate(value)}
+            else:
+                parts = {name: value}
+            for path, part in parts.items():
+                if isinstance(part, TopicModel):
+                    topics |= {f"{path}.{topic}": inner for topic, inner in part.model_topics().items()}
+                elif part is not None:
+                    topics[path] = part
+        return topics
+
+    def model_dump_topic(self, topic: str) -> JsonValue:
+        """The value of ``topic`` as JSON, written by the serializers of the model that holds it."""
+        name, _, rest = topic.partition(".")
+        field = {info.alias or field: field for field, info in type(self).model_fields.items()}[name]
+        value = getattr(self, field)
+        if isinstance(value, TopicModel):
+            return value.model_dump_topic(rest)
+        if not rest:
+            return self.model_dump(mode="json", by_alias=True, include={field: True})[name]
+        key, _, deeper = rest.partition(".")
+        item = value[int(key)] if isinstance(value, list | tuple) else value[key]
+        if isinstance(item, TopicModel):
+            return item.model_dump_topic(deeper)
+        return self.model_dump(mode="json", by_alias=True, include={field: {key: True}})[name][key]
 
 
 class _Key:
@@ -143,6 +204,8 @@ __all__ = [
     "Key",
     "RandomId",
     "SparseModel",
+    "StreamCursor",
+    "TopicModel",
     "UniqueList",
     "check_identifier",
     "duplicate_keys",

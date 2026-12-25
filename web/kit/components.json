@@ -1,7 +1,7 @@
 {
   "$schema": "https://shadcn-svelte.com/schema.json",
   "tailwind": {
-    "css": "../station/src/routes/layout.css",
+    "css": "../app/src/routes/layout.css",
     "baseColor": "zinc"
   },
   "aliases": {

@@ -9,43 +9,46 @@ from collections.abc import AsyncGenerator, Awaitable, Mapping, Sequence
 from contextlib import AsyncExitStack, asynccontextmanager, suppress
 from dataclasses import dataclass
 from functools import partial
-from typing import TYPE_CHECKING, Annotated, Any, Unpack
+from pathlib import PurePosixPath
+from typing import TYPE_CHECKING, Any, Unpack
 
 from ome_zarr_writer import WriterSettings
 from rigup.activity import Activity, ActivityInfo
 from rigup.device.handle import NotObservedError
-from rigup.interface import action, create, failsafe, update
-from vxl_core.acquisition import Acquisition, AcquisitionRecorder, Image, Operator, Visit, VisitRecording
-from vxl_core.devices.axes.continuous.base import AxisResolution, Pulses, Sweep
-from vxl_core.devices.axes.discrete.handle import DiscreteAxisHandle
-from vxl_core.devices.base import DeviceId
-from vxl_core.devices.camera import AreaROI, CameraSensor
-from vxl_core.devices.camera.base import CameraSizing, ImageSpec
-from vxl_core.devices.camera.handle import AreaCameraHandle
-from vxl_core.devices.signals.generator.base import Cycle, InputEdges, OwnClock
-from vxl_core.errors import RejectedError, StaleError
-from vxl_core.instrument.base import Instrument, InstrumentView, KeyedTopics
-from vxl_core.instrument.config import Stage
-from vxl_core.instrument.state import ProfileId, StageFollowRule, TaskId
-from vxl_core.instrument.store import ABSENT
-from vxl_core.machine import Machine
-from vxl_core.optics import AxisPosition, SpecimenAxis
-from vxl_core.storage import StorageSpace, StorageSpec
+from rigup.interface import action, create, failsafe, query, update
 from vxlib.asyncio import gather_all, gather_in_order, spawn
-from vxlib.imaging.writer import WriterProgress
-from vxlib.issues import Issue, Level, Problem, Problems
+from vxlib.domain.metadata import Operator
+from vxlib.issues import Issue, Level, Problem, Problems, RejectedError, StaleError
 from vxlib.reactivity import AsyncComputed, Cell, Computed, Derived, Readable
 from vxlib.vector import Span
+from vxlib.writer import WriterProgress
+
+from vxl.acquisition import Acquisition, AcquisitionRecorder, Image, Visit, VisitRecording
+from vxl.devices.axes.continuous.base import AxisResolution, Pulses, Sweep
+from vxl.devices.axes.discrete.handle import DiscreteAxisHandle
+from vxl.devices.base import DeviceId
+from vxl.devices.camera import AreaROI, CameraSensor
+from vxl.devices.camera.base import CameraSizing, ImageSpec
+from vxl.devices.camera.handle import AreaCameraHandle
+from vxl.devices.signals.generator.base import Cycle, InputEdges, OwnClock
+from vxl.instrument.base import Instrument, InstrumentView
+from vxl.instrument.config import Stage
+from vxl.instrument.state import ProfileId, StageFollowRule, TaskId
+from vxl.instrument.store import ABSENT
+from vxl.machine import Machine
+from vxl.optics import AxisPosition, SpecimenAxis
+from vxl.storage import LocalLocation, LocationRole, ObjectLocation, StorageSpace, StorageSpec
 
 from .codes import SPIMIssueCode
 from .config import SPIMConfig, SPIMProfile, TriggerChain
-from .plan import Footprint, FootprintId, PlannedTask, Planner, TaskPlans, Volume
+from .plan import Footprint, FootprintId, PlanLayout, PlannedTask, Planner, TaskPlans, Volume
 from .state import SPIMProfileFields, SPIMState, WriterFields
-from .task import SPIMTask, SPIMTaskFields
+from .task import Region, SPIMTask, SPIMTaskFields
 
 if TYPE_CHECKING:
-    from vxl_core.instrument.folder import InstrumentFolder
     from vxlib.lifecycle import Teardown
+
+    from vxl.instrument.folder import InstrumentFolder
 
 logger = logging.getLogger(__name__)
 
@@ -100,7 +103,7 @@ class _Acquisition:
     task: asyncio.Task[None]
 
 
-class SPIMView(InstrumentView[SPIMConfig, SPIMState]):
+class SPIMView(InstrumentView[SPIMConfig, SPIMState], frozen=True):
     """A SPIM instrument as a screen sees it: also the channels that a preview of the active profile shows, by camera,
     whether or not a preview runs, and the plan before a run.
 
@@ -111,8 +114,8 @@ class SPIMView(InstrumentView[SPIMConfig, SPIMState]):
     ``storage_space`` is what the plan needs on each disk of the storage, and its free space, as last worked out."""
 
     preview_channels: tuple[DeviceId, ...]
-    footprints: Annotated[dict[FootprintId, Footprint], KeyedTopics()]
-    planned_tasks: Annotated[dict[TaskId, PlannedTask | Problem], KeyedTopics()]
+    footprints: dict[FootprintId, Footprint]
+    planned_tasks: dict[TaskId, PlannedTask | Problem]
     plan_fingerprint: str | None
     new_task_tile_um: dict[SpecimenAxis, tuple[float, float]] | None
     storage_space: tuple[StorageSpace, ...]
@@ -249,13 +252,30 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
                 )
                 for volume in volumes
             ]
+            if remote := storage.remote:
+                bucket, _, prefix = remote.root.partition("/")
+                record_location = ObjectLocation(
+                    role=LocationRole.DESTINATION,
+                    host=self._machine.hostname(),
+                    store=remote.store,
+                    bucket=bucket,
+                    key=(PurePosixPath(prefix) / run_folder).as_posix(),
+                )
+            else:
+                record_location = LocalLocation(
+                    role=LocationRole.DESTINATION,
+                    host=self._machine.hostname(),
+                    computer_id=self._machine.settings.id,
+                    path=(self._machine.store / run_folder).as_posix(),
+                )
             acquisition = Acquisition(
+                roots=[record_location],
+                record_root=0,
                 id=uuid.uuid4(),
                 operator=operator,
                 host=self._machine.hostname(),
                 created_at=started.astimezone(dt.UTC),
                 name=name,
-                storage=storage,
                 folder=run_folder,
                 instrument_config=self._config.model_dump(mode="json"),
                 instrument_state=state.model_dump(mode="json"),
@@ -339,6 +359,40 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
         """Add a task at the end of the plan."""
         await self._add_task(task)
 
+    @query(on="plan", verb="preview")
+    async def preview_plan(
+        self,
+        *,
+        task_id: TaskId | None = None,
+        region: Region | None = None,
+        positions: dict[DeviceId, StageFollowRule] | None = None,
+    ) -> PlanLayout:
+        """Preview a task region or changes to existing follow rules. Instrument rules affect only tasks that
+        inherit them. The result is local to this call and never enters the instrument's state or run plan."""
+        state = self._store.value
+        index = self._task_index(task_id) if task_id is not None else None
+        if positions:
+            current = state.positions if index is None else state.plan[index].positions
+            if any(not isinstance(current.get(device), StageFollowRule) for device in positions):
+                raise RejectedError("Preview an existing follow rule at its own scope.")
+            if any(rule.axis == self._config.scan.axis for rule in positions.values()):
+                raise RejectedError("A follow rule must use a tiled axis.")
+
+        if index is None:
+            if region is not None or not positions:
+                raise RejectedError("An instrument preview needs follow rules and no task region.")
+            state = state.model_copy(update={"positions": {**state.positions, **positions}})
+            affected = {t.id for t in state.plan if positions.keys() - t.positions.keys()}
+        else:
+            tasks = list(state.plan)
+            task = tasks[index]
+            tasks[index] = task.model_copy(
+                update={"region": region or task.region, "positions": {**task.positions, **(positions or {})}}
+            )
+            state = state.model_copy(update={"plan": tasks})
+            affected = {task.id}
+        return Planner(self._config, state, self._sensors(), self._resolutions()).layout(affected)
+
     @update("plan", key="task_id")
     async def update_task(
         self, task_id: TaskId, *, edit_id: str | None = None, **fields: Unpack[SPIMTaskFields]
@@ -375,9 +429,11 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
                 problems.add(SPIMIssueCode.SPIM_CAMERA_NOT_AREA, msg, "profiles", profile_id, "channels", camera)
         return problems
 
-    async def _apply_profile(self, profile_id: ProfileId) -> None:
+    async def _apply_profile(
+        self, profile_id: ProfileId, *, positions: Mapping[DeviceId, AxisPosition] | None = None
+    ) -> None:
         """Apply the profile as the base does, then each channel camera's region: its ``fov``, or its whole sensor."""
-        await super()._apply_profile(profile_id)
+        await super()._apply_profile(profile_id, positions=positions)
         profile, hal = self._store.value.profiles[profile_id], self._hal
         regions = (
             hal.area_camera(camera).reset_roi()
@@ -699,13 +755,9 @@ class Microscope(Instrument[SPIMConfig, SPIMState, SPIMView]):
         hal, scan = self._hal, self._config.scan
         profile = self._store.value.profiles[volume.profile]
         cameras = {camera: hal.area_camera(camera) for camera in volume.transforms}
-        await self._apply_profile(volume.profile)
+        await self._apply_profile(volume.profile, positions=volume.positions)
         moves = (hal.stage[axis].move_to(getattr(volume.start, axis), wait=True) for axis in Stage.axes())
         await gather_all(*moves, message="move the stage")
-        # The profile set the devices that follow the stage, and the powers for each router, for where it was; the
-        # plan has them for this stop.
-        await gather_all(*(self._move_axis(d, p) for d, p in volume.positions.items()), message="positions")
-        await self._apply_powers(profile, self._power_mode.value)
         settings = self._store.value.writer
         when_full = "drop" if scan.motion == "sweep" else "wait"
         channel_of = {camera: channel for channel, of in profile.channels.items() for camera in of}

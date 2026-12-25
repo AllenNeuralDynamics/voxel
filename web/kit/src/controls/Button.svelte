@@ -8,7 +8,7 @@
       'transition-[color,background-color,border-color,transform] focus:outline-none',
       'focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 focus-visible:ring-offset-canvas',
       'active:scale-[0.98]',
-      'disabled:pointer-events-none disabled:opacity-80',
+      'disabled:pointer-events-none disabled:opacity-50',
       '[&_svg]:pointer-events-none [&_svg]:shrink-0'
     ],
     variants: {
@@ -16,6 +16,10 @@
         default: 'border-accent bg-accent text-on-accent hover:bg-accent-hover active:bg-accent-hover',
         secondary:
           'border-control-line bg-element-bg text-fg hover:border-control-line-hover hover:bg-element-hover active:bg-element-active',
+        // A button that stays on or off by itself, with aria-pressed. On, it takes the accent, so it reads as on
+        // without a neighbor to compare it with.
+        toggle:
+          'border-control-line bg-element-bg text-fg hover:border-control-line-hover hover:bg-element-hover active:bg-element-active aria-pressed:border-accent aria-pressed:bg-accent-tint aria-pressed:text-accent-fg',
         outline:
           'border-line bg-transparent font-normal hover:border-line-selected hover:bg-element-hover hover:text-fg focus-visible:border-focus active:bg-element-active',
         // A dashed edge marks the place of an item to come, such as a button that adds to a list.
@@ -36,6 +40,7 @@
         sm: 'h-ui-sm gap-1 px-1.5 text-base',
         md: 'h-ui-md gap-1.5 px-2 text-lg',
         lg: 'h-ui-lg gap-1.5 px-3 text-xl',
+        'icon-xs': 'size-ui-xs',
         'icon-sm': 'size-ui-sm',
         icon: 'size-ui-md',
         'icon-lg': 'size-ui-lg'

@@ -9,7 +9,8 @@ from pathlib import Path
 
 from ome_zarr_writer import Local, OMEZarrWriter, ScaleLevel, WriterConfig
 from ome_zarr_writer.array.ts import TSArrayReader
-from vxlib.vector import Transform, Vec3D
+from vxlib.imaging import Transform
+from vxlib.vector import Vec3D
 
 
 def main(directory: Path | None = None, filename: str = "stack") -> None:

@@ -28,9 +28,9 @@ from pydantic import (
     Field,
     model_validator,
 )
-from vxlib.dtype import Dtype
+from vxlib.imaging import Dtype, Transform
 from vxlib.schema import SparseModel
-from vxlib.vector import Transform, UIVec3D
+from vxlib.vector import UIVec3D
 
 
 class ScaleLevel(IntEnum):

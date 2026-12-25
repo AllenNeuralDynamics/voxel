@@ -20,7 +20,7 @@ from pydantic import ValidationError
 from rich_toolkit import RichToolkit
 from rigup.build import dependencies
 from rigup.device import Device
-from vxl_core.files import load_editable_yaml, load_yaml
+from vxlib.files import YamlDocument
 
 from rigup import DeviceConfig, RigConfig, build_objects
 from vxlib import cli
@@ -36,7 +36,7 @@ def read_rig(path: Path) -> RigConfig:
     if not path.is_file():
         raise cli.CommandError(f"No file {path}")
     try:
-        data = load_yaml(path) or {}
+        data = YamlDocument.read(path).data or {}
     except ValueError as error:
         raise cli.CommandError(str(error)) from None
     if not isinstance(data, dict):
@@ -182,7 +182,7 @@ def run_folder(rig: Path, started: datetime) -> Path:
 
 def init_column(rig: Path, config: RigConfig, device_id: str) -> int:
     """How far in the keys of a device's init sit in the rig file: 2 more than its init."""
-    entry = load_editable_yaml(rig)
+    entry = YamlDocument.read(rig).editable()
     for key in config.component_location(device_id):
         entry = entry[key]
     return entry.lc.key("init")[1] + 2

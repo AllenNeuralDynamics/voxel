@@ -9,16 +9,18 @@ from dataclasses import dataclass
 from typing import Literal, Self
 
 from pydantic import TypeAdapter
-from vxl_core.devices.axes.continuous.base import AxisResolution
-from vxl_core.devices.base import DeviceId
-from vxl_core.devices.camera import AreaROI, CameraSensor
-from vxl_core.devices.camera.base import ImageSpec
-from vxl_core.instrument.geometry import AxisRun, camera_frame
-from vxl_core.instrument.state import ProfileId, StageFollowRule, TaskId
-from vxl_core.optics import AxisPosition, SpecimenAxis
+from vxlib.imaging import Transform
 from vxlib.issues import Problem
 from vxlib.schema import FrozenModel
-from vxlib.vector import Span, Transform, Vec3D
+from vxlib.vector import Span, Vec3D
+
+from vxl.devices.axes.continuous.base import AxisResolution
+from vxl.devices.base import DeviceId
+from vxl.devices.camera import AreaROI, CameraSensor
+from vxl.devices.camera.base import ImageSpec
+from vxl.instrument.geometry import AxisRun, camera_frame
+from vxl.instrument.state import ProfileId, StageFollowRule, TaskId, resolve_positions
+from vxl.optics import AxisPosition, SpecimenAxis
 
 from .codes import SPIMIssueCode
 from .config import SPIMConfig, SPIMProfile
@@ -83,17 +85,18 @@ class Footprint(FrozenModel):
 
 
 class Zone(FrozenModel):
-    """Stops with the same stage-following device positions share a zone, even when visited apart."""
+    """Stops with the same positions on all devices that can vary across the plan share a zone within a task."""
 
     devices: dict[DeviceId, AxisPosition]
     cameras: dict[ProfileId, dict[DeviceId, FootprintId]]
 
 
 class PlannedScan(FrozenModel):
-    """Where a forward run takes its first frame on the scan axis, and the frames of each profile's run and the
-    spacing between them: the profile's spacing as the scan axis runs it. A backward run starts at its last frame."""
+    """First exposure positions, frame counts and spacings in the resolved plan.
+    The stage rounds reverse starts to its move resolution, which can differ from its scan spacing."""
 
     start_um: float
+    reverse_start_um: dict[ProfileId, float]
     frames: dict[ProfileId, int]
     spacing_um: dict[ProfileId, float]
 
@@ -112,15 +115,21 @@ class PlannedTask(FrozenModel):
 
 
 @dataclass(frozen=True)
-class TaskPlans:
+class PlanLayout:
+    """The tasks a screen needs to redraw and the camera footprints they reference."""
+
+    footprints: dict[FootprintId, Footprint]
+    tasks: dict[TaskId, PlannedTask | Problem]
+
+
+@dataclass(frozen=True)
+class TaskPlans(PlanLayout):
     """The plan of every task, from 1 state and the sensors that the cameras reported: the footprints that the plans
     name, each task's plan or the problem that it has none, and the volumes of the planned tasks in the order they
     run. The problem's code is ``task.plan.sensor_missing`` while a camera of the task has not reported its sensor,
     ``task.plan.resolution_missing`` while a stage axis has not reported its resolution, and ``task.plan.failed`` for
     any other reason, with the error as its cause."""
 
-    footprints: dict[FootprintId, Footprint]
-    tasks: dict[TaskId, PlannedTask | Problem]
     volumes: tuple[Volume, ...]
 
     @property
@@ -161,17 +170,31 @@ class Planner:
         self._state = state
         self._sensors = sensors
         self._resolutions = resolutions
-        self._fixed = {d: p for d, p in state.positions.items() if not isinstance(p, StageFollowRule)}
+        # A zone names the same devices across tasks, including a task that holds a follower fixed.
+        overridden = {device for task in state.plan for device in task.positions}
+        self._fixed = {
+            d: p for d, p in state.positions.items() if d not in overridden and not isinstance(p, StageFollowRule)
+        }
 
     def plan(self) -> TaskPlans:
         """Keep successful tasks in run order. A missing stage resolution blocks all tasks, while a missing sensor
         blocks only tasks that use its camera."""
+        volumes: list[Volume] = []
+        layout = self._layout(None, volumes)
+        return TaskPlans(layout.footprints, layout.tasks, tuple(volumes))
+
+    def layout(self, task_ids: set[TaskId]) -> PlanLayout:
+        """Calculate coverage for these tasks in the context of the whole plan, without building execution volumes."""
+        return self._layout(task_ids, None)
+
+    def _layout(self, task_ids: set[TaskId] | None, volumes: list[Volume] | None) -> PlanLayout:
         footprints: dict[FootprintId, Footprint] = {}
         tasks: dict[TaskId, PlannedTask | Problem] = {}
-        volumes: list[Volume] = []
         stage = self._config.stage
         unreported = sorted(stage.device(axis) for axis in stage.axes() if axis not in self._resolutions)
         for index, task in enumerate(self._state.plan):
+            if task_ids is not None and task.id not in task_ids:
+                continue
             where = ("plan", index)
             if unreported:
                 msg = f"{', '.join(unreported)} {'has' if len(unreported) == 1 else 'have'} not reported a resolution."
@@ -185,15 +208,15 @@ class Planner:
             found: dict[FootprintId, Footprint] = {}
             try:
                 planned = self._plan_task(task, found)
-                task_volumes = self._volumes(task, planned, found)
+                if volumes is not None:
+                    volumes.extend(self._volumes(task, planned, found))
             except Exception as error:  # any error of 1 task leaves the other tasks planned
                 msg = f"Voxel cannot plan task {task.id}."
                 tasks[task.id] = Problem.from_error(error, code=SPIMIssueCode.TASK_PLAN_FAILED, msg=msg, loc=where)
                 continue
             footprints.update(found)
             tasks[task.id] = planned
-            volumes += task_volumes
-        return TaskPlans(footprints, tasks, tuple(volumes))
+        return PlanLayout(footprints, tasks)
 
     def tile(self, profiles: Sequence[ProfileId], picks: Mapping[str, AxisPosition]) -> dict[SpecimenAxis, Span]:
         """The area on each tiled axis that every camera of ``profiles`` sees with the devices at ``picks``, around
@@ -205,9 +228,13 @@ class Planner:
         """Seed the layout at the region center. A stop can select a different optical setup with a smaller shared
         field of view, so recompute the layout until it accounts for every setup the stops select."""
         state, scan, region = self._state, self._config.scan, task.region
-        followers = [d for d, r in state.positions.items() if isinstance(r, StageFollowRule)]
+        rules = {d: task.positions.get(d, rule) for d, rule in state.positions.items() if d not in self._fixed}
+
+        def setup_at(stage: Mapping[SpecimenAxis, float], previous: Mapping[DeviceId, AxisPosition]) -> _Setup:
+            return tuple(resolve_positions(rules, stage, previous).items())
+
         middle: dict[SpecimenAxis, float] = {axis: region.extent(axis).middle for axis in ("z", "y", "x")}
-        setups: set[_Setup] = {self._setup_at(followers, middle, {})}
+        setups: set[_Setup] = {setup_at(middle, {})}
         while True:
             seen = {setup: self._footprints(task, dict(setup)) for setup in setups}
             frames = [f for s in seen.values() for cameras in s.values() for f in cameras.values()]
@@ -221,7 +248,7 @@ class Planner:
             taken: list[_Setup] = []
             previous: Mapping[DeviceId, AxisPosition] = {}
             for stage in stages:
-                setup = self._setup_at(followers, {**stage, scan.axis: span.middle}, previous)
+                setup = setup_at({**stage, scan.axis: span.middle}, previous)
                 previous = dict(setup)
                 taken.append(setup)
             if set(taken) <= setups:
@@ -247,9 +274,11 @@ class Planner:
         overlap = {f: self._overlap(footprints[f], values) for f in sorted(used)}
         spacings = {p: self._spacing(state.profiles[p]) for p in task.profiles}
         counts = {p: math.floor(span.length / spacing + _COUNT_TOLERANCE) + 1 for p, spacing in spacings.items()}
-        start = self._resolutions[scan.axis].position(span.low)
+        resolution = self._resolutions[scan.axis]
+        start = resolution.position(span.low)
+        reverse = {p: resolution.position(start + spacings[p] * (counts[p] - 1)) for p in task.profiles}
         return PlannedTask(
-            scan=PlannedScan(start_um=start, frames=counts, spacing_um=spacings),
+            scan=PlannedScan(start_um=start, reverse_start_um=reverse, frames=counts, spacing_um=spacings),
             overlap=overlap,
             zones=zones,
             axis_values_um=values,
@@ -271,7 +300,7 @@ class Planner:
             backward = alternate and number % 2 == 1
             first = planned.scan.start_um
             if backward:
-                first = self._resolutions[scan.axis].position(first + spacing * (count - 1))
+                first = planned.scan.reverse_start_um[profile_id]
                 spacing = -spacing
             run = AxisRun(scan.axis, first, spacing, count, self._sweep_speed(profile, profile_id, abs(spacing)))
             at = {**{axis: planned.axis_values_um[axis][stop[i]] for i, axis in enumerate(tiled)}, scan.axis: first}
@@ -285,19 +314,10 @@ class Planner:
             return [volume(i, stop, p) for i, stop in enumerate(planned.stops) for p in task.profiles]
         return [volume(i, stop, p) for p in task.profiles for i, stop in enumerate(planned.stops)]
 
-    def _setup_at(
-        self,
-        followers: Sequence[DeviceId],
-        stage: Mapping[SpecimenAxis, float],
-        previous: Mapping[DeviceId, AxisPosition],
-    ) -> _Setup:
-        at = self._state.positions_at(stage, previous)
-        return tuple((d, at[d]) for d in followers)
-
     def _footprints(
-        self, task: SPIMTask, followers: Mapping[DeviceId, AxisPosition]
+        self, task: SPIMTask, setup: Mapping[DeviceId, AxisPosition]
     ) -> dict[ProfileId, dict[DeviceId, Footprint]]:
-        picks = {**self._fixed, **followers}
+        picks = {**self._fixed, **setup}
         found: dict[ProfileId, dict[DeviceId, Footprint]] = {}
         for profile_id in task.profiles:
             _, frames = self._light(self._state.profiles[profile_id], picks)

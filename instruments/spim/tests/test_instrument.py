@@ -1,5 +1,5 @@
 """What the SPIM microscope adds to every instrument: spacing and writer settings, camera regions, the preview, and
-its live frames. What every instrument does is tested in ``core/tests/instrument/test_instrument.py``."""
+its live frames. What every instrument does is tested in ``tests/instrument/test_instrument.py``."""
 
 import asyncio
 import copy
@@ -10,26 +10,28 @@ from typing import Any
 import pytest
 from ome_zarr_writer import WriterSettings
 from pydantic import BaseModel
-from vxl_core.devices.camera import AreaROI
-from vxl_core.errors import RejectedError, StartupError
-from vxl_core.instrument.folder import InstrumentFolder
-from vxl_core.live import LiveSourceEmission, LiveStreamEnded, LiveViewport, live_source_header
-from vxl_core.machine import Machine, MachineSettings
 from vxl_spim.config import SPIMProfile
 from vxl_spim.instrument import Microscope
+from vxl_spim.plan import PlannedTask
 from vxl_spim.state import SPIMProfileFields, WriterFields
 from vxl_spim.task import SPIMTask, SPIMTaskFields
+from vxlib.domain.machine import MachineSettings
+from vxlib.issues import RejectedError
 
-from vxl.station.records import StationRecords
+from vxl.devices.camera import AreaROI
+from vxl.errors import StartupError
+from vxl.instrument.folder import InstrumentFolder
+from vxl.live import LiveSourceEmission, LiveStreamEnded, LiveViewport, live_source_header
+from vxl.machine import Machine
 
-from .support import objective_turret, simulated, template, two_cameras
+from .support import make_recorder, objective_turret, simulated, template, two_cameras
 
 
 def _microscope(config_data: dict[str, Any], tmp_path: Path) -> Microscope:
     folder = InstrumentFolder.create(template(config_data), "left", tmp_path)
-    records = StationRecords(tmp_path / "records.sqlite3", resolve_root=lambda _spec: tmp_path)
+    recorder = make_recorder(tmp_path / "records.sqlite3", tmp_path)
     machine = Machine(MachineSettings(store=tmp_path / "data", scratch=tmp_path / "scratch", max_ram_fraction=0.1))
-    return Microscope(folder, recorder=records, machine=machine)
+    return Microscope(folder, recorder=recorder, machine=machine)
 
 
 @pytest.fixture
@@ -67,6 +69,45 @@ async def test_a_camera_region_is_saved_as_the_camera_snapped_it(opened: Microsc
     full = await opened.set_camera_region("camera", None)
     assert (full.w, full.h) == (2048, 2048)
     assert "camera" not in opened.view.value.state.profiles["gfp"].fov
+
+
+async def test_preview_uses_only_the_affected_tasks_and_never_edits_the_plan(
+    config_data: dict[str, Any], tmp_path: Path
+) -> None:
+    rule = {"axis": "x", "order": ["GFP", "RFP"], "at": [10]}
+    del config_data["default"]["profiles"]["gfp"]["positions"]
+    config_data["default"]["positions"] = {"fw": rule}
+    scope = _microscope(simulated(config_data), tmp_path)
+    await scope.open()
+    try:
+        region = {"outline": {"kind": "explicit_points", "points": [{"x": 0, "y": 0}]}, "bounds": [0, 1]}
+        for name, positions in (("base", {}), ("local", {"fw": rule}), ("fixed", {"fw": "GFP"})):
+            data = {"id": name, "region": region, "profiles": ["gfp"], "positions": positions}
+            await scope.add_task(SPIMTask.complete(data, scope.view.value.state.task))
+        before = scope.view.value
+        assert scope.operations["preview_plan"].intent == "query"
+        moved = {"fw": {**rule, "at": [-10]}}
+        base = await scope.execute("preview_plan", {"positions": moved})
+        local = await scope.execute("preview_plan", {"task_id": "local", "positions": moved})
+        for name, layout in (("base", base), ("local", local)):
+            assert list(layout.tasks) == [name]
+            assert layout.tasks[name].zones[0].devices["fw"] == "RFP"
+        with pytest.raises(RejectedError):
+            await scope.execute("preview_plan", {"task_id": "fixed", "positions": moved})
+        larger = {**region, "bounds": [0, 10]}
+        preview = await scope.execute("preview_plan", {"task_id": "base", "region": larger})
+        assert preview.tasks["base"].zones[0].devices["fw"] == "GFP"
+        assert scope.view.value.state == before.state
+        assert scope.view.value.history == before.history
+        assert scope.view.value.plan_fingerprint == before.plan_fingerprint
+        await scope.execute("update_task", {"task_id": "base", "region": larger})
+        actual = scope.view.value.planned_tasks["base"]
+        assert isinstance(actual, PlannedTask)
+        assert actual != before.planned_tasks["base"]
+        assert preview.tasks == {"base": actual}
+        assert preview.footprints == scope.view.value.footprints
+    finally:
+        await scope.close()
 
 
 def _second_camera(data: dict[str, Any]) -> dict[str, Any]:
@@ -182,7 +223,7 @@ async def test_each_profile_keeps_its_preview_channels(config_data: dict[str, An
 
 async def test_a_line_camera_stops_the_opening(config_data: dict[str, Any], tmp_path: Path) -> None:
     data = simulated(config_data)
-    data["devices"]["camera"] = {"target": "vxl_core.devices.camera.line.LineCamera"}
+    data["devices"]["camera"] = {"target": "vxl.devices.camera.line.LineCamera"}
     del data["autosave"]["camera"]  # a line camera has no exposure to save yet
     microscope = _microscope(data, tmp_path)
     with pytest.raises(StartupError) as caught:

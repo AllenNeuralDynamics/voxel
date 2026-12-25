@@ -1,0 +1,65 @@
+[project]
+name = "vxl-app"
+version = "0.2.0.dev0"
+description = "Voxel Station, Hub, web server, and command-line tools"
+license = "MIT"
+authors = [
+    { name = "Walter Mwaniki", email = "walter.g.mwaniki@gmail.com" }
+]
+requires-python = ">=3.13"
+keywords = ["voxel", "microscopy", "light-sheet", "neuroscience", "rigup"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Science/Research",
+    "Topic :: Scientific/Engineering :: Image Processing",
+    "Topic :: Scientific/Engineering :: Medical Science Apps.",
+    "Topic :: System :: Hardware",
+]
+
+dependencies = [
+    "vxlib[cli]",
+    "msgpack>=1.1.0",
+    "psutil>=5.9",
+    "pydantic>=2.11.9",
+    "rich>=15.0.0",
+    "rich-toolkit>=0.20.6",
+    "typer>=0.29.3",
+]
+
+[project.optional-dependencies]
+# The base installation provides setup and checks. Each role adds the packages it runs.
+hub = [
+    "fastapi>=0.121.1",
+    "uvicorn>=0.38.0",
+    "websockets>=15.0.1",
+    "uvloop; platform_system != 'Windows'",
+]
+nodes = [
+    "vxl",
+    "vxl-drivers",
+    "rigup",
+]
+station = [
+    "vxl-app[hub,nodes]",
+    "vxl-spim",
+    "cloudpathlib[s3]>=0.24.0",
+]
+
+[project.scripts]
+vxl = "vxl_app.cli.main:main"
+vxl-server = "vxl_app.server.app:main"
+
+[project.urls]
+Repository = "https://github.com/AllenNeuralDynamics/voxel"
+Issues = "https://github.com/AllenNeuralDynamics/voxel/issues"
+
+[build-system]
+requires = ["uv_build>=0.13.10,<0.14"]
+build-backend = "uv_build"
+
+[tool.uv.sources]
+rigup = { workspace = true }
+vxl = { workspace = true }
+vxl-drivers = { workspace = true }
+vxl-spim = { workspace = true }
+vxlib = { workspace = true }

@@ -2,7 +2,7 @@ from dataclasses import dataclass
 from enum import Enum
 
 from vxl_drivers.tigerhub.model import BoxInfo, Request
-from vxl_drivers.tigerhub.protocol.linefmt import fmt_kv, line
+from vxl_drivers.tigerhub.protocol.linefmt import fmt_kv, int_fields, line
 from vxl_drivers.tigerhub.protocol.replies import ack
 
 # --- Dataclasses ---
@@ -29,20 +29,25 @@ class ScanRConfig:
     retrace_speed_percent: int | None = 67
 
     def validate(self) -> None:
+        self._checked_int_fields()
+
+    def _checked_int_fields(self) -> dict[str, int]:
         if (self.stop_mm is None) == (self.num_pixels is None):
             raise ValueError("Exactly one of stop_mm or num_pixels must be set.")
         if self.pulse_interval_um <= 0:
             raise ValueError("pulse_interval_um must be > 0.")
         if self.num_pixels is not None and self.num_pixels <= 0:
             raise ValueError("num_pixels must be > 0.")
-        if self.retrace_speed_percent is not None and not (0 <= int(self.retrace_speed_percent) <= 100):
+        fields = int_fields(F=self.num_pixels, R=self.retrace_speed_percent)
+        if "R" in fields and not 0 <= fields["R"] <= 100:
             raise ValueError("retrace_speed_percent must be in [0, 100].")
+        return fields
 
     def to_kv(self, info: BoxInfo, fast_axis_id: str) -> tuple[dict[str, object], float]:
         """Returns (kv, actual_interval_um).
         Uses BoxInfo.axes[fast_axis_id].enc_cnts_per_mm to compute Z (ticks/pulse).
         """
-        self.validate()
+        fields = self._checked_int_fields()
         ax = info.axes.get(fast_axis_id.upper())
         if ax is None or ax.enc_cnts_per_mm is None:
             err = f"Missing enc_cnts_per_mm for axis {fast_axis_id!r}."
@@ -60,10 +65,7 @@ class ScanRConfig:
         }
         if self.stop_mm is not None:
             kv["Y"] = round(self.stop_mm, 4)
-        if self.num_pixels is not None:
-            kv["F"] = int(self.num_pixels)
-        if self.retrace_speed_percent is not None:
-            kv["R"] = int(self.retrace_speed_percent)
+        kv.update(fields)
         return kv, float(actual_interval_um)
 
 
@@ -98,10 +100,8 @@ class ScanVConfig:
         kv: dict[str, object] = {
             "X": round(self.start_mm, 4),
             "Y": round(self.stop_mm, 4),
-            "Z": int(self.line_count),
+            **int_fields(Z=self.line_count, F=self.overshoot_time_ms),
         }
-        if self.overshoot_time_ms is not None:
-            kv["F"] = int(self.overshoot_time_ms)
         if self.overshoot_factor is not None:
             kv["T"] = round(self.overshoot_factor, 4)
         return kv
@@ -131,15 +131,8 @@ class ScanBindAxesOp:
         slow_axis_id: int | None,
         pattern: ScanPattern | None,
     ) -> Request[None]:
-        kv = {}
-        if fast_axis_id is not None:
-            kv["Y"] = int(fast_axis_id)
-        if slow_axis_id is not None:
-            kv["Z"] = int(slow_axis_id)
-        if pattern is not None:
-            kv["F"] = int(pattern.value)
-        payload = fmt_kv(kv) if kv else None
-        return Request(payload=line("SCAN", payload, card_hex), decode=ack("SCAN (bind axes)"))
+        kv = int_fields(Y=fast_axis_id, Z=slow_axis_id, F=pattern.value if pattern is not None else None)
+        return Request(payload=line("SCAN", fmt_kv(kv), card_hex), decode=ack("SCAN (bind axes)"))
 
 
 class ScanROp:
@@ -175,9 +168,10 @@ class ArrayScanConfig:
 
     def to_kv(self) -> dict[str, object]:
         # AR expects: X=x_points, Y=y_points, Z=Δx, F=Δy, T=θ
+        if self.x_points is None or self.y_points is None:
+            raise TypeError("An array scan requires both X and Y point counts.")
         return {
-            "X": int(self.x_points),
-            "Y": int(self.y_points),
+            **int_fields(X=self.x_points, Y=self.y_points),
             "Z": round(self.delta_x_mm, 4),
             "F": round(self.delta_y_mm, 4),
             "T": round(self.theta_deg, 3),

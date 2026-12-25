@@ -10,8 +10,8 @@ from vxlib.cli import Checkboxes, Style
 
 
 def boxes() -> Checkboxes:
-    options = [Option({"value": name, "name": name}) for name in ("station", "lab", "nodes")]
-    return Checkboxes("What does this computer run?", options, {"station", "lab"}, alone=2)
+    options = [Option({"value": name, "name": name}) for name in ("station", "hub", "nodes")]
+    return Checkboxes("What does this computer run?", options, {"station", "hub"}, alone=2)
 
 
 def test_checking_the_box_that_runs_alone_unchecks_the_others() -> None:

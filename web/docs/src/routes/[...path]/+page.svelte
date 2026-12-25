@@ -1,4 +1,7 @@
 <script lang="ts">
+  import type { Attachment } from 'svelte/attachments';
+
+  import { afterNavigate } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
   import DocsHeader from '$lib/DocsHeader.svelte';
@@ -14,6 +17,52 @@
     page.params.path === 'packages/voxel-kit' ? DocsNav.current.start(KIT_GUIDE) : undefined
   );
   const outline = $derived(data.headings.filter((heading) => heading.depth >= 2));
+
+  let highlight = $state<Attachment<HTMLSpanElement>>();
+
+  afterNavigate(({ to, type }) => {
+    highlight = undefined;
+    const hash = to?.url.hash;
+    if (!hash) return;
+    const target = document.getElementById(decodeURIComponent(hash.slice(1)));
+    if (!target?.closest('article')) return;
+
+    // SvelteKit has already scrolled to visible fragments. A closed disclosure
+    // hides the target until we open it, including on a direct link.
+    let closed = target.closest('details:not([open])');
+    if (closed) {
+      while (closed) {
+        closed.setAttribute('open', '');
+        closed = closed.parentElement?.closest('details:not([open])') ?? null;
+      }
+      target.scrollIntoView();
+    }
+    if (type === 'popstate') return;
+
+    // The marker belongs to the article gutter, outside horizontally scrolling tables.
+    highlight = (marker) => {
+      const column = marker.parentElement!;
+      const align = () => {
+        const box = target.getBoundingClientRect();
+        marker.style.top = `${box.top - column.getBoundingClientRect().top}px`;
+        marker.style.height = `${box.height}px`;
+      };
+      align();
+      const resize = new ResizeObserver(align);
+      resize.observe(column);
+      resize.observe(target);
+
+      const fade = { duration: 400, fill: 'backwards' } as const;
+      const tint = target.animate([{ backgroundColor: 'var(--accent-tint)' }, {}], { ...fade, delay: 2000 });
+      const line = marker.animate([{ opacity: 1 }, { opacity: 0 }], { ...fade, delay: 5000 });
+      line.onfinish = () => (highlight = undefined);
+      return () => {
+        resize.disconnect();
+        tint.cancel();
+        line.cancel();
+      };
+    };
+  });
 
   /** Copies a code block's text when its copy button is pressed, and shows "Copied" for a moment. */
   function copyCode(article: HTMLElement): () => void {
@@ -32,7 +81,14 @@
 <DocsHeader title={data.title} />
 <div class="@container/page">
   <div class="@min-docs-outline/page:grid-cols-[minmax(0,1fr)_14rem] grid gap-10">
-    <div class="@container flex min-w-0 flex-col gap-10 pb-10">
+    <div class="@container relative flex min-w-0 flex-col gap-10 pb-10">
+      {#if highlight}
+        <span
+          {@attach highlight}
+          aria-hidden="true"
+          class="pointer-events-none absolute left-[-11px] w-[3px] rounded-full bg-accent-fg opacity-0"
+        ></span>
+      {/if}
       <article {@attach copyCode} class="markdown prose prose-lg">
         {@html data.html}
         {#if kitGuide}

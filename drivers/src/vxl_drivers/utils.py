@@ -4,7 +4,7 @@ import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 from functools import wraps
-from typing import Any, cast
+from typing import Any
 
 
 def thread_safe_singleton[T](func: Callable[..., T]) -> Callable[..., T]:
@@ -19,7 +19,7 @@ def thread_safe_singleton[T](func: Callable[..., T]) -> Callable[..., T]:
             with lock:
                 if instance is None:
                     instance = func(*args, **kwargs)
-        return cast("T", instance)
+        return instance
 
     return wrapper
 

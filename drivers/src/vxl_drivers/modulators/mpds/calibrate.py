@@ -23,11 +23,11 @@ from typing import Annotated, Any, Literal, Self, TextIO
 import typer
 from pydantic import Field, FiniteFloat, ValidationError, model_validator
 from rich_toolkit import RichToolkit
-from vxl_core.devices.light import Laser, PowerMeter
 from vxlib.calibration import CalibrationModel, PiecewiseLinearCalibration, PolynomialCalibration
 from vxlib.schema import FrozenModel
 
 from rigup import RigConfig
+from vxl.devices.light import Laser, PowerMeter
 from vxl_drivers import bench
 from vxl_drivers.modulators.mpds.hub import InputMode, MPDSHub
 from vxl_drivers.modulators.mpds.modulator import MPDSModulator

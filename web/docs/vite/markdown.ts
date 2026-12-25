@@ -1,7 +1,10 @@
+import { hash } from 'node:crypto';
 import { createRequire } from 'node:module';
 
 import { Marked, Renderer, type Token, type Tokens } from 'marked';
 import { type BundledLanguage, createHighlighter, type Highlighter, type ThemeRegistrationRaw } from 'shiki';
+
+import type { SearchSection } from '../src/lib/search';
 
 /** A heading of a page. `outline` is a shorter text for the page outline: the last key of a heading that is a
  * dotted path in code, such as `remotes.<name>.connection.endpoint`. */
@@ -65,32 +68,72 @@ export async function prepareMarkdown(): Promise<void> {
 export function renderMarkdown(
   body: string,
   resolveLink: (target: string) => string,
-  options: { api: boolean; highlight: boolean }
+  options: { api: boolean; highlight: boolean; sections?: SearchSection[] }
 ) {
-  const { api, highlight } = options;
+  const { api, highlight, sections } = options;
   const title = /^# (.+)$/m.exec(body)?.[1]?.trim() ?? '';
   const headings: Heading[] = [];
   const ids = new Set<string>();
+  function unique(slug: string): string {
+    let id = slug;
+    for (let suffix = 1; ids.has(id); suffix++) id = `${slug}-${suffix}`;
+    ids.add(id);
+    return id;
+  }
+
+  // Render and index the same fragments, even when syntax highlighting is off for the index.
+  // Dotted identifiers survive edits to their explanations. Other blocks follow their text
+  // when a page is reordered. Neither form can collide with a heading slug.
+  let section: SearchSection = { id: '', heading: '', blocks: [] };
+  sections?.push(section);
+  function anchor(text: string, label?: string): string {
+    if (!text) return '';
+    const code = label?.match(/^[\w-]+(?:\.[\w-]+)+$/)?.[0];
+    const id = unique(code ?? `text:${hash('sha256', text).slice(0, 10)}`);
+    if (sections) section.blocks.push({ id, label, text });
+    return ` id="${id}"`;
+  }
+
+  // CLI options and validation codes can be tight list items or paragraphs in a loose list.
+  function proseAnchor(content: string): string {
+    const label = /^<code>([^<]+)<\/code>(?=:| —|$)/.exec(content)?.[1];
+    return anchor(searchText(content), label && searchText(label));
+  }
+
   const marked = new Marked({
     walkTokens: (token: Token) => {
       if (token.type === 'link') token.href = resolveLink(token.href);
     },
     renderer: {
-      ...(api
-        ? {
-            html({ text }: Tokens.HTML | Tokens.Tag): string {
-              return text.replaceAll('&', '&amp;').replaceAll('<', '&lt;');
-            }
-          }
-        : {}),
+      html({ text }: Tokens.HTML | Tokens.Tag): string {
+        if (api) return text.replaceAll('&', '&amp;').replaceAll('<', '&lt;');
+        return text.replace(
+          /<summary>([\s\S]*?)<\/summary>/g,
+          (_, content: string) => `<summary${anchor(searchText(content))}>${content}</summary>`
+        );
+      },
       heading({ tokens, depth, text }: Tokens.Heading): string {
-        const slug = headingSlug(text, api);
-        let id = slug;
-        for (let suffix = 1; ids.has(id); suffix++) id = `${slug}-${suffix}`;
-        ids.add(id);
+        const id = unique(headingSlug(text, api) || 'section');
+        const content = this.parser.parseInline(tokens);
+        section = { id, heading: searchText(content), blocks: [] };
+        sections?.push(section);
         const path = /^`([\w<>-]+(?:\.[\w<>-]+)+)`$/.exec(text.trim())?.[1];
         if (depth <= 3) headings.push({ depth, id, text: text.replaceAll('`', ''), outline: path?.split('.').at(-1) });
-        return `<h${depth} id="${id}">${this.parser.parseInline(tokens)}</h${depth}>\n`;
+        return `<h${depth} id="${id}">${content}</h${depth}>\n`;
+      },
+      paragraph({ tokens }: Tokens.Paragraph): string {
+        const content = this.parser.parseInline(tokens);
+        return `<p${proseAnchor(content)}>${content}</p>\n`;
+      },
+      listitem({ tokens }: Tokens.ListItem): string {
+        const content = this.parser.parse(tokens);
+        // Nested lists and loose paragraphs already have their own targets.
+        const lead = content.split(/<(?:ul|ol|p|div|blockquote)\b/, 1)[0]!;
+        return `<li${proseAnchor(lead)}>${content}</li>\n`;
+      },
+      tablerow({ text }: Tokens.TableRow): string {
+        const first = /^<td[^>]*>(.*?)<\/td>/.exec(text)?.[1];
+        return `<tr${anchor(searchText(text), first && searchText(first))}>\n${text}</tr>\n`;
       },
       code({ text, lang }: Tokens.Code): string {
         const language = highlight ? codeLanguage(lang) : undefined;
@@ -101,7 +144,7 @@ export function renderMarkdown(
           `<div class="code-bar"><span class="code-lang">${name}</span>` +
           `<button type="button" class="code-copy" aria-label="Copy code">${copy}${check}` +
           `<span class="code-copied">Copied</span></button></div>`;
-        return `<div class="code-block">${bar}<pre>${prompt}<code>${highlightCode(text, language)}</code></pre></div>\n`;
+        return `<div class="code-block"${anchor(text.replace(/\s+/g, ' ').trim())}>${bar}<pre>${prompt}<code>${highlightCode(text, language)}</code></pre></div>\n`;
       },
       table(token: Tokens.Table): string {
         return `<div class="table-block">${Renderer.prototype.table.call(this, token)}</div>\n`;
@@ -149,13 +192,13 @@ function prompts(text: string): string {
   return `<code class="code-prompt" aria-hidden="true">${marks.join('\n')}</code>`;
 }
 
-/** The words of a page's HTML, without tags. */
-export function searchText(html: string): string {
-  const entities: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'" };
+/** The visible text of one block, keeping adjacent inline text together. */
+function searchText(html: string): string {
+  const entities: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'", '#x27': "'" };
   return html
-    .replace(/<div class="code-bar">[\s\S]*?<\/div>/g, ' ')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/&(amp|lt|gt|quot|#39);/g, (_, name: string) => entities[name] ?? '')
+    .replace(/<br\s*\/?>/g, ' ')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&(amp|lt|gt|quot|#39|#x27);/g, (_, name: string) => entities[name] ?? '')
     .replace(/\s+/g, ' ')
     .trim();
 }

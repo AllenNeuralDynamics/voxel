@@ -1,10 +1,9 @@
 """Issues: what is wrong, each with a stable code, a level, a message, and the place in the data that it is about.
 
 A :class:`Problem` is wrong in a setup's data. Its :class:`Level` says what it refuses: a fatal problem refuses
-everything, such as opening an instrument; an error refuses the next step, such as an edit or a start; a warning is
-reported and refuses nothing. An :class:`Alert` is wrong in a running instrument now, and ends
-by itself when the state changes back. A :class:`Failure` is what stopped a piece of work, such as an acquisition,
-and stays in its record.
+everything, such as loading the setup; an error refuses the next step, such as an edit or a start; a warning is
+reported and refuses nothing. An :class:`Alert` is wrong in a running system now, and ends by itself when the state
+changes back. A :class:`Failure` is what stopped a piece of work, such as a job, and stays in its record.
 
 Each code is a member of an :class:`IssueCode` enum, declared once with its explanation. The only codes made
 elsewhere are those of pydantic's own error types, which :meth:`Problems.from_validation` names ``validation.<type>``.
@@ -13,27 +12,32 @@ A check collects problems and returns them, or raises its errors as 1 pydantic `
 The 2 forms convert into each other: :meth:`Problems.raise_if_any` and :meth:`Problems.from_validation`.
 
 An error stays data until a person reads it. Code that adds what it was doing raises a new error ``from`` the one it
-caught, and does not paste that error's text into its own. An error that crosses a process, such as from a device node,
-goes as its :func:`error_chain` and is raised again on the other side as a :class:`RemoteError`, with the traceback
+caught, and does not paste that error's text into its own. An error that crosses a process, such as from a worker, goes
+as its :func:`error_chain` and is raised again on the other side as a :class:`RemoteError`, with the traceback
 from there as a note. :meth:`Issue.from_error` turns an error into an issue: the caller's words as ``msg``, the chain
 as ``cause`` and the traceback as ``detail``. Only the places that show issues, such as a window or the command line,
 make the chain into text, with :func:`describe_chain`.
+
+A :class:`RequestError` is a failure of a request that a person can act on; a built-in error, such as a
+``TypeError``, means a bug in the code that called. Each carries its problems, each with a code. A place that raises
+gives 1 message, which gets the base code of the error's class, or its own code when that says more, such as
+``user.not_found``; or it gives a list of problems. The error's text is the messages of its problems.
 """
 
 import traceback
-from collections.abc import Collection, Iterator, Sequence
+from collections.abc import Collection, Iterable, Iterator, Sequence
 from datetime import datetime
 from enum import IntEnum, StrEnum, unique
-from typing import Any, LiteralString, Protocol, Self, cast
+from typing import Any, ClassVar, LiteralString, Protocol, Self, cast, overload
 
-from pydantic import BaseModel, GetCoreSchemaHandler, GetJsonSchemaHandler, ValidationError
+from pydantic import BaseModel, ConfigDict, GetCoreSchemaHandler, GetJsonSchemaHandler, ValidationError
 from pydantic.json_schema import JsonSchemaValue
 from pydantic_core import CoreSchema, InitErrorDetails, PydanticCustomError, core_schema
 
 from vxlib.schema import error_message
 
 type KeyPath = tuple[str | int, ...]
-"""The keys that lead to a value in nested data, such as ``("nodes", "detection", "devices", "camera")``."""
+"""The keys that lead to a value in nested data, such as ``("servers", 0, "ports", "http")``."""
 
 
 class Level(IntEnum):
@@ -96,7 +100,7 @@ class ErrorInfo(BaseModel, frozen=True):
 
 
 class RemoteError(Exception):
-    """An error raised in another process, such as a device node, raised again here. ``chain`` is its
+    """An error raised in another process, such as a worker, raised again here. ``chain`` is its
     :func:`error_chain` there, and its text is that chain's :func:`describe_chain`. The side that raises it adds the
     traceback from there as a note (``add_note``), so that Python prints it with the traceback here."""
 
@@ -165,7 +169,7 @@ class Issue(BaseModel, frozen=True):
         cls, error: BaseException, *, code: IssueCode, msg: str, loc: KeyPath = (), level: Level = Level.ERROR
     ) -> Self:
         """The issue that ``error`` describes: ``msg`` says in the caller's words what failed, ``cause`` is the
-        error's whole chain, and ``detail`` its traceback, with a device node's traceback in it as a note."""
+        error's whole chain, and ``detail`` its traceback, with the other process's traceback in it as a note."""
         detail = "".join(traceback.format_exception(error))
         return cls(code=code, level=level, msg=msg, loc=loc, cause=error_chain(error), detail=detail)
 
@@ -173,6 +177,8 @@ class Issue(BaseModel, frozen=True):
 class Problem(Issue, frozen=True):
     """Something wrong in a setup's data, an error by default. A check gives ``loc`` from the object it checks; each
     parent check puts its own key in front, with :meth:`Problems.under`."""
+
+    model_config = ConfigDict(json_schema_serialization_defaults_required=True)
 
     level: Level = Level.ERROR
 
@@ -183,15 +189,17 @@ class Problem(Issue, frozen=True):
 
 
 class Alert(Issue, frozen=True):
-    """Something wrong with a running instrument now. It became true at ``since``, and it ends by itself when the state
+    """Something wrong in a running system now. It became true at ``since``, and it ends by itself when the state
     changes back. Its code and ``loc`` stay the same while it lasts."""
 
     since: datetime
 
 
 class Failure(Issue, frozen=True):
-    """What stopped a piece of work, such as an acquisition or 1 part of it. It is always an error, and it stays in
+    """What stopped a piece of work, such as a job or 1 part of it. It is always an error, and it stays in
     the record of the work."""
+
+    model_config = ConfigDict(json_schema_serialization_defaults_required=True)
 
     level: Level = Level.ERROR
 
@@ -301,8 +309,70 @@ def _validation_cause(context: dict[str, Any]) -> tuple[ErrorInfo, ...]:
     return context.get("cause", ())
 
 
+class RequestIssueCode(IssueCode):
+    """The base codes of the errors that a person can act on, 1 for each kind of refusal, and the code of a request
+    that failed for a reason the program did not expect."""
+
+    REJECTED = "request.rejected", "The request is not valid, and nothing changed."
+    NOT_FOUND = "request.not_found", "The request names something that does not exist, and nothing changed."
+    STALE = "request.stale", "The request was made against a version that has changed since. Look at it again."
+    BUSY = "request.busy", "The request is valid, but it cannot run now. Try again when the work in the way ends."
+    NOT_READY = "request.not_ready", "What the request needs is not ready: it did not start or is not set up."
+    FAILED = "request.failed", "The request failed for a reason the program did not expect. The log has the details."
+
+
+class RequestError(Exception):
+    """A failure that a person can act on: the request or the setup is wrong, not the program. ``problems`` says what
+    is wrong; a message given alone becomes 1 problem with the class's base ``code``, or with the ``code`` and ``loc``
+    given."""
+
+    code: ClassVar[IssueCode]
+
+    @overload
+    def __init__(self, msg: str, /, *, code: IssueCode | None = None, loc: KeyPath = ()) -> None: ...
+
+    @overload
+    def __init__(self, problems: Iterable[Problem], /) -> None: ...
+
+    def __init__(self, given: str | Iterable[Problem], /, *, code: IssueCode | None = None, loc: KeyPath = ()) -> None:
+        if isinstance(given, str):
+            given = [Problem(code=code or self.code, msg=given, loc=loc)]
+        self.problems = Problems(given)
+        super().__init__(str(self.problems))
+
+
+class RejectedError(RequestError):
+    """The request is not valid, and nothing changed."""
+
+    code = RequestIssueCode.REJECTED
+
+
+class NotFoundError(RejectedError):
+    """The request names something that does not exist, such as a row or a file, and nothing changed."""
+
+    code = RequestIssueCode.NOT_FOUND
+
+
+class StaleError(RejectedError):
+    """The request was made against a version that has changed since, and nothing changed."""
+
+    code = RequestIssueCode.STALE
+
+
+class BusyError(RequestError):
+    """The request is valid, but it cannot run now: other work holds what it needs, or the system is in another
+    phase."""
+
+    code = RequestIssueCode.BUSY
+
+
+class RecordsError(RuntimeError):
+    """A failure of the records."""
+
+
 __all__ = [
     "Alert",
+    "BusyError",
     "ErrorInfo",
     "Failure",
     "Invalid",
@@ -310,9 +380,15 @@ __all__ = [
     "IssueCode",
     "KeyPath",
     "Level",
+    "NotFoundError",
     "Problem",
     "Problems",
+    "RecordsError",
+    "RejectedError",
     "RemoteError",
+    "RequestError",
+    "RequestIssueCode",
+    "StaleError",
     "describe_chain",
     "describe_error",
     "error_causes",

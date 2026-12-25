@@ -1,9 +1,12 @@
 """Every issue code of the workspace: declared once, and explained."""
 
 from rigup.codes import BuildIssueCode, ConfigIssueCode
-from vxl_core.acquisition import AcquisitionIssueCode
-from vxl_core.errors import RequestIssueCode
-from vxl_core.instrument.codes import (
+from vxl_app.settings import UplinkIssueCode
+from vxl_spim.codes import SPIMIssueCode
+from vxlib.issues import IssueCode, RequestIssueCode
+
+from vxl.acquisition import AcquisitionIssueCode
+from vxl.instrument.codes import (
     DeviceIssueCode,
     FileIssueCode,
     ProfileIssueCode,
@@ -11,13 +14,9 @@ from vxl_core.instrument.codes import (
     TaskIssueCode,
     TimelineIssueCode,
 )
-from vxl_spim.codes import SPIMIssueCode
-from vxlib.issues import IssueCode
 
-from vxl.web.uplink import UplinkIssueCode
-
-WORKSPACE = {"rigup", "vxl", "vxl_core", "vxl_spim"}
-"""The packages whose codes the docs list; vxlib's own tests make codes of their own."""
+WORKSPACE = {"rigup", "vxl", "vxl_app", "vxl_spim", "vxlib"}
+"""The packages whose codes the docs list. The codes that a package's tests make are not listed."""
 ENUMS: list[type[IssueCode]] = [
     BuildIssueCode,
     ConfigIssueCode,
@@ -35,7 +34,8 @@ ENUMS: list[type[IssueCode]] = [
 
 
 def test_every_enum_of_codes_is_listed_here() -> None:
-    found = {enum for enum in IssueCode.__subclasses__() if enum.__module__.split(".")[0] in WORKSPACE}
+    parts = {enum: enum.__module__.split(".") for enum in IssueCode.__subclasses__()}
+    found = {enum for enum, part in parts.items() if part[0] in WORKSPACE and "tests" not in part}
 
     assert found == set(ENUMS)
 

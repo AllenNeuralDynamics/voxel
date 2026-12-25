@@ -18,5 +18,6 @@ notes
 .obsidian
 .old
 
-# web/station build
-src/vxl/web/static/
+# Web dependencies and bundled app
+.pnpm-store/
+app/src/vxl_app/server/static/

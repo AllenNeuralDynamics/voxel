@@ -31,7 +31,8 @@
   const longestName = Math.max(...themes.list.map((theme) => theme.name.length));
   // A row of the `tiles` look: its label, then its control. The room at its end is for a page whose other rows have
   // a reset there, so the controls of all rows end on 1 edge.
-  const ROW = 'grid min-h-ui-lg grid-cols-[7rem_minmax(0,1fr)] items-center gap-3 py-1.5 pr-[calc(1rem+--spacing(3))]';
+  const ROW =
+    'grid min-h-ui-lg grid-cols-[7rem_minmax(0,1fr)] items-center gap-3 py-1.5 pr-[calc(1rem+(--spacing(3)))]';
   const WIDE = 'w-full max-w-[52rem]';
 
   /** Selecting a theme for the inactive mode also switches to that mode so the choice is immediately visible. */

@@ -2,22 +2,30 @@
 
 Run from the repo root while those instruments are not open: ``uv run python scripts/seed_tasks.py [name ...]``. With no
 names it seeds every instrument; ``--replace`` first removes the tasks it made before. An instrument that has other
-tasks, that is not SPIM, or that does not open, is left as it is. It never calls ``Station.open()``, so a station that
-runs at the same time keeps its records."""
+tasks, that is not SPIM, or that does not open, is left as it is. The script skips Station startup and leaves ongoing
+acquisitions alone."""
 
 import argparse
 import asyncio
 import json
+from contextlib import closing
 from typing import TYPE_CHECKING, Any
 
+from vxl_app.db.base import RECORDS
+from vxl_app.settings import StationComputer, VoxelSettings
+from vxl_app.station.acquisitions import StationAcquisitionRecorder
+from vxl_app.station.db import StationDatabase
+from vxl_app.station.logs import LogJournal
+from vxl_app.station.station import AnyInstrument, Station
 from vxl_spim.instrument import Microscope, SPIMView
 from vxl_spim.task import SPIMTask
+from vxlib.domain.machine import station_dir
 
-from vxl.settings import VoxelSettings
-from vxl.station.station import AnyInstrument, Station
+from vxl.devices.camera.base import resolve_storage
+from vxl.machine import Machine
 
 if TYPE_CHECKING:
-    from vxl_core.optics import SpecimenAxis
+    from vxl.optics import SpecimenAxis
 
 _DEPTH_UM = 100
 # The tasks, in tiles of the active profile: a box about 2 by 3 tiles, a hull, 3 single points, and a small box with the
@@ -45,23 +53,32 @@ class Seeder:
         parser.add_argument("--replace", action="store_true", help="remove the tasks this script made before")
         args = parser.parse_args()
         settings = VoxelSettings.load()
-        seeder = cls(Station(settings), replace=args.replace)
-        asyncio.run(seeder.run(args.names))
+        if not isinstance(settings, StationComputer):
+            raise SystemExit("voxel.yaml runs no station.")
+        machine = Machine(settings.machine)
+        with closing(StationDatabase(station_dir(settings.id) / RECORDS)) as db:
+            recorder = StationAcquisitionRecorder(
+                db, LogJournal(db.logs), resolve_root=lambda spec: resolve_storage(machine, spec).target
+            )
+            seeder = cls(Station(settings, machine, db, recorder), replace=args.replace)
+            asyncio.run(seeder.run(args.names))
 
     async def run(self, names: list[str]) -> None:
         for name in names or sorted(self._station.discover_instruments()):
             if self._replace:
                 self._remove_seeded(name)
             try:
-                info = await self._station.open_session(name)
+                await self._station.open_session(name)
             except Exception as error:
                 print(f"{name}: does not open ({error})")
                 continue
+            session = self._station.session
+            assert session is not None
             try:
-                async with self._station.instrument(info.id) as instrument:
+                async with session.lend() as instrument:
                     print(f"{name}: {await self._seed(instrument)}")
             finally:
-                await self._station.close_session(info.id)
+                await self._station.close_session(session.info.id)
 
     def _remove_seeded(self, name: str) -> None:
         """Drop this script's tasks from the saved state before the open, since a task outside the specimen range can

@@ -4,8 +4,9 @@ from unittest.mock import Mock
 import pytest
 from rigup.config import RigConfig
 from rigup.rig import Rig
-from vxl_core.devices.axes.continuous.linear import LinearAxisHandle
 from vxlib.issues import RemoteError
+
+from vxl.devices.axes.continuous.linear import LinearAxisHandle
 
 
 async def test_managed_axis_can_home_and_halt_a_second_home(monkeypatch: pytest.MonkeyPatch) -> None:

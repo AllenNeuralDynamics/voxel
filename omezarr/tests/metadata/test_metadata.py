@@ -15,7 +15,8 @@ from ome_zarr_writer.dataset import (
     Zarr3GroupMeta,
 )
 from pydantic import ValidationError
-from vxlib.vector import Transform, Vec3D
+from vxlib.imaging import Transform
+from vxlib.vector import Vec3D
 
 _ALIGNED = Transform.grid((10, 64, 32), Vec3D(z=1.0, y=0.5, x=0.25), origin=Vec3D(z=5.0, y=-8.0, x=2.0))
 

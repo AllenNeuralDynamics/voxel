@@ -17,9 +17,10 @@ import numpy as np
 import psutil
 from cloudpathlib import S3Path
 from pydantic import BaseModel, ConfigDict, Field
-from vxlib.dtype import Dtype as PixelType
-from vxlib.imaging.writer import FrameLease, FrameRange, ImageWriter, WhenFull, WriterProgress, WriterSizing
-from vxlib.vector import IVec2D, Transform, UIVec3D
+from vxlib.imaging import Dtype as PixelType
+from vxlib.imaging import FrameRange, Transform
+from vxlib.vector import IVec2D, UIVec3D
+from vxlib.writer import FrameLease, ImageWriter, WhenFull, WriterProgress, WriterSizing
 
 from ome_zarr_writer.array import ArrayWriter
 from ome_zarr_writer.dataset import (

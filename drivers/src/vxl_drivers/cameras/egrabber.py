@@ -25,7 +25,10 @@ from egrabber import (
     ct,
 )
 from rigup.interface import choice, integer, number
-from vxl_core.devices.camera import (
+from vxl_drivers.utils import MinMaxIncProp, MinMaxProp, thread_safe_singleton
+from vxlib.vector import IVec2D, Vec2D
+
+from vxl.devices.camera import (
     AreaCamera,
     AreaROI,
     CameraSensor,
@@ -36,8 +39,6 @@ from vxl_core.devices.camera import (
     TriggerMode,
     TriggerPolarity,
 )
-from vxl_drivers.utils import MinMaxIncProp, MinMaxProp, thread_safe_singleton
-from vxlib.vector import IVec2D, Vec2D
 
 DEFAULT_PIXEL_SIZE_UM = Vec2D(y=3.76, x=3.76)
 
@@ -166,8 +167,8 @@ class VieworksCamera(AreaCamera):
     @binning.setter
     def binning(self, binning: int) -> None:
         try:
-            self._dev.remote.set(feature="BinningHorizontal", value=int(binning))
-            self._dev.remote.set(feature="BinningVertical", value=int(binning))
+            self._dev.remote.set(feature="BinningHorizontal", value=binning)
+            self._dev.remote.set(feature="BinningVertical", value=binning)
             self.log.info("Set binning to %dx%d", binning, binning)
         except GenTLException:
             self.log.exception("Failed to set binning")

@@ -27,7 +27,7 @@
     "lint": "vp run lint:fmt && vp run lint:code",
     "lint:fmt": "vp fmt --check",
     "lint:code": "vp lint",
-    "test": "node --test 'src/**/*.test.ts'"
+    "test": "node --test 'tests/**/*.test.ts'"
   },
   "dependencies": {
     "@fontsource-variable/ibm-plex-sans": "^5.3.0",
@@ -36,7 +36,7 @@
     "@iconify-json/lucide-lab": "^1.2.3",
     "@iconify-json/svg-spinners": "^1.2.4",
     "@internationalized/date": "^3.12.4",
-    "bits-ui": "^2.20.0",
+    "bits-ui": "catalog:",
     "clsx": "^2.1.1",
     "paneforge": "^1.0.2",
     "runed": "catalog:",

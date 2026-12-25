@@ -34,9 +34,8 @@ from pydantic import (
 )
 from pydantic.errors import PydanticInvalidForJsonSchema
 from pydantic.json_schema import PydanticJsonSchemaWarning
-from vxlib.fmt import display_name
 
-from ._shared import AttributeInfo, InterfaceError, _summary, declaration_of, declare
+from ._shared import AttributeInfo, InterfaceError, _display_name, _summary, declaration_of, declare
 
 type Intent = Literal["query", "action", "failsafe", "create", "update", "delete"]
 """What an operation is for. ``create``, ``update`` and ``delete`` change a saved state's collection or single model."""
@@ -275,7 +274,7 @@ class OperationInfo(AttributeInfo):
         params.pop("title", None)
         returned = inspect.signature(declared, eval_str=True).return_annotation
         returns = TypeAdapter(Any if returned is inspect.Signature.empty else returned).json_schema()
-        label, desc = declaration.label or display_name(name), declaration.desc or _summary(declared)
+        label, desc = declaration.label or _display_name(name), declaration.desc or _summary(declared)
         return cls(
             name=name,
             label=label,

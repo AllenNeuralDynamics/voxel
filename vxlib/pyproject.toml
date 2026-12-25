@@ -15,16 +15,21 @@ classifiers = [
     "Topic :: Scientific/Engineering",
 ]
 dependencies = [
-    "numpy>=2.0",
-    "pydantic>=2.0",
+    "pydantic>=2.11",
+    "python-dotenv>=1.2.2",
+    "ruamel.yaml>=0.19.1,<0.20",
+    "rfc8785>=0.1.4",
+    "jsonschema>=4.26.0",
 ]
 
 [project.optional-dependencies]
 cli = [
     "rich>=15.0.0",
     "rich-toolkit>=0.20.6",
-    "ruamel.yaml>=0.19.1,<0.20",
     "typer>=0.29.3",
+]
+numeric = [
+    "numpy>=2.0",
 ]
 
 [project.urls]

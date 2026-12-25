@@ -1,8 +1,9 @@
-from collections.abc import Iterable
+import logging
+import threading
+from collections.abc import Callable, Iterable
 from threading import RLock
 
 from rigup.device import Device
-from vxlib.poller import Poller
 
 from vxl_drivers.tigerhub.box import TigerBox
 from vxl_drivers.tigerhub.model.models import ASIAxisInfo
@@ -21,6 +22,43 @@ class AxisAlreadyReservedError(ValueError):
         super().__init__(f"Axis {axis} is already reserved.")
 
 
+class _Poller:
+    """Run the callback on a daemon thread, waiting the configured interval after each invocation.
+    Callback exceptions are logged and polling continues. Each instance can start its thread only once."""
+
+    def __init__(self, callback: Callable[[], None], poll_interval_s: float):
+        self._callback = callback
+        self._poll_interval_s = poll_interval_s
+        self._log = logging.getLogger(self.__class__.__name__)
+
+        self._stop_event = threading.Event()
+        self._thread = threading.Thread(target=self._run, daemon=True)
+
+    def _run(self) -> None:
+        self._log.debug("Polling thread started.")
+        while not self._stop_event.is_set():
+            try:
+                self._callback()
+            except Exception as e:
+                self._log.exception("Runtime error in poller callback: %s", e)
+
+            self._stop_event.wait(self._poll_interval_s)
+        self._log.debug("Polling thread stopped.")
+
+    def start(self) -> None:
+        if not self._thread.is_alive():
+            self._stop_event.clear()
+            self._thread.start()
+
+    def stop(self, timeout_s: float = 1.0) -> None:
+        """Wake the thread and wait up to timeout_s. A timeout logs a warning and leaves the callback running."""
+        if self._thread.is_alive():
+            self._stop_event.set()
+            self._thread.join(timeout=timeout_s)
+            if self._thread.is_alive():
+                self._log.warning("Polling thread did not stop in time.")
+
+
 class TigerHub(Device, kind="generic"):
     """Own the Tiger connection and poll reserved axes. An axis reservation uses its controller letter."""
 
@@ -35,11 +73,11 @@ class TigerHub(Device, kind="generic"):
         self._state_cache: dict[str, dict] = {}
         self._cache_lock = RLock()
 
-        self._fast_poller = Poller(callback=self._update_fast_state, poll_interval_s=0.1)
+        self._fast_poller = _Poller(callback=self._update_fast_state, poll_interval_s=0.1)
         self._fast_poller.start()
 
         # Refresh configuration periodically to pick up changes made outside this driver.
-        self._slow_poller = Poller(callback=self._update_slow_state, poll_interval_s=5.0)
+        self._slow_poller = _Poller(callback=self._update_slow_state, poll_interval_s=5.0)
         self._slow_poller.start()
 
     def _update_fast_state(self) -> None:

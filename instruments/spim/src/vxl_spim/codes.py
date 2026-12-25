@@ -34,6 +34,10 @@ class SPIMIssueCode(IssueCode):
     )
     TASK_OVERLAP_MISSING = "task.overlap.missing", "A task's overlap leaves out a tiled axis."
     TASK_OVERLAP_UNEXPECTED = "task.overlap.unexpected", "A task's overlap names an axis that is not tiled."
+    TASK_POSITION_UNEXPECTED = (
+        "task.position.unexpected",
+        "A task can override only a device in the instrument's positions.",
+    )
     TASK_PATH_SCAN_MISSING = "task.path.scan.missing", "A task's path does not give the scan axis a direction."
     TASK_PATH_SCAN_UNEXPECTED = (
         "task.path.scan.unexpected",

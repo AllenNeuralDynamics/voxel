@@ -1,5 +1,4 @@
-"""Build the web apps into the Python package, then package Voxel. Each app builds into its own ``static`` folder
-inside ``src/vxl``, which git ignores and the wheel includes."""
+"""Build web/app into vxl_app.server's static folder before packaging Voxel."""
 
 import shutil
 import subprocess
@@ -8,7 +7,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 WEB = ROOT / "web"
-APPS = (WEB / "station",)
 
 
 def _run(command: list[str], *, cwd: Path) -> None:
@@ -22,9 +20,11 @@ def _run(command: list[str], *, cwd: Path) -> None:
 
 def main() -> None:
     _run(["vp", "install", "--frozen-lockfile"], cwd=WEB)
-    for app in APPS:
-        _run(["vp", "build"], cwd=app)
-    _run(["uv", "build", *sys.argv[1:]], cwd=ROOT)
+    _run(["vp", "run", "build"], cwd=WEB / "app")
+    args = sys.argv[1:]
+    if not any(arg in {"--package", "--all-packages"} or arg.startswith("--package=") for arg in args):
+        args.insert(0, "--all-packages")
+    _run(["uv", "build", *args], cwd=ROOT)
 
 
 if __name__ == "__main__":

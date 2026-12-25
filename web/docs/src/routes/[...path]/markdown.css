@@ -21,7 +21,7 @@
   /* A little lighter than the kit's 400, for long reading; IBM Plex Sans is variable, so any weight works. */
   font-weight: 370;
 
-  & :is(h2, h3, h4) {
+  & [id] {
     scroll-margin-top: calc(var(--docs-top) + var(--docs-title-height) + var(--spacing) * 4);
   }
   /* h2 and h3 are 1.25 squared and 1.25 times the body; h4 is the body size with some weight. The gap above an h2 is

@@ -5,7 +5,7 @@ from enum import Enum
 
 from vxl_drivers.tigerhub.model import Reply, Request
 from vxl_drivers.tigerhub.protocol.errors import ASIDecodeError
-from vxl_drivers.tigerhub.protocol.linefmt import fmt_kv, line
+from vxl_drivers.tigerhub.protocol.linefmt import fmt_kv, int_fields, line
 from vxl_drivers.tigerhub.protocol.replies import ack, one
 
 
@@ -65,20 +65,15 @@ class TTLConfig:
 
     # ---------- encode ----------
     def to_kv(self) -> dict[str, int]:
-        kv: dict[str, int] = {}
-        if self.in0_mode is not None:
-            kv["X"] = int(self.in0_mode.value if isinstance(self.in0_mode, TTLIn0Mode) else self.in0_mode)
-        if self.out0_mode is not None:
-            kv["Y"] = int(self.out0_mode.value if isinstance(self.out0_mode, TTLOut0Mode) else self.out0_mode)
-        if self.aux_state is not None:
-            kv["Z"] = int(self.aux_state)
-        if self.out_polarity_inverted is not None:
-            kv["F"] = -1 if self.out_polarity_inverted else 1
-        if self.aux_mask is not None:
-            kv["R"] = int(self.aux_mask)
-        if self.aux_mode is not None:
-            kv["T"] = int(self.aux_mode)
-        return kv
+        polarity = self.out_polarity_inverted
+        return int_fields(
+            X=self.in0_mode.value if isinstance(self.in0_mode, TTLIn0Mode) else self.in0_mode,
+            Y=self.out0_mode.value if isinstance(self.out0_mode, TTLOut0Mode) else self.out0_mode,
+            Z=self.aux_state,
+            F=None if polarity is None else (-1 if polarity else 1),
+            R=self.aux_mask,
+            T=self.aux_mode,
+        )
 
     # ---------- decode ----------
     @staticmethod
@@ -86,7 +81,7 @@ class TTLConfig:
         pairs: dict[str, str] = {}
         raw_text = (r.text or "").strip()
         if r.kv:
-            pairs = {k.upper(): str(v).strip() for k, v in r.kv.items()}
+            pairs = {k.upper(): v.strip() for k, v in r.kv.items()}
             raw_text = " ".join(f"{k}={v}" for k, v in pairs.items())
         else:
             for tok in raw_text.split():
@@ -129,13 +124,13 @@ class SetRingBufferModeOp:  # "RM" / RBMODE
         enabled_mask: int | None = None,  # Y
         mode: RingBufferMode | int | None = None,  # F
     ) -> Request[None]:
-        kv: dict[str, int] = {}
-        if clear_buffer:
-            kv["X"] = 0
-        if enabled_mask is not None:
-            kv["Y"] = int(enabled_mask) & 0xFFFF
-        if mode is not None:
-            kv["F"] = int(mode.value if isinstance(mode, RingBufferMode) else mode)
+        kv = int_fields(
+            X=0 if clear_buffer else None,
+            Y=enabled_mask,
+            F=mode.value if isinstance(mode, RingBufferMode) else mode,
+        )
+        if "Y" in kv:
+            kv["Y"] &= 0xFFFF
         # Clearing and setting the mask/mode are both absolute, so repeating one is harmless.
         return Request(payload=line("RM", fmt_kv(kv), addr), decode=ack("RM"))
 
@@ -177,7 +172,7 @@ def _out_level(r: Reply, operation: str) -> bool:
         for key in ("O", "OUT"):
             if key in r.kv:
                 try:
-                    return int(str(r.kv[key])) != 0
+                    return int(r.kv[key]) != 0
                 except ValueError:
                     pass
     raise ASIDecodeError(operation, r)

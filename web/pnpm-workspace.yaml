@@ -1,10 +1,12 @@
 packages:
+  - app
   - docs
   - kit
-  - station
+  - viewer
 
 # Packages that both the kit and an app list. 1 version here means 1 copy, so they share the same Svelte runtime.
 catalog:
+  bits-ui: ^2.20.0
   runed: ^0.37.1
   svelte: ^5.57.2
 

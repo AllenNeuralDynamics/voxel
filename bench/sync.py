@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 
 import boto3
 from botocore.config import Config
-from vxl_core.machine import load_voxel_env
+from vxlib.domain.machine import load_voxel_env
 
 from bench.config import BENCH_S3_BUCKET, BENCH_S3_ENDPOINT, BENCH_S3_PREFIX, BENCH_S3_REGION, HOST, RESULTS_DIR
 

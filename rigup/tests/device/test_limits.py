@@ -43,6 +43,10 @@ class Panel(Device, kind="panel"):
         self._mode = value
 
 
+def unavailable_maximum(_device: Device) -> float:
+    raise RuntimeError("Cannot read the maximum")
+
+
 class Edges(Device, kind="edges"):
     def __init__(self) -> None:
         super().__init__("edges")
@@ -104,7 +108,7 @@ class Edges(Device, kind="edges"):
     def computed(self, value: str) -> None:
         self.text = value
 
-    @number(maximum=lambda _device: 1 / 0)
+    @number(maximum=unavailable_maximum)
     def broken(self) -> float:
         return self.number
 

@@ -78,7 +78,7 @@ illumination:
     bottom: 'frame-docked-bottom',
     left: 'frame-docked-left'
   };
-  const WIDTHS: Record<Width, string> = { narrow: 'w-70', pane: 'w-98', wide: 'w-160' };
+  const WIDTHS: Record<Width, string> = { narrow: 'w-70', pane: 'w-98', wide: 'w-3xl' };
   const BACKGROUNDS: Record<Level, string> = {
     canvas: 'bg-canvas',
     pane: 'bg-pane',

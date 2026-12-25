@@ -53,7 +53,7 @@ class TSArrayWriter(ArrayWriter):
             raise RuntimeError("write_slice called before open")
         z_end = z_offset + arr.shape[0]
         self._handle[z_offset:z_end, :, :].write(arr).result()
-        return int(arr.nbytes)
+        return arr.nbytes
 
     def close(self) -> None:
         self._handle = None

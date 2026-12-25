@@ -22,7 +22,8 @@ asks for one downsampled level in addition to the full-resolution array.
 from pathlib import Path
 
 from ome_zarr_writer import Dtype, Local, OMEZarrWriter, ScaleLevel, WriterSettings
-from vxlib.vector import IVec2D, Transform, Vec3D
+from vxlib.vector import IVec2D, Vec3D
+from vxlib.imaging import Transform
 
 
 def main():

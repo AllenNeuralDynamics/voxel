@@ -1,0 +1,30 @@
+{
+  "name": "@voxel/viewer",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./geometry": "./src/geometry/index.ts"
+  },
+  "scripts": {
+    "check": "svelte-check --tsconfig ./tsconfig.json && vp run lint",
+    "format": "vp fmt",
+    "lint": "vp fmt --check && vp lint",
+    "test": "node --test 'tests/**/*.test.ts'"
+  },
+  "dependencies": {
+    "@voxel/kit": "workspace:*",
+    "wgpu-matrix": "^3.4.3"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "@webgpu/types": "^0.1.74",
+    "svelte": "catalog:",
+    "svelte-check": "^4.7.7",
+    "typescript": "^5.9.3",
+    "vite": "npm:@voidzero-dev/vite-plus-core@1.4.0"
+  },
+  "peerDependencies": {
+    "svelte": "^5.57.0"
+  }
+}

@@ -12,7 +12,7 @@ Batches rotate through the loaded blocks (batch b uses block b % len) so success
 real data. `--batches > --slots` forces ring rotation, so a slow flush shows up as effective fps dropping
 below target. Concurrency caps read from the environment (`VOXEL_NUMBA_THREADS`, `VOXEL_TS_CONCURRENCY`,
 `VOXEL_ZARRS_SHARD_WORKERS`) are recorded with each run. Writes to a local temp dir + VAST scratch, cleaned
-before and after (unless `--keep`). Needs VAST creds from ~/.voxel/.env via `vxl_core.machine.load_voxel_env`.
+before and after (unless `--keep`). Needs VAST creds from ~/.voxel/.env via `vxlib.domain.machine.load_voxel_env`.
 
 `bench.write.sweep` reuses the functions here to sweep a parameter grid; analyse with `bench.write.report`.
 """
@@ -45,8 +45,9 @@ from pydantic import BaseModel
 from rich import box
 from rich.console import Console
 from rich.table import Table
-from vxl_core.machine import load_voxel_env
-from vxlib.vector import Transform, Vec3D
+from vxlib.domain.machine import load_voxel_env
+from vxlib.imaging import Transform
+from vxlib.vector import Vec3D
 
 from bench.data import BATCH_SIZE, CATALOG, load_real_block
 from bench.harness import Results, new_run_id
@@ -297,7 +298,7 @@ def _print_combo(run: WriteRun, result: WriteResult) -> None:
 
 
 def _print_header(cfg: BenchConfig, wconfig: WriterConfig, blocks: list, run_id: str, caps: dict[str, int]) -> None:
-    y, x = int(wconfig.volume_shape.y), int(wconfig.volume_shape.x)
+    y, x = wconfig.volume_shape.y, wconfig.volume_shape.x
     gb = sum(b.nbytes for b in blocks) / 1e9
     console.rule(f"[bold]write bench[/]  run_id={run_id}")
     console.print(
@@ -430,8 +431,8 @@ def run_combo(
         target_shard_gb=wconfig.target_shard_gb,
         shard_frame_chunks=wconfig.shard_frame_chunks,
         batch_frames=wconfig.rounded_batch_frames,
-        frame_y=int(wconfig.volume_shape.y),
-        frame_x=int(wconfig.volume_shape.x),
+        frame_y=wconfig.volume_shape.y,
+        frame_x=wconfig.volume_shape.x,
         dtype=str(blocks[0].dtype),
         **caps,
     )

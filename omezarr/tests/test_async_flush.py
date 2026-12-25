@@ -15,8 +15,8 @@ import numpy as np
 import pytest
 from ome_zarr_writer import Local, OMEZarrWriter, ScaleLevel, WriterConfig, WriterSettings
 from ome_zarr_writer.array.ts import TSArrayReader
-from vxlib.imaging.writer import FrameRange
-from vxlib.vector import IVec2D, Transform, Vec3D
+from vxlib.imaging import FrameRange, Transform
+from vxlib.vector import IVec2D, Vec3D
 
 
 def _read_l0(base: Path, z: int) -> np.ndarray:

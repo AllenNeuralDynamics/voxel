@@ -14,6 +14,7 @@ export * as Dialog from './shadcn/dialog';
 export * as DropdownMenu from './shadcn/dropdown-menu';
 export * as HoverCard from './shadcn/hover-card';
 export * as Popover from './shadcn/popover';
+export { default as RangeCalendar } from './shadcn/range-calendar/range-calendar.svelte';
 export * as ScrollArea from './shadcn/scroll-area';
 export { toast, Toaster } from './shadcn/sonner';
 export { Spinner } from './shadcn/spinner';

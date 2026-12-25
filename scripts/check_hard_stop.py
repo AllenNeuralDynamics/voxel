@@ -24,8 +24,8 @@ from ome_zarr_writer.dataset import ScaleLevel
 from ome_zarr_writer.slot import BatchSlot
 from rigup.config import DeviceConfig, NodeConfig, RigConfig
 from rigup.rig import Rig
-from vxl_core.machine import voxel_home
-from vxlib.dtype import Dtype
+from vxlib.domain.machine import voxel_home
+from vxlib.imaging import Dtype
 from vxlib.schema import new_id
 from vxlib.vector import UIVec3D
 
@@ -39,7 +39,7 @@ class Station:
         await asyncio.create_subprocess_exec(
             sys.executable,
             "-m",
-            "vxl.web.server",
+            "vxl_app.server",
             "--stations",
             str(voxel_home() / "stations"),
             "--port",
@@ -47,7 +47,7 @@ class Station:
             "--host",
             "127.0.0.1",
         )
-        laser = DeviceConfig(target="vxl_core.devices.light.simulated.SimulatedLaser", init={"wavelength": 488})
+        laser = DeviceConfig(target="vxl.devices.light.simulated.SimulatedLaser", init={"wavelength": 488})
         rig = Rig(RigConfig(nodes={"lasers": NodeConfig(kind="subprocess", devices={"laser": laser})}), "hard-stop")
         await rig.open()
         name = f"hard_stop{os.getpid()}"
@@ -72,7 +72,10 @@ class HardKill:
 
     def run(self) -> None:
         home = tempfile.mkdtemp(prefix="hard-stop-")  # a Voxel home of its own, so the check leaves yours alone
-        settings = f"schema_version: 1\nid: {new_id()}\nlab:\n  name: hard-stop lab\nstation:\n  name: hard-stop\n"
+        settings = (
+            f"schema_version: 1\nmachine:\n  id: {new_id()}\n"
+            "station:\n  name: hard-stop\n  hub: {name: hard-stop lab}\n"
+        )
         Path(home, "voxel.yaml").write_text(settings)
         command = [sys.executable, __file__, "station"]
         env = os.environ | {"VOXEL_HOME": home}
@@ -117,7 +120,7 @@ class HardKill:
         except psutil.Error:
             return "?"
         for mark, name in (
-            ("vxl.web.server", "server"),
+            ("vxl_app.server", "server"),
             ("rigup.node", "rigup device node"),
             ("resource_tracker", "multiprocessing resource tracker"),
             ("spawn_main", "writer worker (spawn)"),

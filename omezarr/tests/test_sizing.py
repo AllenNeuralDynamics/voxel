@@ -22,9 +22,9 @@ from ome_zarr_writer.sizing import (
     slots_for_budget,
 )
 from ome_zarr_writer.writer import _levels_that_fit
-from vxlib.dtype import Dtype
+from vxlib.imaging import Dtype, Transform
 from vxlib.s3 import S3Store
-from vxlib.vector import Transform, UIVec3D, Vec3D
+from vxlib.vector import UIVec3D, Vec3D
 
 
 def _cfg(y: int = 64, x: int = 64, z: int = 32, level: ScaleLevel = ScaleLevel.L2) -> WriterConfig:

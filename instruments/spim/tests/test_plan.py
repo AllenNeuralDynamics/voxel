@@ -3,17 +3,19 @@ from typing import Any
 
 import numpy as np
 import pytest
-from vxl_core.devices.axes.continuous.base import AxisResolution
-from vxl_core.devices.camera import CameraSensor
-from vxl_core.files import load_yaml
-from vxl_core.instrument.config import Stage
-from vxl_core.instrument.geometry import AxisRun
-from vxl_core.optics import SpecimenAxis
 from vxl_spim.codes import SPIMIssueCode
 from vxl_spim.plan import PlannedTask, Planner, Volume
 from vxl_spim.task import SPIMTask
+from vxlib.files import YamlDocument
 from vxlib.issues import Problem
 from vxlib.vector import IVec2D, Vec2D
+
+from vxl.devices.axes.continuous.base import AxisResolution
+from vxl.devices.camera import CameraSensor
+from vxl.instrument.config import Stage
+from vxl.instrument.geometry import AxisRun
+from vxl.instrument.state import StageFollowRule
+from vxl.optics import SpecimenAxis
 
 from .support import TEMPLATES, Example, load, load_file
 
@@ -160,7 +162,7 @@ def test_profile_major_runs_every_stop_of_1_profile_before_the_next() -> None:
 
 def _edited(name: str, edit: Callable[[dict[str, Any]], None]) -> Example:
     """A shipped template after ``edit`` changes its file."""
-    found = load_yaml(TEMPLATES / name)
+    found = YamlDocument.read(TEMPLATES / name).data
     edit(found)
     return load({"id": "fx8k2m9q4r7t1v3w6y0z2b4c8d", **found["rig"], "default": found["default"]})
 
@@ -185,10 +187,10 @@ def _planner(
 def _zoom(data: dict[str, Any]) -> None:
     """A zoom changer of 1 or 2 times after the objective, that follows the stage along X: 1 times below 0 µm."""
     rig = data["rig"]
-    rig["parts"]["zoom_1x"] = {"target": "vxl_core.parts.Objective", "magnification": 1.0}
-    rig["parts"]["zoom_2x"] = {"target": "vxl_core.parts.Objective", "magnification": 2.0}
+    rig["parts"]["zoom_1x"] = {"target": "vxl.parts.Objective", "magnification": 1.0}
+    rig["parts"]["zoom_2x"] = {"target": "vxl.parts.Objective", "magnification": 2.0}
     rig["devices"]["zoom"] = {
-        "target": "vxl_core.devices.axes.simulated.SimulatedDiscreteAxis",
+        "target": "vxl.devices.axes.simulated.SimulatedDiscreteAxis",
         "init": {"slots": {"0": "zoom_1x", "1": "zoom_2x"}},
     }
     after = rig["optics"]["objective"]["to"]
@@ -234,6 +236,63 @@ def test_a_zoom_that_follows_the_stage_spaces_the_stops_by_its_smaller_footprint
     assert planned.overlap[wide]["x"] == pytest.approx(0.55)  # twice as wide: more overlap, no gap
 
 
+def test_task_rules_replace_a_follower_and_keep_hysteresis_local_to_each_task() -> None:
+    example = load_file(TEMPLATES / "z-step.yaml")
+    device = "excitation_side_selector"
+    points = [{"x": x, "y": 10000} for x in (23000, 24050, 24200, 23950)]
+    region = {"outline": {"kind": "explicit_points", "points": points}, "bounds": [100, 200]}
+    rule = StageFollowRule(axis="x", order=["left", "right"], at=[24000], margin=100)
+    inherited = SPIMTask.complete({"id": "a", "region": region, "profiles": ["gfp"]}, example.default.task)
+    fixed = inherited.model_copy(update={"id": "b", "positions": {device: "left"}})
+    custom = inherited.model_copy(update={"id": "c", "positions": {device: rule}})
+    # The first stop of the next task is inside the margin. It must start from the threshold alone.
+    next_task = SPIMTask.complete(
+        {
+            "id": "d",
+            "region": _box([100, 200], x=(23950, 23950), y=(10000, 10000)),
+            "profiles": ["gfp"],
+            "positions": {device: rule},
+        },
+        example.default.task,
+    )
+    state = example.default.model_copy(update={"plan": [inherited, fixed, custom, next_task]})
+    plans = Planner(example.config, state, {"camera": _EXA}, _stage(_ANY_DISTANCE)).plan()
+    assert plans.fingerprint is not None, plans.tasks
+    for task, expected in {
+        "a": ["right"] * 4,
+        "b": ["left"] * 4,
+        "c": ["left", "left", "right", "right"],
+        "d": ["left"],
+    }.items():
+        planned = plans.tasks[task]
+        assert isinstance(planned, PlannedTask)
+        assert [planned.zones[z].devices[device] for _, _, z in planned.stops] == expected
+        assert [v.positions[device] for v in plans.volumes if v.task == task] == expected
+    assert all(v.positions["fw_emission"] == "BP525" for v in plans.volumes)
+
+
+def test_a_task_can_make_a_fixed_zoom_follow_the_stage_and_change_tile_spacing() -> None:
+    example = _edited("z-step.yaml", _zoom)
+    default = example.default
+    region = _box([0, 100], x=(-12000, 12000), y=(0, 9000))
+    a = SPIMTask.complete({"id": "a", "region": region, "profiles": ["gfp"]}, default.task)
+    b = a.model_copy(update={"id": "b", "positions": {"zoom": default.positions["zoom"]}})
+    state = default.model_copy(update={"positions": default.positions | {"zoom": "zoom_1x"}, "plan": [a, b]})
+    plans = Planner(example.config, state, {"camera": _EXA}, _stage(_ANY_DISTANCE)).plan()
+    fixed, following = plans.tasks["a"], plans.tasks["b"]
+    assert isinstance(fixed, PlannedTask)
+    assert isinstance(following, PlannedTask)
+    assert [zone.devices["zoom"] for zone in fixed.zones] == ["zoom_1x"]
+    assert [zone.devices["zoom"] for zone in following.zones] == ["zoom_1x", "zoom_2x"]
+    assert len(following.stops) > len(fixed.stops)
+    assert {v.positions["zoom"] for v in plans.volumes if v.task == "a"} == {"zoom_1x"}
+    assert {v.positions["zoom"] for v in plans.volumes if v.task == "b"} == {"zoom_1x", "zoom_2x"}
+    wide, narrow = (zone.cameras["gfp"]["camera"] for zone in following.zones)
+    assert fixed.overlap[wide]["x"] == pytest.approx(0.1)
+    assert following.overlap[narrow]["x"] == pytest.approx(0.1)
+    assert following.overlap[wide]["x"] == pytest.approx(0.55)
+
+
 def test_cameras_of_1_profile_with_different_regions_space_the_stops_by_the_smallest() -> None:
     def shift(data: dict[str, Any]) -> None:
         data["default"]["profiles"]["round_1"]["fov"] = {"cam_4": {"x": 1000, "y": 600, "w": 2000, "h": 1000}}
@@ -259,6 +318,20 @@ def test_each_stop_first_frame_and_spacing_is_one_the_stage_can_go() -> None:
     assert {v.scan for v in plans.volumes} == {AxisRun("z", 0.0, 1.2, 84)}
     assert {v.transforms["camera"].steps[0].z for v in plans.volumes} == {1.2}
     assert all(value == round(value, 1) for v in plans.volumes for value in (v.start.x, v.start.y))
+
+
+def test_reverse_start_uses_move_resolution_in_both_the_preview_and_the_capture() -> None:
+    def alternate(data: dict[str, Any]) -> None:
+        data["default"]["task"]["path"]["scan"]["z"] = "alternate"
+        data["default"]["profiles"]["gfp"]["spacing"] = 1.2
+
+    example = _edited("z-step.yaml", alternate)
+    region = _box([0, 10], x=(0, 20000), y=(0, 15000))
+    plans = _planner(example, _EXA, {"t": (region, ["gfp"])}, AxisResolution(move=1, steps=0.1)).plan()
+    planned = plans.tasks["t"]
+    assert isinstance(planned, PlannedTask)
+    assert planned.scan.reverse_start_um["gfp"] == plans.volumes[1].scan.first == 10
+    assert plans.volumes[1].scan.spacing == -1.2
 
 
 def test_a_task_that_cannot_be_planned_holds_its_reason_and_the_others_are_planned() -> None:

@@ -4,6 +4,7 @@ import asyncio
 import http.client
 import json
 from collections.abc import AsyncIterator, Callable, Mapping
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -11,17 +12,19 @@ from uuid import UUID
 import pytest
 from fastapi import FastAPI
 from ome_zarr_writer import ScaleLevel
-from vxl_core.acquisition import Operator
-from vxl_core.instrument.folder import InstrumentFolder
-from vxl_core.machine import Machine, MachineSettings
+from vxl_app.api.instrument import get_instrument
+from vxl_app.api.instrument import router as instrument_routes
+from vxl_app.api.transport import Listener
+from vxl_app.station.db import StationDatabase
 from vxl_spim.instrument import Microscope
 from vxl_spim.task import SPIMTask
+from vxlib.domain.machine import MachineSettings
+from vxlib.domain.metadata import Operator
 
-from vxl.station.records import StationRecords
-from vxl.web.listener import Listener
-from vxl.web.station import InstrumentRouter
+from vxl.instrument.folder import InstrumentFolder
+from vxl.machine import Machine
 
-from .support import simulated, template
+from .support import make_recorder, simulated, template
 
 _REGION = {"outline": {"kind": "explicit_points", "points": [{"x": 0, "y": 0}]}, "bounds": [0, 1]}
 
@@ -33,6 +36,7 @@ def _task(microscope: Microscope, task_id: str) -> Mapping[str, Any]:
 
 _EXAMPLES: dict[str, Mapping[str, Any] | Callable[[Microscope], Mapping[str, Any]]] = {
     "add_task": lambda m: _task(m, "a"),
+    "preview_plan": {"task_id": "a", "region": {**_REGION, "bounds": [0, 5]}},
     "update_task": {"task_id": "a", "overlap": {"x": "20 %", "y": "10 %"}},
     "update_task_metadata": {"task_id": "a", "fields": {"notes": "left hemisphere"}},
     "reorder_tasks": {"task_ids": ["b", "a"]},
@@ -55,9 +59,9 @@ builds arguments that need the instrument."""
 async def opened(config_data: dict[str, Any], tmp_path: Path) -> AsyncIterator[Microscope]:
     """An open microscope on simulated devices."""
     folder = InstrumentFolder.create(template(simulated(config_data)), "left", tmp_path)
-    records = StationRecords(tmp_path / "records.sqlite3", resolve_root=lambda _spec: tmp_path)
+    recorder = make_recorder(tmp_path / "records.sqlite3", tmp_path)
     machine = Machine(MachineSettings(store=tmp_path / "data", scratch=tmp_path / "scratch", max_ram_fraction=0.1))
-    microscope = Microscope(folder, recorder=records, machine=machine)
+    microscope = Microscope(folder, recorder=recorder, machine=machine)
     await microscope.open()
     await microscope.update_writer_settings(max_level=ScaleLevel.L2, batch_frames=4)  # fits the test's RAM share
     yield microscope
@@ -91,17 +95,20 @@ async def test_the_routes_fill_the_operator_from_the_request_never_from_the_body
 ) -> None:
     await opened.execute("add_task", _task(opened, "a"))
     app = FastAPI()
-    app.include_router(InstrumentRouter(opened))
+    app.include_router(instrument_routes, prefix="/instrument")
+    app.dependency_overrides[get_instrument] = lambda: opened
     async with Listener(app) as listener:
-        described = await asyncio.to_thread(_answer, listener.port, "GET", "/interface", None, {})
+        described = await asyncio.to_thread(_answer, listener.port, "GET", "/instrument/interface", None, {})
         body = {"name": "beads", "operator": {"id": "lab:someone", "name": "Someone"}}
         headers = {"Vxl-Operator": "computer:jane", "Vxl-Operator-Name": "Jane%20Doe"}
-        started = await asyncio.to_thread(_answer, listener.port, "POST", "/acquisition:start", body, headers)
+        started = await asyncio.to_thread(
+            _answer, listener.port, "POST", "/instrument/commands/start_acquisition", body, headers
+        )
     await opened.stop_acquisition()
 
     assert "operator" not in described["operations"]["start_acquisition"]["params"]["properties"]
-    records = StationRecords(tmp_path / "records.sqlite3", resolve_root=lambda _spec: tmp_path)
-    record = await records.acquisitions.get(UUID(started))
+    with closing(StationDatabase(tmp_path / "records.sqlite3")) as db:
+        record = await db.read(db.acquisitions.get, UUID(started))
     assert record.operator == Operator(id="computer:jane", name="Jane Doe")
 
 

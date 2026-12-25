@@ -1,6 +1,6 @@
 """Estimate shared-memory and worker allocations before creating a batch ring."""
 
-from vxlib.dtype import Dtype
+from vxlib.imaging import Dtype
 from vxlib.vector import UIVec3D
 
 from .dataset import ScaleLevel

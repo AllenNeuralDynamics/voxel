@@ -6,11 +6,11 @@ from pathlib import Path
 
 import pytest
 from rich_toolkit.progress import Progress
-from vxl_core.files import load_yaml
 from vxl_drivers import bench
 from vxl_drivers.lasers.oxxius import calibrate
 from vxl_drivers.lasers.oxxius.calibrate import Point, Sweep, measure, read_raw, tabulate
 from vxl_drivers.lasers.oxxius.hub import OxxiusHub
+from vxlib.files import YamlDocument
 
 from vxlib import cli
 
@@ -283,7 +283,7 @@ def test_every_lbx_in_the_rig_is_measured_one_after_another(
     [run] = (rig.parent / "calibrations").iterdir()
     assert sorted(path.name for path in run.iterdir()) == ["l405.csv", "l405.yaml", "l488.csv", "l488.yaml"]
     for laser in ("l405", "l488"):
-        assert load_yaml(run / f"{laser}.yaml")["current_calibration"]["points"] == [[11, 2], [30, 40]]
+        assert YamlDocument.read(run / f"{laser}.yaml").data["current_calibration"]["points"] == [[11, 2], [30, 40]]
     assert emitting_at_once(combiner) == 1
     assert slot(combiner, "L6") == slot(combiner, "L5") == AS_FOUND
 
@@ -366,7 +366,7 @@ def test_a_run_saves_each_table_by_the_rig_indented_as_its_init(
     saved = (run / "l488.yaml").read_text()
     assert saved.startswith("# l488: L5, LBX-488-200, measured ")
     assert "\n      current_calibration:  # the laser's reading, measured " in saved
-    table = load_yaml(run / "l488.yaml")["current_calibration"]
+    table = YamlDocument.read(run / "l488.yaml").data["current_calibration"]
     assert table["kind"] == "piecewise_linear"
     assert table["domain"] == [11, 30]
     assert table["points"] == [[11, 2], [30, 40]]

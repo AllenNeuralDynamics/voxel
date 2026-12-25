@@ -52,7 +52,7 @@
       {size}
       trailing={mark}
       accented={away ? expected : null}
-      class={cn('w-full', away && '[&_[data-state=checked]]:text-warning-fg')}
+      class={cn('w-full', away && '**:data-[state=checked]:text-warning-fg')}
     />
   {:else}
     <Select

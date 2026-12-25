@@ -20,7 +20,7 @@ from itertools import product
 
 from ome_zarr_writer import Compression, DownscaleType, OMEZarrWriter
 from ome_zarr_writer.array import ArrayWriter
-from vxl_core.machine import load_voxel_env
+from vxlib.domain.machine import load_voxel_env
 
 from bench.harness import Results, new_run_id
 from bench.write.constants import PACKAGES, RESULTS_PATH

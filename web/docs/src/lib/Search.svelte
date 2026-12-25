@@ -6,71 +6,53 @@
   import { Dialog } from '@voxel/kit';
   import { Search } from '@voxel/kit/icons';
 
-  interface Entry {
-    route: string;
-    title: string;
-    headings: { id: string; text: string }[];
-    text: string;
-  }
-
-  interface Hit {
-    href: string;
-    title: string;
-    where: string;
-    detail: string;
-    score: number;
-  }
+  import { search, type SearchPage } from './search';
 
   /** The app's own pages, which search knows by their sidebar label only. */
-  const APP_PAGES: Entry[] = [...DocsNav.ALL.places.values()].flatMap((place) =>
-    place.page.route in written ? [] : [{ route: place.page.route, title: place.page.label, headings: [], text: '' }]
+  const APP_PAGES: SearchPage[] = [...DocsNav.ALL.places.values()].flatMap((place) =>
+    place.page.route in written ? [] : [{ route: place.page.route, title: place.page.label, sections: [] }]
   );
 
   let open = $state(false);
   let query = $state('');
   let active = $state(0);
-  let pages = $state.raw<Entry[]>([]);
+  let pages = $state.raw<SearchPage[]>([]);
+  let loading = $state(false);
+  let list = $state<HTMLUListElement>();
+  let failed = $state(false);
 
-  const hits: Hit[] = $derived.by(() => {
-    const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-    if (!words.length) return [];
+  const hits = $derived.by(() => {
+    if (loading || !query.trim()) return [];
     const shown = DocsNav.current === DocsNav.ALL ? pages : pages.filter((entry) => !DRAFTS.has(entry.route));
-    return [...shown, ...APP_PAGES]
-      .flatMap((entry) => {
-        const title = entry.title.toLowerCase();
-        const text = entry.text.toLowerCase();
-        const named = words.every((word) => title.includes(word));
-        const heading = named
-          ? undefined
-          : entry.headings.find((item) => words.every((word) => `${title}.${item.text.toLowerCase()}`.includes(word)));
-        if (!words.every((word) => title.includes(word) || text.includes(word) || heading)) return [];
-        const score = words.reduce(
-          (sum, word) => sum + (title.includes(word) ? 10 : 0) + (heading ? 5 : 0) + (text.includes(word) ? 1 : 0),
-          0
-        );
-        const at = text.indexOf(words[0] ?? '');
-        const snippet = at < 0 ? '' : `${at > 40 ? '…' : ''}${entry.text.slice(Math.max(0, at - 40), at + 80)}…`;
-        const place = DocsNav.ALL.places.get(entry.route);
-        const where = [place?.view === DocsNav.ALL.sidebar ? undefined : place?.view.label, place?.section?.label];
-        return [
-          {
-            href: heading ? `${entry.route}#${heading.id}` : entry.route,
-            title: entry.title,
-            where: where.filter(Boolean).join(' · '),
-            detail: heading?.text ?? snippet,
-            score
-          }
-        ];
-      })
-      .sort((a, b) => b.score - a.score)
-      .slice(0, 8);
+    return search([...shown, ...APP_PAGES], query).map((hit) => {
+      const place = DocsNav.ALL.places.get(hit.route);
+      const view = place?.view === DocsNav.ALL.sidebar ? undefined : place?.view.label;
+      const where = [view, place?.section?.label, ...hit.context].filter(Boolean).join(' · ');
+      return { ...hit, where };
+    });
   });
+
+  function select(href: string, event?: MouseEvent): void {
+    if (event?.metaKey || event?.ctrlKey || event?.shiftKey || event?.altKey) return;
+    event?.preventDefault();
+    open = false;
+    void goto(href);
+  }
 
   async function show(): Promise<void> {
     open = true;
-    if (!pages.length) {
-      const all = (await import('virtual:docs-search')).default;
-      pages = all;
+    loading = true;
+    failed = false;
+    try {
+      const { default: docs, packages } = await import('virtual:docs-search');
+      pages = docs;
+      const visible = packages.filter((pkg) => !pkg.draft || DocsNav.current === DocsNav.ALL);
+      const api = await Promise.all(visible.map((pkg) => pkg.load()));
+      pages = [...docs, ...api.flat()];
+    } catch {
+      failed = true;
+    } finally {
+      loading = false;
     }
   }
 
@@ -86,18 +68,19 @@
       event.preventDefault();
       const step = event.key === 'ArrowDown' ? 1 : -1;
       active = (active + step + hits.length) % Math.max(hits.length, 1);
+      list?.children[active]?.scrollIntoView({ block: 'nearest' });
     } else if (event.key === 'Enter') {
       const hit = hits[active];
       if (!hit) return;
       event.preventDefault();
-      open = false;
-      void goto(hit.href);
+      select(hit.href);
     }
   }
 
   $effect(() => {
     void query;
     active = 0;
+    if (list) list.scrollTop = 0;
   });
 
   $effect(() => {
@@ -132,31 +115,34 @@
       />
     </label>
     {#if hits.length}
-      <ul class="flex max-h-[60vh] flex-col overflow-y-auto p-1.5">
+      <ul bind:this={list} class="flex max-h-[60vh] flex-col overflow-y-auto p-1.5">
         {#each hits as hit, index (hit.href)}
           <li>
             <a
               href={hit.href}
-              onclick={() => (open = false)}
+              onclick={(event) => select(hit.href, event)}
               onmouseenter={() => (active = index)}
               class={[
                 'flex flex-col gap-0.5 rounded-md px-3 py-2',
                 index === active ? 'bg-element-selected' : 'hover:bg-element-hover'
               ]}
             >
-              <span class="flex items-baseline gap-2">
-                <span class="text-base text-fg">{hit.title}</span>
-                <span class="text-sm text-fg-muted">{hit.where}</span>
+              <span class="flex flex-wrap items-baseline gap-x-2">
+                <span class="text-base wrap-anywhere text-fg">{hit.title}</span>
+                <span class="truncate text-sm text-fg-muted">{hit.where}</span>
               </span>
               {#if hit.detail}
-                <span class="truncate text-sm text-fg-muted">{hit.detail}</span>
+                <span class="line-clamp-2 text-sm wrap-anywhere text-fg-muted">{hit.detail}</span>
               {/if}
             </a>
           </li>
         {/each}
       </ul>
-    {:else if query.trim()}
-      <p class="px-4 py-6 text-base text-fg-muted">No pages match.</p>
+    {:else if query.trim() && !failed}
+      <p class="px-4 py-6 text-base text-fg-muted">{loading ? 'Searching…' : 'No matches.'}</p>
+    {/if}
+    {#if failed}
+      <p class="px-4 py-3 text-base text-fg-muted">Some results are unavailable. Reload to retry.</p>
     {/if}
   </Dialog.Content>
 </Dialog.Root>

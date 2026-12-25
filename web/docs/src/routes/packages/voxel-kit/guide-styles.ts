@@ -1,5 +1,5 @@
 export const styles = {
-  body: 'flex w-full max-w-[72rem] min-w-0 flex-col gap-12 pt-1 pb-20',
+  body: 'flex w-full max-w-6xl min-w-0 flex-col gap-12 pt-1 pb-20',
   section: 'flex min-w-0 flex-col gap-3',
   heading: 'px-1 text-sm text-fg-muted',
   code: 'font-mono text-sm text-fg-muted',

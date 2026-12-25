@@ -1,7 +1,7 @@
 schema_version: 1
-id: frvk4bxh701wmqcf3fwt1pytn7
 
 machine:
+  id: frvk4bxh701wmqcf3fwt1pytn7
   store: /data/voxel
   scratch: /scratch/voxel
   store_credentials:
@@ -9,17 +9,10 @@ machine:
       kind: profile
       name: imaging
 
-lab:
-  name: Imaging Lab
-  metadata:
-    Brain sample: my_lab.metadata.BrainSampleMetadata
-  stores:
-    lab-s3:
-      endpoint: https://s3.example.org
-      roots:
-        Shared scans: imaging/scans
-
 station:
   name: imaging-01
-  server:
-    port: 8000
+  hub:
+    name: Imaging Lab
+
+server:
+  port: 8000

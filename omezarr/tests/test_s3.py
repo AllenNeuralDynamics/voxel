@@ -22,7 +22,8 @@ from ome_zarr_writer import (
 )
 from ome_zarr_writer.array import ArrayWriter
 from ome_zarr_writer.array.ts import TSArrayReader
-from vxlib.vector import Transform, Vec3D
+from vxlib.imaging import Transform
+from vxlib.vector import Vec3D
 
 from .minio_server import Minio
 

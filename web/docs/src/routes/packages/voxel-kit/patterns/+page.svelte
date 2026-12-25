@@ -37,7 +37,7 @@
   ];
   const FACTS = [
     ['Instrument', 'Bench 1'],
-    ['Instrument', 'ExaSPIM'],
+    ['Kind', 'ExaSPIM'],
     ['Operator', 'jlee'],
     ['Volumes', '18 of 42'],
     ['Started', 'Today, 10:42'],

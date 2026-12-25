@@ -1,12 +1,7 @@
 declare module 'virtual:docs-search' {
-  /** Each written page, for search. */
-  const pages: {
-    route: string;
-    title: string;
-    headings: { depth: number; id: string; text: string; outline?: string }[];
-    text: string;
-    draft: boolean;
-  }[];
+  type SearchPage = import('./lib/search').SearchPage;
+  const pages: SearchPage[];
+  export const packages: { draft: boolean; load: () => Promise<SearchPage[]> }[];
   export default pages;
 }
 

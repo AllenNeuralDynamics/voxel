@@ -128,7 +128,7 @@ class ZarrsArrayWriter(ArrayWriter):
         shards = getattr(self._handle, "shards", None)
         if not shards:  # unsharded array: a single write is already the fast path
             self._handle[z_offset:z_end, :, :] = arr
-            return int(arr.nbytes)
+            return arr.nbytes
         # Sharded: write one shard-region at a time, concurrently. zarrs-python's *multi-shard* write
         # path serializes inner-chunk encoding (~4x slower measured); a write covering a *single* shard
         # gets full codec/inner-chunk parallelism. Tiling the slab into per-shard writes (each aligned
@@ -147,7 +147,7 @@ class ZarrsArrayWriter(ArrayWriter):
         with ThreadPoolExecutor(max_workers=min(_SHARD_WRITE_WORKERS, len(tiles))) as pool:
             for _ in pool.map(_write_shard, tiles):  # consume the iterator to surface any exception
                 pass
-        return int(arr.nbytes)
+        return arr.nbytes
 
     def close(self) -> None:
         self._handle = None

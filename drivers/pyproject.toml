@@ -8,13 +8,12 @@ authors = [
 ]
 requires-python = ">=3.13"
 dependencies = [
-    "vxl-core",
-    "vxlib[cli]",
+    "vxl",
+    "vxlib[cli,numeric]",
     "numpy>=2.3.4",
     "pyserial>=3.5",
     "pydantic>=2.11.9",
     "rich>=15.0.0",
-    "pyyaml>=6.0",
 ]
 
 [project.scripts]
@@ -46,7 +45,7 @@ egrabber = { url = "https://github.com/waltermwaniki/voxel-wheels/releases/downl
 ximea-python = { url = "https://github.com/adamkglaser/ximea-python/releases/download/v4.29.10/ximea_python-4.29.10-py3-none-any.whl" }
 optoICC = { url = "https://github.com/waltermwaniki/voxel-wheels/releases/download/v1/optoICC-2.0.4922-py3-none-any.whl" }
 optoKummenberg = { url = "https://github.com/waltermwaniki/voxel-wheels/releases/download/v1/optoKummenberg-1.0.4894-py3-none-any.whl" }
-vxl-core = { workspace = true }
+vxl = { workspace = true }
 vxlib = { workspace = true }
 
 [build-system]

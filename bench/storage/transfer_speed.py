@@ -16,7 +16,7 @@ from pydantic import BaseModel
 from rich import box
 from rich.console import Console
 from rich.table import Table
-from vxl_core.machine import load_voxel_env
+from vxlib.domain.machine import load_voxel_env
 
 from bench.config import HOST, RESULTS_DIR
 from bench.harness import Results, new_run_id

@@ -11,7 +11,10 @@ from typing import Any, cast, final
 
 import numpy as np
 from rigup.interface import action, choice, fact, failsafe, integer, number, stream
-from vxl_core.devices.camera import (
+from vxl_drivers.utils import MinMaxIncProp, MinMaxProp, thread_safe_singleton
+from vxlib.vector import IVec2D, Vec2D
+
+from vxl.devices.camera import (
     AreaCamera,
     AreaROI,
     CameraSensor,
@@ -22,8 +25,6 @@ from vxl_core.devices.camera import (
     TriggerMode,
     TriggerPolarity,
 )
-from vxl_drivers.utils import MinMaxIncProp, MinMaxProp, thread_safe_singleton
-from vxlib.vector import IVec2D, Vec2D
 
 from .sdk.dcam import Dcam, DCAMError, enumerate_devices, load
 from .sdk.dcamapi import DCAMERR
@@ -139,7 +140,7 @@ class HamamatsuCamera(AreaCamera, DcamFeatures):
     def __init__(
         self,
         device_id: str,
-        serial: str,
+        serial: str | int,
         pixel_size_um: Vec2D | Mapping[str, float] | None = None,
         dcamapi_dll: str | None = None,
     ):
@@ -204,7 +205,7 @@ class HamamatsuCamera(AreaCamera, DcamFeatures):
     @binning.setter
     def binning(self, binning: int) -> None:
         # the options follow the sensor mode (PROGRESSIVE offers 1x1 only), so read them now
-        raw = next((b for b in self._query_binning_options() if Binning.parse_str(b) == int(binning)), None)
+        raw = next((b for b in self._query_binning_options() if Binning.parse_str(b) == binning), None)
         if raw is None:
             raise ValueError(f"Invalid binning {binning}; valid options are {self._binning.options}")
         try:

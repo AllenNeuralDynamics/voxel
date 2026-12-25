@@ -6,10 +6,10 @@ from time import monotonic, sleep
 from typing import ClassVar
 
 from rigup.interface import action, fact, query, stream
-from vxl_core.devices.base import Pin
-from vxl_core.devices.light import ControlMode, Laser
 from vxlib.vector import Span
 
+from vxl.devices.base import Pin
+from vxl.devices.light import ControlMode, Laser
 from vxl_drivers.serial import SerialTransport
 
 DEFAULT_BAUD = 9600
@@ -127,6 +127,8 @@ class MpbVflLaser(Laser):
         ready (``D >``) and fault prompts from either end. Raises
         :class:`MpbCommandError` if the device responds with an error marker.
         """
+        if isinstance(msg, StrEnum):
+            msg = msg.value
         with self._t.transaction() as port:
             port.reset_input_buffer()
             port.write(f"{msg}\r".encode("ascii"))
@@ -135,13 +137,13 @@ class MpbVflLaser(Laser):
         text = line.decode("ascii", errors="replace").strip()
         faulted = _FAULT_PROMPT in text
         if faulted and not self._faulted:
-            self.log.warning(f"MPB reported a fault after {str(msg)!r}")
+            self.log.warning(f"MPB reported a fault after {msg!r}")
         self._faulted = faulted
         for prompt in (_READY_PROMPT, _FAULT_PROMPT):
             text = text.removeprefix(prompt).removesuffix(prompt).strip()
         for marker in _ERROR_MARKERS:
             if marker in text:
-                raise MpbCommandError(f"Device rejected command {str(msg)!r}: {text}")
+                raise MpbCommandError(f"Device rejected command {msg!r}: {text}")
         return text
 
     def _flag(self, query: Query) -> bool:

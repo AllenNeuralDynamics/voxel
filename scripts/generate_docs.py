@@ -36,7 +36,7 @@ CODES = re.compile(r"^class \w+\(IssueCode\):", re.MULTILINE)
 def write_cli() -> None:
     page = DOCS / ".generated/reference/cli.md"
     docs = subprocess.run(
-        [sys.executable, "-m", "typer", "vxl.cli.main", "utils", "docs", "--name", "vxl", "--title", "CLI"],
+        [sys.executable, "-m", "typer", "vxl_app.cli.main", "utils", "docs", "--name", "vxl", "--title", "CLI"],
         capture_output=True,
         text=True,
         check=True,
@@ -264,22 +264,22 @@ def _yaml_text(value: Any) -> str:
 
 
 def write_config() -> None:
-    from vxl_core.files import load_editable_yaml, load_yaml  # noqa: PLC0415
+    from vxl_app.settings import StationComputer  # noqa: PLC0415
     from vxl_spim.config import SPIMConfig  # noqa: PLC0415
     from vxl_spim.state import SPIMState  # noqa: PLC0415
-
-    from vxl.settings import VoxelSettings  # noqa: PLC0415
+    from vxlib.files import YamlDocument  # noqa: PLC0415
 
     reference = Path("reference/config-files")
     voxel = ROOT / "docs" / reference / "voxel.yaml"
     template = ROOT / "instruments/spim/src/vxl_spim/templates/z-step.yaml"
-    shipped, editable = load_yaml(template), load_editable_yaml(template)
+    document = YamlDocument.read(template)
+    shipped, editable = document.data, document.editable()
     pages = (
         (
             "voxel",
             "voxel.yaml",
-            VoxelSettings,
-            load_yaml(voxel),
+            StationComputer,
+            YamlDocument.read(voxel).data,
             voxel.read_text(encoding="utf-8"),
             "[Install a station](../../configuration/install-a-station.md) explains how `vxl setup` writes it.",
         ),

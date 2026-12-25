@@ -4,15 +4,15 @@ state: draft
 
 # vxl
 
-vxl is Voxel's main package and the whole install: the station service with its acquisition records, the lab's
-records, the `vxl` command, the server and the built station app. The instruments that it runs are built on
-[vxl-core](../vxl-core/index.md).
+The `vxl` library provides device interfaces and simulations, instrument control, live preview and acquisition.
+[Drivers](../vxl-drivers/index.md) and [SPIM instruments](../vxl-spim/index.md) build on these interfaces.
+You can use the library directly from Python without installing [vxl-app](../vxl-app/index.md).
 
-Install it from the workspace root:
+From the workspace root, run a Python script with only the library and its dependencies.
 
 ```bash
-uv sync --all-packages
+uv run --isolated --package vxl --no-dev python my_script.py
 ```
 
-The rest of these docs describe what vxl does. [Concepts](../../overview/concepts.md) introduces its model, and
-[Architecture](../../development/architecture.md) shows how its parts fit together.
+An instrument saves each revision through `vxl.acquisition.AcquisitionRecorder`. The Station supplies a
+recorder, and tests can supply their own. The portable `Acquisition` model lives in [vxlib](../vxlib/index.md).

@@ -43,6 +43,8 @@ export interface PaneSize {
   onExpand?: () => void;
   /** Collapses the pane, or opens it at its saved extent. Not enumerable, so spreading the result leaves it out. */
   readonly toggle: (pane: PaneAPI) => void;
+  /** The open extent in rem that the user set last, while one is saved under `persist`. Not enumerable. */
+  readonly saved: number | undefined;
 }
 
 interface SavedPane {
@@ -123,7 +125,7 @@ export function createPaneSize(containerEl: () => HTMLElement | null, bounds: Pa
     timer = setTimeout(() => store?.set(saved), 100);
   };
 
-  const result: Omit<PaneSize, 'toggle'> = {
+  const result: Omit<PaneSize, 'toggle' | 'saved'> = {
     get collapsedSize() {
       return bounds.collapsed !== undefined ? collapsed() : undefined;
     },
@@ -156,6 +158,7 @@ export function createPaneSize(containerEl: () => HTMLElement | null, bounds: Pa
       if (byUser()) save({ ...saved, collapsed: false });
     };
   }
+  Object.defineProperty(result, 'saved', { get: () => store?.get().size });
   Object.defineProperty(result, 'toggle', {
     value: (pane: PaneAPI) => {
       toggling = true;

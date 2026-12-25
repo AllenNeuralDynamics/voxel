@@ -1,4 +1,5 @@
 from collections.abc import Mapping, Sequence
+from typing import SupportsInt
 
 
 def ax(a: str) -> str:
@@ -11,6 +12,11 @@ def fmt_axes(axes: Sequence[str]) -> str:
 
 def fmt_q_axes(axes: Sequence[str]) -> str:
     return " ".join(f"{ax(a)}?" for a in axes)
+
+
+def int_fields(**fields: SupportsInt | None) -> dict[str, int]:
+    """Omit unset parameters and send plain integers, including 0 or 1 for booleans."""
+    return {key: int(value) for key, value in fields.items() if value is not None}
 
 
 def fmt_kv(kv: Mapping[str, object]) -> str:
